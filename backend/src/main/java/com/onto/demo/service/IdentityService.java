@@ -5,7 +5,6 @@ import com.onto.demo.entity.AliasCandidate;
 import com.onto.demo.entity.EntityAlias;
 import com.onto.demo.entity.ObjectTypeDef;
 import com.onto.demo.entity.OntObject;
-import com.onto.demo.entity.SourceSystem;
 import com.onto.demo.repository.AliasCandidateRepository;
 import com.onto.demo.repository.EntityAliasRepository;
 import com.onto.demo.repository.ObjectTypeDefRepository;
@@ -127,6 +126,7 @@ public class IdentityService {
 
     /** 别名台账：按对象聚合，一行一个对象、别名为 chips */
     public List<Map<String, Object>> ledger(Long objectTypeId) {
+        ObjectTypeDef type = objectTypeRepo.findById(objectTypeId).orElse(null);
         Map<String, List<EntityAlias>> byOntology = new TreeMap<>();
         for (EntityAlias a : aliasRepo.findByObjectTypeId(objectTypeId)) {
             byOntology.computeIfAbsent(a.getOntologyId(), k -> new ArrayList<>()).add(a);
@@ -136,7 +136,7 @@ public class IdentityService {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("ontology_id", ontologyId);
             objectRepo.findByObjectTypeIdAndOntologyId(objectTypeId, ontologyId)
-                    .ifPresent(o -> row.put("display", displayOf(o)));
+                    .ifPresent(o -> row.put("display", displayOf(type, o)));
             row.put("aliases", aliases.stream().map(this::aliasBrief).toList());
             result.add(row);
         });
@@ -198,8 +198,15 @@ public class IdentityService {
         return m;
     }
 
-    private Object displayOf(OntObject o) {
-        Object name = o.getProps().get("name");
-        return name != null ? name : o.getOntologyId();
+    /** 展示名：优先对象类型配置的 display_prop（场景包声明），不再硬编码字段偏好 */
+    private Object displayOf(ObjectTypeDef type, OntObject o) {
+        if (type != null && type.getDisplayProp() != null) {
+            Object v = o.getProps().get(type.getDisplayProp());
+            if (v != null) {
+                return v;
+            }
+        }
+        return o.getProps().values().stream().filter(java.util.Objects::nonNull).findFirst()
+                .orElse(o.getOntologyId());
     }
 }

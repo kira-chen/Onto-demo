@@ -1,8 +1,11 @@
 import http from './http'
 
-// ---------- 演示数据 ----------
+// ---------- 演示数据 / 场景包 ----------
 export const loadExample = () => http.post('/api/demo/load-example')
 export const resetDemo = () => http.post('/api/demo/reset')
+export const listScenarios = () => http.get('/api/scenarios')
+export const importScenario = (code) => http.post(`/api/scenarios/${code}/import`)
+export const importScenarioJson = (def) => http.post('/api/scenarios/import-json', def)
 
 // ---------- 源系统 ----------
 export const listSourceSystems = () => http.get('/api/source-systems')

@@ -1,62 +1,34 @@
 package com.onto.demo.mock;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.annotation.PostConstruct;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 内嵌 mock 源系统的数据底座：JSON 种子文件加载 + 查询。
- * 不建库表，模拟 CRM / ERP / OMS / WMS 四个外部系统。
+ * 内嵌 mock 源系统的数据底座：**动态注册表**，不绑定任何具体场景。
+ * 数据由 ScenarioStore 在场景包加载/导入时注册进来。
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class MockDataService {
 
-    private final ObjectMapper objectMapper;
-
-    /** sys -> collection -> records */
-    private final Map<String, Map<String, List<Map<String, Object>>>> data = new LinkedHashMap<>();
-
-    /** sys -> collection -> 记录主键字段 */
-    private static final Map<String, Map<String, String>> KEY_FIELDS = Map.of(
-            "crm", Map.of("customers", "crm_id"),
-            "erp", Map.of("customers", "erp_id"),
-            "oms", Map.of("orders", "order_no", "order_lines", "line_id"),
-            "wms", Map.of("stock", "sku")
-    );
-
-    @PostConstruct
-    public void load() {
-        register("crm", "customers", "mockdata/crm_customers.json");
-        register("erp", "customers", "mockdata/erp_customers.json");
-        register("oms", "orders", "mockdata/oms_orders.json");
-        register("oms", "order_lines", "mockdata/oms_order_lines.json");
-        register("wms", "stock", "mockdata/wms_stock.json");
-        log.info("mock 源种子数据加载完成: {}", data.keySet());
+    private record Collection(String keyField, List<Map<String, Object>> records) {
     }
 
-    private void register(String sys, String collection, String path) {
-        try (InputStream in = new ClassPathResource(path).getInputStream()) {
-            List<Map<String, Object>> records = objectMapper.readValue(in, new TypeReference<>() {
-            });
-            data.computeIfAbsent(sys, k -> new LinkedHashMap<>()).put(collection, records);
-        } catch (IOException e) {
-            throw new IllegalStateException("mock 种子数据加载失败: " + path, e);
-        }
+    /** sys -> collection -> 数据（场景包注册，动态可增） */
+    private final Map<String, Map<String, Collection>> data = new ConcurrentHashMap<>();
+
+    /** 场景包加载时注册一个集合；同源同名集合后注册者覆盖 */
+    public void register(String sys, String collection, String keyField, List<Map<String, Object>> records) {
+        data.computeIfAbsent(sys, k -> new ConcurrentHashMap<>())
+                .put(collection, new Collection(keyField, List.copyOf(records)));
+        log.info("mock 源注册集合: {}/{} key={} records={}", sys, collection, keyField, records.size());
     }
 
     public boolean hasSystem(String sys) {
@@ -68,19 +40,23 @@ public class MockDataService {
     }
 
     public List<Map<String, Object>> records(String sys, String collection) {
-        List<Map<String, Object>> list = data.getOrDefault(sys, Map.of()).get(collection);
-        if (list == null) {
+        Collection c = data.getOrDefault(sys, Map.of()).get(collection);
+        if (c == null) {
             throw new IllegalArgumentException("mock 源 " + sys + " 无集合 " + collection);
         }
-        return list;
+        return c.records();
     }
 
     public String keyField(String sys, String collection) {
-        return KEY_FIELDS.getOrDefault(sys, Map.of()).get(collection);
+        Collection c = data.getOrDefault(sys, Map.of()).get(collection);
+        return c == null ? null : c.keyField();
     }
 
     public Optional<Map<String, Object>> byId(String sys, String collection, String id) {
         String keyField = keyField(sys, collection);
+        if (keyField == null) {
+            return Optional.empty();
+        }
         return records(sys, collection).stream()
                 .filter(r -> String.valueOf(r.get(keyField)).equals(id))
                 .findFirst();

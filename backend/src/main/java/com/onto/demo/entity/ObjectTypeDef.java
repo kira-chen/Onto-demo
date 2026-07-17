@@ -35,6 +35,9 @@ public class ObjectTypeDef {
 
     private String pkPrefix;
 
+    /** 对象展示名取哪个属性（场景包配置，不硬编码） */
+    private String displayProp;
+
     private String description;
 
     /** DRAFT / ACTIVE */

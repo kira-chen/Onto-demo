@@ -69,6 +69,9 @@ public class ModelingService {
         if (patch.getDescription() != null) {
             t.setDescription(patch.getDescription());
         }
+        if (patch.getDisplayProp() != null) {
+            t.setDisplayProp(patch.getDisplayProp());
+        }
         if (patch.getPkStrategy() != null) {
             t.setPkStrategy(patch.getPkStrategy());
             t.setPkSourceSystemId(patch.getPkSourceSystemId());

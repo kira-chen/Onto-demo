@@ -20,9 +20,65 @@ const pageTitle = computed(() => route.meta.title || '')
 const loadingExample = ref(false)
 const resetting = ref(false)
 
+// 场景包管理
+const scenarioDialog = ref(false)
+const scenarios = ref([])
+const scenariosLoading = ref(false)
+const importJsonText = ref('')
+const importingJson = ref(false)
+const importingCode = ref('')
+
 onMounted(() => {
   meta.loadAll().catch(() => {})
 })
+
+async function openScenarios() {
+  scenarioDialog.value = true
+  scenariosLoading.value = true
+  try {
+    scenarios.value = await api.listScenarios()
+  } finally {
+    scenariosLoading.value = false
+  }
+}
+
+async function doImportScenario(row) {
+  importingCode.value = row.code
+  try {
+    const r = await api.importScenario(row.code)
+    ElMessage.success(`场景「${row.name}」已导入：${(r.object_types || []).join('、')}`)
+    scenarios.value = await api.listScenarios()
+    await meta.loadAll()
+    meta.bump()
+  } catch (e) {
+    /* 拦截器已提示 */
+  } finally {
+    importingCode.value = ''
+  }
+}
+
+async function doImportJson() {
+  let def
+  try {
+    def = JSON.parse(importJsonText.value)
+  } catch {
+    ElMessage.error('不是合法的 JSON')
+    return
+  }
+  importingJson.value = true
+  try {
+    const r = await api.importScenarioJson(def)
+    ElMessage.success(`场景包已导入：${(r.object_types || []).join('、')}`)
+    importJsonText.value = ''
+    scenarios.value = await api.listScenarios()
+    await meta.loadAll()
+    meta.bump()
+  } catch (e) {
+    /* 拦截器已提示 */
+  } finally {
+    importingJson.value = false
+  }
+}
 
 async function loadExample() {
   loadingExample.value = true
@@ -87,6 +143,7 @@ async function resetDemo() {
       <el-header class="topbar" height="56px">
         <div class="page-title">{{ pageTitle }}</div>
         <div class="topbar-actions">
+          <el-button type="primary" plain @click="openScenarios">场景包</el-button>
           <el-button :loading="loadingExample" @click="loadExample">加载示例模型</el-button>
           <el-button type="danger" plain :loading="resetting" @click="resetDemo">复位演示数据</el-button>
         </div>
@@ -95,6 +152,47 @@ async function resetDemo() {
         <router-view :key="route.fullPath + '#' + meta.refreshKey" />
       </el-main>
     </el-container>
+
+    <el-dialog v-model="scenarioDialog" title="场景包管理" width="720px">
+      <p class="scenario-tip">
+        系统功能与业务场景解耦：源系统、集合数据、本体模型、同步任务全部由「场景包」JSON 声明式描述，导入即配入系统。
+        AI 可从原始场景数据自动生成场景包（规范见 docs/design/场景包规范.md）。
+      </p>
+      <el-table :data="scenarios" v-loading="scenariosLoading" size="small">
+        <el-table-column prop="name" label="场景" min-width="140">
+          <template #default="{ row }">
+            <div>{{ row.name }}</div>
+            <div class="scenario-code">{{ row.code }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
+        <el-table-column label="来源" width="80">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.origin === 'BUILTIN' ? 'info' : 'success'">
+              {{ row.origin === 'BUILTIN' ? '内置' : '导入' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="规模" width="110">
+          <template #default="{ row }">{{ row.source_systems }} 源 / {{ row.object_types }} 对象</template>
+        </el-table-column>
+        <el-table-column label="操作" width="100">
+          <template #default="{ row }">
+            <el-tag v-if="row.imported" size="small">已导入</el-tag>
+            <el-button v-else size="small" type="primary" :loading="importingCode === row.code"
+                       @click="doImportScenario(row)">导入</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-divider content-position="left">粘贴场景包 JSON 导入（集合记录需内联 records）</el-divider>
+      <el-input v-model="importJsonText" type="textarea" :rows="6"
+                placeholder='{"code":"...","name":"...","source_systems":[...],"object_types":[...],"sync_tasks":[...]}' />
+      <template #footer>
+        <el-button @click="scenarioDialog = false">关闭</el-button>
+        <el-button type="primary" :disabled="!importJsonText.trim()" :loading="importingJson"
+                   @click="doImportJson">导入 JSON</el-button>
+      </template>
+    </el-dialog>
   </el-container>
 </template>
 
@@ -181,5 +279,16 @@ async function resetDemo() {
 .main-area {
   padding: 16px;
   overflow: auto;
+}
+.scenario-tip {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: #909399;
+  line-height: 1.6;
+}
+.scenario-code {
+  font-size: 11px;
+  color: #909399;
+  font-family: monospace;
 }
 </style>

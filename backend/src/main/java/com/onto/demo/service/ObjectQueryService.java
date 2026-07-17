@@ -6,7 +6,6 @@ import com.onto.demo.entity.LinkDef;
 import com.onto.demo.entity.ObjectTypeDef;
 import com.onto.demo.entity.OntObject;
 import com.onto.demo.entity.PropertyDef;
-import com.onto.demo.entity.SourceSystem;
 import com.onto.demo.repository.EntityAliasRepository;
 import com.onto.demo.repository.LinkDefRepository;
 import com.onto.demo.repository.ObjectTypeDefRepository;
@@ -86,7 +85,7 @@ public class ObjectQueryService {
         r.put("object_type", typeBrief(type));
         r.put("ontology_id", ontologyId);
         r.put("synced_at", obj.getSyncedAt());
-        r.put("display", displayOf(obj));
+        r.put("display", displayOf(type, obj));
         r.put("properties", props.stream().map(p -> propertyView(p, obj, false)).toList());
         r.put("aliases", aliasRepo.findByObjectTypeIdAndOntologyId(type.getId(), ontologyId).stream()
                 .map(a -> Map.of("id", a.getId(), "alias_system", a.getAliasSystem(),
@@ -198,7 +197,7 @@ public class ObjectQueryService {
             item.put("target_type", toType.getApiName());
             item.put("targets", targetId == null ? List.of()
                     : objectRepo.findByObjectTypeIdAndOntologyId(toType.getId(), targetId)
-                    .map(t -> List.of(objectBrief(t))).orElse(List.of()));
+                    .map(t -> List.of(objectBrief(toType, t))).orElse(List.of()));
             links.add(item);
         }
         for (LinkDef l : linkRepo.findByToObjectTypeId(type.getId())) {
@@ -209,7 +208,7 @@ public class ObjectQueryService {
             List<Map<String, Object>> targets = new ArrayList<>();
             for (OntObject candidate : objectRepo.findByObjectTypeIdOrderByOntologyId(fromType.getId())) {
                 if (obj.getOntologyId().equals(resolveJoinTarget(l, type, candidate.getProps()))) {
-                    targets.add(objectBrief(candidate));
+                    targets.add(objectBrief(fromType, candidate));
                     if (targets.size() >= 50) {
                         break;
                     }
@@ -295,7 +294,7 @@ public class ObjectQueryService {
         hit.put("object_type_display", type.getDisplayName());
         hit.put("ontology_id", a.getOntologyId());
         objectRepo.findByObjectTypeIdAndOntologyId(a.getObjectTypeId(), a.getOntologyId())
-                .ifPresent(o -> hit.put("display", displayOf(o)));
+                .ifPresent(o -> hit.put("display", displayOf(type, o)));
         hit.put("matched_alias", a.getAliasValue());
         hit.put("matched_alias_system", a.getAliasSystem());
         hit.put("match_score", Math.round(score * 100) / 100.0);
@@ -324,22 +323,24 @@ public class ObjectQueryService {
         return r;
     }
 
-    private Map<String, Object> objectBrief(OntObject o) {
+    private Map<String, Object> objectBrief(ObjectTypeDef type, OntObject o) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("ontology_id", o.getOntologyId());
-        m.put("display", displayOf(o));
+        m.put("display", displayOf(type, o));
         m.put("props", o.getProps());
         return m;
     }
 
-    private Object displayOf(OntObject o) {
-        for (String key : List.of("name", "display_name", "order_no", "product_name")) {
-            Object v = o.getProps().get(key);
+    /** 展示名：优先对象类型配置的 display_prop（场景包声明），否则首个有值属性，最后 ontology_id */
+    private Object displayOf(ObjectTypeDef type, OntObject o) {
+        if (type != null && type.getDisplayProp() != null) {
+            Object v = o.getProps().get(type.getDisplayProp());
             if (v != null) {
                 return v;
             }
         }
-        return o.getOntologyId();
+        return o.getProps().values().stream().filter(java.util.Objects::nonNull).findFirst()
+                .orElse(o.getOntologyId());
     }
 
     private Map<String, Object> typeBrief(ObjectTypeDef t) {

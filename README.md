@@ -30,6 +30,14 @@ cd frontend && npm install && npm run dev
 
 重复演示：顶栏「复位演示数据」一键清空。
 
+## 功能与数据解耦：场景包
+
+系统引擎不含任何业务场景知识。一个业务场景 = 一份**场景包 JSON**（源系统 + 集合数据 + 本体模型 + 同步任务），见 `docs/design/场景包规范.md`：
+
+- 「客户催货」是内置场景包（`backend/src/main/resources/scenarios/customer-chasing/`）；
+- 顶栏「场景包」对话框可查看/导入，或粘贴 JSON 运行时注入新场景（`POST /api/scenarios/import-json`），导入持久化在 `backend/data/scenarios/`（不入库）；
+- 目标形态：把原始场景数据交给 AI → AI 按规范产出场景包 → 一次 API 调用配入系统，发布校验与建模工作台兜底复核。
+
 ## demo 简化说明（与生产形态的差异）
 
 - 物化对象单表 JSONB（`ont_object`），生产应按类型物理分表 + 列索引；
