@@ -1,0 +1,42 @@
+[
+  {
+    "erp_id": "100234",
+    "name": "华东精密机械有限公司",
+    "tax_no": "91320500MA1WEXA10X",
+    "payment_terms": "月结30",
+    "credit_limit": 2000000,
+    "balance": 1350000,
+    "region": "华东",
+    "updated_at": "2026-07-16T08:00:00+08:00"
+  },
+  {
+    "erp_id": "100241",
+    "name": "苏州光电子仪器有限公司",
+    "tax_no": "",
+    "payment_terms": "月结60",
+    "credit_limit": 800000,
+    "balance": 420000,
+    "region": "华东",
+    "updated_at": "2026-07-15T08:00:00+08:00"
+  },
+  {
+    "erp_id": "100255",
+    "name": "南通重工装备股份有限公司",
+    "tax_no": "91320600753839427D",
+    "payment_terms": "月结30",
+    "credit_limit": 5000000,
+    "balance": 4880000,
+    "region": "华东",
+    "updated_at": "2026-07-16T08:00:00+08:00"
+  },
+  {
+    "erp_id": "100260",
+    "name": "北方机床集团有限公司",
+    "tax_no": "91110000101100822H",
+    "payment_terms": "预付款",
+    "credit_limit": 1000000,
+    "balance": 0,
+    "region": "华北",
+    "updated_at": "2026-07-12T08:00:00+08:00"
+  }
+]

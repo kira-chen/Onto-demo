@@ -1,0 +1,62 @@
+[
+  {
+    "order_no": "SO-20260701-001",
+    "cust_code": "100234",
+    "status": "30",
+    "amount": 480000,
+    "currency": "CNY",
+    "order_date": "2026-07-01",
+    "promised_date": "2026-07-20",
+    "updated_at": "2026-07-16T07:50:00+08:00"
+  },
+  {
+    "order_no": "SO-20260703-007",
+    "cust_code": "100234",
+    "status": "35",
+    "amount": 126000,
+    "currency": "CNY",
+    "order_date": "2026-07-03",
+    "promised_date": "2026-07-25",
+    "updated_at": "2026-07-16T07:50:00+08:00"
+  },
+  {
+    "order_no": "SO-20260705-012",
+    "cust_code": "100241",
+    "status": "20",
+    "amount": 96000,
+    "currency": "CNY",
+    "order_date": "2026-07-05",
+    "promised_date": "2026-07-30",
+    "updated_at": "2026-07-15T18:00:00+08:00"
+  },
+  {
+    "order_no": "SO-20260706-002",
+    "cust_code": "100255",
+    "status": "40",
+    "amount": 1250000,
+    "currency": "CNY",
+    "order_date": "2026-07-06",
+    "promised_date": "2026-07-15",
+    "updated_at": "2026-07-14T09:00:00+08:00"
+  },
+  {
+    "order_no": "SO-20260710-005",
+    "cust_code": "100234",
+    "status": "10",
+    "amount": 58000,
+    "currency": "CNY",
+    "order_date": "2026-07-10",
+    "promised_date": "2026-08-05",
+    "updated_at": "2026-07-12T11:30:00+08:00"
+  },
+  {
+    "order_no": "SO-20260711-009",
+    "cust_code": "100260",
+    "status": "20",
+    "amount": 340000,
+    "currency": "CNY",
+    "order_date": "2026-07-11",
+    "promised_date": "2026-08-10",
+    "updated_at": "2026-07-13T10:00:00+08:00"
+  }
+]

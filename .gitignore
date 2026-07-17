@@ -1,0 +1,23 @@
+# Java / Maven
+backend/target/
+*.class
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# 运行落盘 / 备份（安全红线：不入库）
+backend/data/
+*.sql.gz
+pg_backup*.sql
+
+# 本地密钥配置
+backend/config/application-local.yml
+
+# OS
+.DS_Store
