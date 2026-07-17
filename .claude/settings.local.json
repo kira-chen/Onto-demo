@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -rn \"uk_skill_biz\\\\|unique\" /Users/calvin/Documents/Coding/AI-Assistant-Release/backend/src/main/resources/db/migration/V72* 2>/dev/null | head; ls /Users/calvin/Documents/Coding/AI-Assistant-Release/backend/src/main/resources/db/migration/ | tail -5; grep -rn \"line\" /dev/null; grep -n \"deriveBizToolRefs\" /Users/calvin/Documents/Coding/AI-Assistant-Release/backend/src/main/java/com/aiassistant/position/config/PositionConfigQueryServiceImpl.java)",
+      "Read(//dev/**)",
+      "Bash(npx vitest *)"
+    ]
+  }
+}
