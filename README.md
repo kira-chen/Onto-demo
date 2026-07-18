@@ -39,6 +39,14 @@ cd frontend && npm install && npm run dev
 - 目标形态：把原始场景数据交给 AI → AI 按规范产出场景包 → 一次 API 调用配入系统，发布校验与建模工作台兜底复核；
 - 给 AI 准备材料用 `docs/templates/AI场景材料模板.md`（**受控文档：修改须先经项目负责人确认**）。
 
+## AI 建模（内置 AI 入口）
+
+侧边栏「智能工具 · AI 建模」：把多系统数据样例和一段业务描述交给系统，AI 自动生成业务对象模型（含假设清单供人工复核），支持完整人工修改，改好后一键启用到「业务对象」。
+
+- 接入 Claude：复制 `backend/config/application-local.yml.example` 为 `application-local.yml` 填入 API Key（文件已 gitignore，密钥不入库）；
+- 未配置 AI 时自动降级为内置规则引擎，只做字段类型等机械推断，可先体验流程；
+- 该模块独立成页，后续可针对其他用户角色单独开放。
+
 ## demo 简化说明（与生产形态的差异）
 
 - 物化对象单表 JSONB（`ont_object`），生产应按类型物理分表 + 列索引；

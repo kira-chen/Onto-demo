@@ -52,6 +52,16 @@ export const searchObjects = (q) => http.get('/api/search', { params: { q } })
 export const agentView = (typeApiName, ontologyId) =>
   http.get(`/api/ontology/objects/${typeApiName}/${encodeURIComponent(ontologyId)}`)
 
+// ---------- AI 建模 ----------
+export const aiModelingStatus = () => http.get('/api/ai-modeling/status')
+export const listModelDrafts = () => http.get('/api/ai-modeling/drafts')
+export const createModelDraft = (data) => http.post('/api/ai-modeling/drafts', data)
+export const getModelDraft = (id) => http.get(`/api/ai-modeling/drafts/${id}`)
+export const updateModelDraft = (id, data) => http.put(`/api/ai-modeling/drafts/${id}`, data)
+export const deleteModelDraft = (id) => http.delete(`/api/ai-modeling/drafts/${id}`)
+export const generateModelDraft = (id) => http.post(`/api/ai-modeling/drafts/${id}/generate`)
+export const publishModelDraft = (id) => http.post(`/api/ai-modeling/drafts/${id}/publish`)
+
 // ---------- 同步监控 ----------
 export const listSyncTasks = () => http.get('/api/sync-tasks')
 export const createSyncTask = (data) => http.post('/api/sync-tasks', data)

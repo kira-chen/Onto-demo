@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: onto-demo-backend
+  config:
+    import: optional:file:./config/application-local.yml
   datasource:
     url: jdbc:postgresql://localhost:5434/ontodemo
     username: ontodemo
@@ -21,6 +23,15 @@ spring:
 app:
   # 虚拟属性穿透 / 连通性探测走 HTTP 回环调用内嵌 mock 源
   self-base-url: http://127.0.0.1:8890
+  # AI 建模（模型 ID/参数/prompt 模板全配置化；真实 key 放 backend/config/application-local.yml）
+  ai:
+    provider: none            # none=未配置 / anthropic=调用 Claude / mock=直接用规则引擎
+    model: claude-opus-4-8
+    max-tokens: 16000
+    api-key: ${ANTHROPIC_API_KEY:}
+    prompt-template: classpath:prompts/ai-modeling-prompt.md
+    # fallback：LLM 不可用/失败时降级为规则引擎初稿（可配置关闭）
+    fallback-heuristic: true
 
 logging:
   level:

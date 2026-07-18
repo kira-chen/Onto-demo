@@ -171,12 +171,12 @@ public class ScenarioStore {
         return result;
     }
 
-    static String str(Object o) {
+    public static String str(Object o) {
         return o == null || String.valueOf(o).isBlank() ? null : String.valueOf(o);
     }
 
     @SuppressWarnings("unchecked")
-    static List<Object> asList(Object o) {
+    public static List<Object> asList(Object o) {
         return o instanceof List ? (List<Object>) o : List.of();
     }
 }

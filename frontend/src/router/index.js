@@ -28,6 +28,11 @@ const routes = [
     meta: { title: '对象详情', subtitle: '这个对象的全部信息，每个字段都标了来源和新旧程度' },
   },
   {
+    path: '/ai-modeling',
+    component: () => import('../views/AiModelingView.vue'),
+    meta: { title: 'AI 建模', subtitle: '把各系统的数据样例交给 AI，自动生成业务对象，改好后一键启用' },
+  },
+  {
     path: '/sync',
     component: () => import('../views/SyncMonitorView.vue'),
     meta: { title: '数据同步', subtitle: '把各系统的数据抓过来；抓的过程发现的问题也在这里处理' },

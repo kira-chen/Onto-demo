@@ -138,6 +138,16 @@ async function doImportJson() {
           <span class="nav-idx">{{ n.idx }}</span>
           <span>{{ n.label }}</span>
         </router-link>
+        <div class="nav-divider"></div>
+        <div class="nav-section-title">智能工具</div>
+        <router-link
+          to="/ai-modeling"
+          class="nav-item"
+          :class="{ active: route.path === '/ai-modeling' || route.path.startsWith('/ai-modeling/') }"
+        >
+          <span class="nav-idx">✨</span>
+          <span>AI 建模</span>
+        </router-link>
       </nav>
       <div class="nav-hint">按 1→5 的顺序用，就是一条完整的建设路径</div>
     </el-aside>
@@ -269,6 +279,15 @@ async function doImportJson() {
 .nav-item.active .nav-idx {
   background: var(--c-accent);
   color: var(--c-text-on-accent);
+}
+.nav-divider {
+  border-top: 1px solid var(--border-soft);
+  margin: var(--space-3) var(--space-2) var(--space-2);
+}
+.nav-section-title {
+  padding: 0 var(--space-3) var(--space-1);
+  font-size: var(--fs-xs);
+  color: var(--c-text-faint);
 }
 .nav-hint {
   padding: var(--space-3) var(--space-4);

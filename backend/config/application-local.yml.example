@@ -1,0 +1,7 @@
+# 复制为同目录 application-local.yml（已 gitignore）后填入真实密钥。
+# 该文件由 spring.config.import 自动加载，覆盖 application.yml 同名配置。
+app:
+  ai:
+    provider: anthropic
+    model: claude-opus-4-8
+    api-key: sk-ant-你的真实密钥
