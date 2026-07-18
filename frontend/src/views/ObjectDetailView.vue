@@ -3,7 +3,10 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as api from '../api'
-import { relativeTime, cellText, MODE_LABEL_LIVE, MODE_TAG } from '../utils/format'
+import { relativeTime, cellText, MODE_TAG } from '../utils/format'
+
+// 取数方式的通俗叫法（仅展示用）
+const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算' }
 
 const route = useRoute()
 const router = useRouter()
@@ -39,7 +42,7 @@ async function refreshProp(p) {
     const np = await api.refreshObjectProp(typeParam.value, idParam.value, p.api_name)
     const idx = detail.value.properties.findIndex((x) => x.api_name === p.api_name)
     if (idx >= 0) detail.value.properties[idx] = np
-    ElMessage.success(`「${np.display_name || p.display_name}」已重新穿透`)
+    ElMessage.success(`「${np.display_name || p.display_name}」已重新取到最新值`)
   } catch (e) {
     p._refreshing = false
   }
@@ -47,9 +50,9 @@ async function refreshProp(p) {
 
 function badgeTime(p) {
   const b = p.badge || {}
-  if (b.mode === 'MATERIALIZED') return `同步于 ${relativeTime(b.synced_at)}`
-  if (b.mode === 'VIRTUAL') return `取数 ${relativeTime(b.fetched_at)}`
-  if (b.mode === 'DERIVED') return '读取时计算'
+  if (b.mode === 'MATERIALIZED') return `${relativeTime(b.synced_at)}同步的`
+  if (b.mode === 'VIRTUAL') return `${relativeTime(b.fetched_at)}取的`
+  if (b.mode === 'DERIVED') return '查看时现算的'
   return ''
 }
 
@@ -84,13 +87,13 @@ async function openAgentView() {
             <code class="head-id">{{ detail.ontology_id }}</code>
             <el-tag size="small" type="warning">{{ detail.object_type?.display_name || typeParam }}</el-tag>
           </div>
-          <div class="head-sub">行级同步时间：{{ relativeTime(detail.synced_at) }}</div>
+          <div class="head-sub">数据更新于：{{ relativeTime(detail.synced_at) }}</div>
         </div>
-        <el-button type="primary" plain @click="openAgentView">agent 视角</el-button>
+        <el-button type="primary" plain @click="openAgentView">给 AI 看的版本</el-button>
       </div>
 
       <!-- 属性卡片网格 -->
-      <div class="section-title">属性（带来源徽章）</div>
+      <div class="section-title">字段（每个值都标了从哪来、多新鲜）</div>
       <div class="prop-grid">
         <div v-for="p in detail.properties" :key="p.api_name" class="prop-card" :class="{ degraded: p.status === 'DEGRADED', unavailable: p.status === 'UNAVAILABLE' }">
           <div class="prop-head">
@@ -102,56 +105,56 @@ async function openAgentView() {
               type="primary"
               :loading="p._refreshing"
               @click="refreshProp(p)"
-            >刷新</el-button>
+            >重新取一次</el-button>
           </div>
 
           <div class="prop-value-line">
             <template v-if="p.status === 'UNAVAILABLE'">
-              <span class="value unavailable-text">值不可用</span>
-              <el-tooltip :content="p.error || '穿透失败'">
+              <span class="value unavailable-text">暂时取不到</span>
+              <el-tooltip :content="p.error || '来源系统连不上'">
                 <span class="warn-icon">⚠</span>
               </el-tooltip>
             </template>
             <template v-else>
               <span class="value">{{ cellText(p.value) }}</span>
-              <el-tooltip v-if="p.status === 'UNKNOWN_CODE'" :content="`未知码值，原始值「${p.raw_value}」，已生成 DQ 告警`">
+              <el-tooltip v-if="p.status === 'UNKNOWN_CODE'" :content="`这个代码还没翻译（来源系统里存的是「${p.raw_value}」），已记为一条数据问题`">
                 <span class="warn-icon">⚠</span>
               </el-tooltip>
-              <el-tooltip v-if="p.status === 'DEGRADED'" :content="p.error || '源不可用，已降级'">
-                <el-tag size="small" type="warning" effect="dark" class="degraded-tag">降级：最后成功值</el-tag>
+              <el-tooltip v-if="p.status === 'DEGRADED'" :content="p.error || '来源系统连不上，这是最后一次取到的值'">
+                <el-tag size="small" type="warning" effect="dark" class="degraded-tag">连不上，显示最后取到的值</el-tag>
               </el-tooltip>
             </template>
           </div>
 
           <div class="prop-badges">
-            <el-tag size="small" :type="MODE_TAG[p.badge?.mode || p.mode] || 'info'">
-              {{ MODE_LABEL_LIVE[p.badge?.mode || p.mode] || p.mode }}
-            </el-tag>
             <span v-if="p.badge?.source_name" class="badge-src">{{ p.badge.source_name }}</span>
+            <el-tag size="small" :type="MODE_TAG[p.badge?.mode || p.mode] || 'info'">
+              {{ MODE_TEXT[p.badge?.mode || p.mode] || p.mode }}
+            </el-tag>
             <span class="badge-time">{{ badgeTime(p) }}</span>
             <el-tag v-if="p.badge?.mode === 'VIRTUAL' && p.badge?.cache_hit" size="small" type="info" effect="plain">缓存</el-tag>
           </div>
           <div v-if="p.badge?.mode === 'DERIVED' && p.badge?.formula" class="prop-formula">
-            <code>{{ p.badge.formula }}</code>
+            <code>= {{ p.badge.formula }}</code>
           </div>
         </div>
       </div>
 
       <!-- 别名区 -->
-      <div class="section-title">别名（这张表越用越厚）</div>
+      <div class="section-title">它的各种叫法（鼠标悬浮看来自哪里）</div>
       <div class="alias-box">
         <el-tooltip
           v-for="a in detail.aliases || []"
           :key="a.id"
-          :content="`${a.alias_system} · 置信度 ${a.confidence} · ${a.confirmed_by}`"
+          :content="`来自 ${a.alias_system} · 可信度 ${a.confidence} · ${a.confirmed_by}`"
         >
           <el-tag class="chip" effect="plain">{{ a.alias_value }}</el-tag>
         </el-tooltip>
-        <span v-if="!(detail.aliases || []).length" class="empty-text">暂无别名</span>
+        <span v-if="!(detail.aliases || []).length" class="empty-text">还没登记过别的叫法</span>
       </div>
 
       <!-- 关系区 -->
-      <div class="section-title">关系（对象图导航）</div>
+      <div class="section-title">关联的对象（点一下跳过去看）</div>
       <div class="links-area">
         <div v-for="l in detail.links || []" :key="l.api_name + l.direction" class="link-block">
           <div class="link-head">
@@ -170,15 +173,15 @@ async function openAgentView() {
               <span class="target-display">{{ t.display }}</span>
               <code class="target-id">{{ t.ontology_id }}</code>
             </div>
-            <span v-if="!(l.targets || []).length" class="empty-text">暂无关联对象</span>
+            <span v-if="!(l.targets || []).length" class="empty-text">暂无关联的对象</span>
           </div>
         </div>
-        <span v-if="!(detail.links || []).length" class="empty-text">该类型未定义关系</span>
+        <span v-if="!(detail.links || []).length" class="empty-text">这类对象还没定义关联</span>
       </div>
     </template>
 
     <!-- agent 视角对话框 -->
-    <el-dialog v-model="agentVisible" title="agent 视角 — 带血缘元数据的对象 JSON" width="720px" top="5vh">
+    <el-dialog v-model="agentVisible" title="给 AI 看的版本 — AI 取数时拿到的就是这份带来源说明的数据" width="720px" top="5vh">
       <div v-loading="agentLoading">
         <pre class="json-view">{{ agentJson }}</pre>
       </div>
@@ -191,55 +194,56 @@ async function openAgentView() {
   min-height: 300px;
 }
 .head-card {
-  background: #fff;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
-  padding: 14px 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) 18px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .head-main {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   margin: 6px 0;
 }
 .head-display {
   font-size: 20px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
+  color: var(--c-text-strong);
 }
 .head-id {
-  font-family: monospace;
-  color: #909399;
+  font-family: var(--font-mono);
+  color: var(--c-text-muted);
 }
 .head-sub {
-  font-size: 12px;
-  color: #909399;
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
 }
 .section-title {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   margin: 18px 0 10px;
-  color: #303133;
+  color: var(--c-text-strong);
 }
 .prop-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 12px;
+  gap: var(--space-3);
 }
 .prop-card {
-  background: #fff;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
-  padding: 12px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4);
 }
 .prop-card.degraded {
-  border-color: #e6a23c;
+  border-color: var(--c-warning);
 }
 .prop-card.unavailable {
-  border-color: #f56c6c;
-  background: #fef0f0;
+  border-color: var(--c-danger);
+  background: var(--c-danger-soft);
 }
 .prop-head {
   display: flex;
@@ -247,26 +251,27 @@ async function openAgentView() {
   justify-content: space-between;
 }
 .prop-name {
-  font-size: 12px;
-  color: #909399;
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
 }
 .prop-value-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   margin: 6px 0 8px;
   flex-wrap: wrap;
 }
 .value {
   font-size: 20px;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-strong);
   word-break: break-all;
 }
 .unavailable-text {
-  color: #f56c6c;
+  color: var(--c-danger);
 }
 .warn-icon {
-  color: #e6a23c;
+  color: var(--c-warning);
   font-size: 16px;
   cursor: help;
 }
@@ -276,27 +281,27 @@ async function openAgentView() {
 .prop-badges {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .badge-src {
-  color: #606266;
+  color: var(--c-text);
 }
 .badge-time {
-  color: #909399;
+  color: var(--c-text-muted);
 }
 .prop-formula {
   margin-top: 6px;
 }
 .alias-box {
-  background: #fff;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
-  padding: 12px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4);
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .chip {
   margin: 0;
@@ -304,68 +309,68 @@ async function openAgentView() {
 .links-area {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .link-block {
-  background: #fff;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
-  padding: 12px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4);
 }
 .link-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .link-arrow {
   font-size: 16px;
-  color: #409eff;
-  font-weight: 700;
+  color: var(--c-accent);
+  font-weight: var(--fw-bold);
 }
 .link-name {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-strong);
 }
 .link-target-type {
-  font-family: monospace;
-  font-size: 12px;
-  color: #909399;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
 }
 .link-targets {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .target-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  border: 1px solid #dcdfe6;
-  border-radius: 6px;
+  gap: var(--space-2);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-md);
   padding: 6px 10px;
   cursor: pointer;
 }
 .target-item:hover {
-  border-color: #409eff;
-  background: #ecf5ff;
+  background: var(--bg-hover);
 }
 .target-display {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .target-id {
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: #909399;
+  color: var(--c-text-muted);
 }
 .empty-text {
-  color: #c0c4cc;
-  font-size: 12px;
+  color: var(--c-text-faint);
+  font-size: var(--fs-xs);
 }
 code {
-  font-family: monospace;
-  font-size: 12px;
-  background: #f5f7fa;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  background: var(--bg-sunken);
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
 }
 </style>

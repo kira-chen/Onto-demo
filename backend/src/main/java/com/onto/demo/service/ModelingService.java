@@ -221,72 +221,72 @@ public class ModelingService {
 
     public List<String> validate(ObjectTypeDef t) {
         List<String> problems = new ArrayList<>();
-        // 1. 主键策略完整
+        // 1. 编号规则完整
         if ("BORROW".equals(t.getPkStrategy())) {
             if (t.getPkSourceSystemId() == null || t.getPkSourceField() == null || t.getPkSourceField().isBlank()) {
-                problems.add("主键策略 BORROW 需指定权威源系统与源字段");
+                problems.add("编号规则选了「沿用来源系统的编号」，但还没选定是哪个系统的哪个字段");
             }
         } else if ("MINT".equals(t.getPkStrategy())) {
             if (t.getPkPrefix() == null || t.getPkPrefix().isBlank()) {
-                problems.add("主键策略 MINT 需指定自铸 ID 前缀");
+                problems.add("编号规则选了「平台自动生成」，但还没填编号前缀（如 c_）");
             }
         } else {
-            problems.add("主键策略必须是 BORROW 或 MINT");
+            problems.add("还没选编号规则（沿用来源系统编号 / 平台自动生成）");
         }
         // 2. 属性逐条校验
         List<PropertyDef> props = listProps(t.getId());
         Set<String> propNames = new LinkedHashSet<>();
         props.forEach(p -> propNames.add(p.getApiName()));
         for (PropertyDef p : props) {
-            String label = "属性[" + p.getApiName() + "]";
+            String label = "字段「" + p.getDisplayName() + "」";
             switch (p.getMode() == null ? "" : p.getMode()) {
                 case "MATERIALIZED" -> {
                     if (p.getSourceSystemId() == null || p.getSourceField() == null || p.getSourceField().isBlank()) {
-                        problems.add(label + " 物化模式缺少来源系统或源字段");
+                        problems.add(label + "选了定时同步，但还没配数据来自哪个系统的哪个字段");
                     }
                 }
                 case "VIRTUAL" -> {
                     if (p.getSourceSystemId() == null || p.getResolverConfig() == null
                             || p.getResolverConfig().get("call") == null) {
-                        problems.add(label + " 虚拟模式缺少来源系统或 resolver 调用路径");
+                        problems.add(label + "选了实时获取，但还没配来源系统或取数地址");
                     }
                 }
                 case "DERIVED" -> {
                     if (p.getDeriveFormula() == null || p.getDeriveFormula().isBlank()) {
-                        problems.add(label + " 派生模式缺少公式");
+                        problems.add(label + "选了自动计算，但还没写计算公式");
                     } else {
                         for (String dep : deriveService.dependencies(p.getDeriveFormula())) {
                             if (!propNames.contains(dep)) {
-                                problems.add(label + " 公式依赖的属性不存在: " + dep);
+                                problems.add(label + "的计算公式用到了不存在的字段: " + dep);
                             } else if (dep.equals(p.getApiName())) {
-                                problems.add(label + " 公式不能引用自身");
+                                problems.add(label + "的计算公式不能引用它自己");
                             }
                         }
                     }
                 }
-                default -> problems.add(label + " mode 必须是 MATERIALIZED/VIRTUAL/DERIVED");
+                default -> problems.add(label + "还没选取数方式（定时同步 / 实时获取 / 自动计算）");
             }
             if ("ENUM".equals(p.getDataType())) {
                 Map<String, Object> cfg = p.getTransformConfig();
                 if (cfg == null || !(cfg.get("code_map") instanceof Map<?, ?> m) || m.isEmpty()) {
-                    problems.add(label + " 枚举类型缺少码表映射");
+                    problems.add(label + "是代码型字段，还没配代码翻译表");
                 }
             }
         }
         // 3. 出边关系 join_rule 可解析
         for (LinkDef l : linkRepo.findByFromObjectTypeId(t.getId())) {
-            String label = "关系[" + l.getApiName() + "]";
+            String label = "关联「" + l.getDisplayName() + "」";
             Map<String, Object> rule = l.getJoinRule();
             if (rule == null || rule.get("from_prop") == null) {
-                problems.add(label + " join_rule 缺少 from_prop");
-                continue;
-            }
-            if (!propNames.contains(String.valueOf(rule.get("from_prop")))) {
-                problems.add(label + " join_rule.from_prop 不是本对象属性: " + rule.get("from_prop"));
-            }
-            String via = String.valueOf(rule.getOrDefault("via", "direct"));
-            if ("alias".equals(via) && rule.get("alias_system") == null) {
-                problems.add(label + " via=alias 需指定 alias_system");
+                problems.add(label + "还没配用哪个字段去关联");
+            } else {
+                if (!propNames.contains(String.valueOf(rule.get("from_prop")))) {
+                    problems.add(label + "配的关联字段不是本对象的字段: " + rule.get("from_prop"));
+                }
+                String via = String.valueOf(rule.getOrDefault("via", "direct"));
+                if ("alias".equals(via) && rule.get("alias_system") == null) {
+                    problems.add(label + "选了「经叫法对照表转换」，但还没写对方编号来自哪个系统");
+                }
             }
         }
         return problems;

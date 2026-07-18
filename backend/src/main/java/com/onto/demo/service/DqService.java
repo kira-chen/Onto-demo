@@ -63,12 +63,12 @@ public class DqService {
                 .orElseThrow(() -> new BizException("告警关联属性已删除"));
         Map<String, Object> r = new LinkedHashMap<>();
         if (!"UNKNOWN_ENUM".equals(alert.getRule())) {
-            throw new BizException("仅未知码值告警支持重放，当前规则: " + alert.getRule());
+            throw new BizException("只有「没见过的代码」这类问题支持核销，这条是: " + alert.getRule());
         }
         PropertyTransforms.TransformResult tr = PropertyTransforms.display(prop, alert.getRawValue());
         if (tr.unknownCode()) {
             r.put("resolved", false);
-            r.put("message", "码值 " + alert.getRawValue() + " 仍未在码表中，请先补码表");
+            r.put("message", "代码 " + alert.getRawValue() + " 还没翻译。先到「业务对象」页把它加进这个字段的代码翻译表，再回来核销。");
             return r;
         }
         int closed = 0;

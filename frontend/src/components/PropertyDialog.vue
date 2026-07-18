@@ -20,6 +20,13 @@ const visible = computed({
 
 const DATA_TYPES = ['STRING', 'INT', 'DECIMAL', 'MONEY', 'DATE', 'BOOL', 'ENUM']
 
+// 三种取数方式的通俗说明（仅展示用）
+const MODE_HINT = {
+  MATERIALIZED: '把来源系统的值存下来，按周期更新',
+  VIRTUAL: '不存副本，每次查看时现从来源系统取',
+  DERIVED: '由本对象的其他字段算出来',
+}
+
 function emptyForm() {
   return {
     apiName: '',
@@ -215,14 +222,14 @@ async function runResolverTest() {
 
 async function runDeriveTest() {
   if (!form.deriveFormula) {
-    ElMessage.warning('请先填写公式')
+    ElMessage.warning('请先填写计算公式')
     return
   }
   let vars
   try {
     vars = JSON.parse(deriveVarsText.value || '{}')
   } catch {
-    ElMessage.error('样例变量不是合法 JSON')
+    ElMessage.error('样例数字不是合法 JSON')
     return
   }
   deriveTesting.value = true
@@ -238,19 +245,19 @@ async function runDeriveTest() {
 
 async function save() {
   if (!form.displayName || !form.apiName) {
-    ElMessage.warning('请填写显示名与 apiName')
+    ElMessage.warning('请填写字段名与英文标识')
     return
   }
   if (form.mode === 'MATERIALIZED' && (!form.sourceSystemId || !form.sourceField)) {
-    ElMessage.warning('物化属性需要选择来源系统与源字段')
+    ElMessage.warning('定时同步的字段，需要选好来源系统和对应字段')
     return
   }
   if (form.mode === 'VIRTUAL' && (!form.sourceSystemId || !form.resolverConfig.call)) {
-    ElMessage.warning('虚拟属性需要选择来源系统并填写调用路径')
+    ElMessage.warning('实时获取的字段，需要选好来源系统并填写取数地址')
     return
   }
   if (form.mode === 'DERIVED' && !form.deriveFormula) {
-    ElMessage.warning('派生属性需要填写公式')
+    ElMessage.warning('自动计算的字段，需要填写计算公式')
     return
   }
   const body = {
@@ -293,7 +300,7 @@ async function save() {
     } else {
       await api.createProperty(props.objectTypeId, body)
     }
-    ElMessage.success('属性已保存')
+    ElMessage.success('字段已保存')
     visible.value = false
     emit('saved')
   } catch (e) {
@@ -307,7 +314,7 @@ async function save() {
 <template>
   <el-dialog
     v-model="visible"
-    :title="isEdit ? `编辑属性 — ${property?.displayName || ''}` : '新增属性'"
+    :title="isEdit ? `编辑字段 — ${property?.displayName || ''}` : '新增字段'"
     width="780px"
     top="4vh"
     :close-on-click-modal="false"
@@ -315,19 +322,19 @@ async function save() {
     <el-form :model="form" label-width="110px">
       <el-row :gutter="12">
         <el-col :span="12">
-          <el-form-item label="显示名" required>
+          <el-form-item label="字段名" required>
             <el-input v-model="form.displayName" placeholder="如 信用冻结" />
           </el-form-item>
         </el-col>
         <el-col :span="12">
-          <el-form-item label="apiName" required>
-            <el-input v-model="form.apiName" placeholder="如 credit_hold" />
+          <el-form-item label="英文标识" required>
+            <el-input v-model="form.apiName" placeholder="系统内部用，如 credit_hold" />
           </el-form-item>
         </el-col>
       </el-row>
       <el-row :gutter="12">
         <el-col :span="12">
-          <el-form-item label="数据类型">
+          <el-form-item label="类型">
             <el-select v-model="form.dataType" style="width: 100%">
               <el-option v-for="t in DATA_TYPES" :key="t" :label="t" :value="t" />
             </el-select>
@@ -342,22 +349,25 @@ async function save() {
           </el-form-item>
         </el-col>
       </el-row>
-      <el-form-item label="属性模式">
-        <el-radio-group v-model="form.mode">
-          <el-radio-button value="MATERIALIZED">物化（同步落库）</el-radio-button>
-          <el-radio-button value="VIRTUAL">虚拟（实时穿透）</el-radio-button>
-          <el-radio-button value="DERIVED">派生（公式计算）</el-radio-button>
-        </el-radio-group>
+      <el-form-item label="取数方式">
+        <div class="mode-wrap">
+          <el-radio-group v-model="form.mode">
+            <el-radio-button value="MATERIALIZED">定时同步</el-radio-button>
+            <el-radio-button value="VIRTUAL">实时获取</el-radio-button>
+            <el-radio-button value="DERIVED">自动计算</el-radio-button>
+          </el-radio-group>
+          <div class="mode-hint">{{ MODE_HINT[form.mode] }}</div>
+        </div>
       </el-form-item>
 
       <!-- ============ 物化 ============ -->
       <template v-if="form.mode === 'MATERIALIZED'">
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="来源系统" required>
+            <el-form-item label="选哪个系统" required>
               <el-select
                 v-model="form.sourceSystemId"
-                placeholder="选择源系统"
+                placeholder="值从哪个系统来"
                 style="width: 100%"
                 @change="onSourceSystemChange"
               >
@@ -366,11 +376,11 @@ async function save() {
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="数据集">
+            <el-form-item label="哪张数据表">
               <el-select
                 v-model="collectionName"
                 :loading="collectionsLoading"
-                placeholder="选择 collection"
+                placeholder="选一张数据表"
                 style="width: 100%"
               >
                 <el-option
@@ -385,20 +395,21 @@ async function save() {
         </el-row>
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="源字段" required>
-              <el-select v-model="form.sourceField" placeholder="选择源记录字段" filterable style="width: 100%">
+            <el-form-item label="对应哪个字段" required>
+              <el-select v-model="form.sourceField" placeholder="选择表里的字段" filterable style="width: 100%">
                 <el-option v-for="f in fieldOptions" :key="f" :label="f" :value="f" />
               </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="同步周期(秒)">
-              <el-input-number v-model="form.freshnessSlaS" :min="0" placeholder="freshness SLA" style="width: 100%" />
+            <el-form-item label="新鲜度要求(秒)">
+              <el-input-number v-model="form.freshnessSlaS" :min="0" placeholder="最长隔多少秒要更新一次" style="width: 100%" />
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item v-if="sampleRows.length" label="样例预览">
+        <el-form-item v-if="sampleRows.length" label="样例数据">
           <div class="sample-box">
+            <div class="sample-title">来源系统里的真实数据长这样：</div>
             <el-table :data="sampleRows" size="small" border max-height="180">
               <el-table-column
                 v-for="f in fieldOptions"
@@ -420,10 +431,10 @@ async function save() {
       <template v-if="form.mode === 'VIRTUAL'">
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="来源系统" required>
+            <el-form-item label="选哪个系统" required>
               <el-select
                 v-model="form.sourceSystemId"
-                placeholder="选择源系统"
+                placeholder="每次去哪个系统取"
                 style="width: 100%"
                 @change="onSourceSystemChange"
               >
@@ -432,33 +443,33 @@ async function save() {
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="缓存TTL(秒)">
+            <el-form-item label="缓存几秒">
               <el-input-number v-model="form.resolverConfig.cache_ttl_s" :min="0" style="width: 100%" />
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="调用路径" required>
-          <el-input v-model="form.resolverConfig.call" placeholder="如 /inventory/{sku}" />
+        <el-form-item label="取数地址" required>
+          <el-input v-model="form.resolverConfig.call" placeholder="如 /stock/{sku}，{sku} 会自动换成本对象的字段值" />
         </el-form-item>
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="提取 JSONPath">
-              <el-input v-model="form.resolverConfig.extract" placeholder="如 $.available" />
+            <el-form-item label="取哪个值">
+              <el-input v-model="form.resolverConfig.extract" placeholder="从返回结果里取哪个值，如 $.available" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="失败降级">
+            <el-form-item label="取不到时怎么办">
               <el-select v-model="form.resolverConfig.on_error" style="width: 100%">
-                <el-option label="LAST_KNOWN — 返回最后成功值" value="LAST_KNOWN" />
-                <el-option label="FAIL — 直接标记不可用" value="FAIL" />
+                <el-option label="显示最后一次取到的值" value="LAST_KNOWN" />
+                <el-option label="直接显示「取不到」" value="FAIL" />
               </el-select>
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="试跑一次">
+        <el-form-item label="试取一次">
           <div class="test-line">
-            <el-input v-model="sampleParamsText" placeholder='样例参数 JSON，如 {"sku": "P-8801"}' class="test-input" />
-            <el-button type="primary" plain :loading="resolverTesting" @click="runResolverTest">试跑一次</el-button>
+            <el-input v-model="sampleParamsText" placeholder='样例参数（JSON），如 {"sku": "P-8801"}' class="test-input" />
+            <el-button type="primary" plain :loading="resolverTesting" @click="runResolverTest">试取一次</el-button>
           </div>
           <div v-if="resolverResult" class="test-result">
             <div class="test-meta">
@@ -467,11 +478,11 @@ async function save() {
             </div>
             <div class="test-cols">
               <div class="test-col">
-                <div class="test-col-title">原始返回 raw</div>
+                <div class="test-col-title">来源系统返回的原文</div>
                 <pre class="json-view">{{ JSON.stringify(resolverResult.raw, null, 2) }}</pre>
               </div>
               <div class="test-col">
-                <div class="test-col-title">提取结果 extracted</div>
+                <div class="test-col-title">取出来的值</div>
                 <pre class="json-view">{{ JSON.stringify(resolverResult.extracted, null, 2) }}</pre>
               </div>
             </div>
@@ -481,24 +492,24 @@ async function save() {
 
       <!-- ============ 派生 ============ -->
       <template v-if="form.mode === 'DERIVED'">
-        <el-form-item label="公式" required>
-          <el-input v-model="form.deriveFormula" placeholder="如 qty * unit_price" />
+        <el-form-item label="计算公式" required>
+          <el-input v-model="form.deriveFormula" placeholder="可用本对象的其他字段，如 qty * unit_price" />
         </el-form-item>
         <el-form-item label="试算">
           <div class="test-line">
-            <el-input v-model="deriveVarsText" placeholder='样例变量 JSON，如 {"qty": 20}' class="test-input" />
-            <el-button type="primary" plain :loading="deriveTesting" @click="runDeriveTest">试算</el-button>
+            <el-input v-model="deriveVarsText" placeholder='样例数字（JSON），如 {"qty": 20}' class="test-input" />
+            <el-button type="primary" plain :loading="deriveTesting" @click="runDeriveTest">用样例数字算一下</el-button>
           </div>
           <div v-if="deriveResult" class="test-result">
             <el-alert
               v-if="deriveResult.ok"
               type="success"
               :closable="false"
-              :title="`试算结果：${deriveResult.value}`"
+              :title="`算出来是：${deriveResult.value}`"
             />
-            <el-alert v-else type="error" :closable="false" :title="`试算失败：${deriveResult.error || '未知错误'}`" />
+            <el-alert v-else type="error" :closable="false" :title="`算不出来：${deriveResult.error || '未知错误'}`" />
             <div v-if="deriveResult.dependencies?.length" class="dep-line">
-              依赖变量：
+              用到的字段：
               <el-tag v-for="d in deriveResult.dependencies" :key="d" size="small" class="dep-tag">{{ d }}</el-tag>
             </div>
           </div>
@@ -507,25 +518,25 @@ async function save() {
 
       <!-- ============ ENUM 码表映射编辑器 ============ -->
       <template v-if="form.dataType === 'ENUM'">
-        <el-divider content-position="left">码表映射编辑器</el-divider>
+        <el-divider content-position="left">代码翻译表</el-divider>
         <el-form-item label-width="0">
           <div class="codemap-box">
             <div class="codemap-hint">
-              左列为源系统实际出现过的码值（自动汇总），右列填写业务值；未映射的码值按「未知值策略」处理。
+              来源系统里存的是代码（如 30），这里把它翻译成人能看懂的话（如 拣货中）。左列是来源系统里实际出现过的代码（自动汇总），右列填翻译；没翻译过的代码按下面的策略处理。
             </div>
             <div v-for="(row, idx) in codeRows" :key="idx" class="codemap-row">
-              <el-input v-model="row.code" placeholder="源码值" class="codemap-code" :disabled="row.observed" />
-              <el-tag v-if="row.observed" size="small" type="info" effect="plain" class="codemap-observed">源中出现</el-tag>
+              <el-input v-model="row.code" placeholder="代码" class="codemap-code" :disabled="row.observed" />
+              <el-tag v-if="row.observed" size="small" type="info" effect="plain" class="codemap-observed">来源里实际出现过</el-tag>
               <span class="codemap-arrow">→</span>
-              <el-input v-model="row.value" placeholder="业务值，如 拣货中" class="codemap-value" />
+              <el-input v-model="row.value" placeholder="翻译成什么，如 拣货中" class="codemap-value" />
               <el-button size="small" type="danger" link @click="removeCodeRow(idx)">删除</el-button>
             </div>
-            <el-button size="small" plain @click="addCodeRow">+ 添加码值</el-button>
+            <el-button size="small" plain @click="addCodeRow">+ 添加一行</el-button>
             <div class="codemap-policy">
-              未知值策略：
+              遇到没见过的代码怎么办：
               <el-radio-group v-model="unknownPolicy">
-                <el-radio value="ALERT">告警（进 DQ 工单，推荐）</el-radio>
-                <el-radio value="PASS">放行原值</el-radio>
+                <el-radio value="ALERT">记一条数据问题，等人处理（推荐）</el-radio>
+                <el-radio value="PASS">原样显示</el-radio>
               </el-radio-group>
             </div>
           </div>
@@ -546,18 +557,31 @@ async function save() {
   width: 24px;
 }
 .inline-num {
-  margin-left: 8px;
+  margin-left: var(--space-2);
+}
+.mode-wrap {
+  width: 100%;
+}
+.mode-hint {
+  margin-top: var(--space-1);
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
 }
 .sample-box {
   width: 100%;
 }
+.sample-title {
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
+  margin-bottom: var(--space-1);
+}
 .field-hit {
-  color: #409eff;
-  font-weight: 600;
+  color: var(--c-accent);
+  font-weight: var(--fw-semibold);
 }
 .test-line {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
 }
 .test-input {
@@ -569,8 +593,8 @@ async function save() {
 }
 .test-meta {
   display: flex;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 .test-cols {
   display: flex;
@@ -581,61 +605,63 @@ async function save() {
   min-width: 0;
 }
 .test-col-title {
-  font-size: 12px;
-  color: #909399;
-  margin-bottom: 4px;
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
+  margin-bottom: var(--space-1);
 }
 .test-col .json-view {
   max-height: 180px;
 }
 .dep-line {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #606266;
+  margin-top: var(--space-2);
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
 }
 .dep-tag {
   margin-right: 6px;
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 .codemap-box {
   width: 100%;
-  background: #f8f9fb;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
-  padding: 12px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
 }
 .codemap-hint {
-  font-size: 12px;
-  color: #909399;
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
   margin-bottom: 10px;
+  line-height: var(--lh-base);
 }
 .codemap-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 .codemap-code {
   width: 140px;
 }
 .codemap-code :deep(input) {
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 .codemap-observed {
   flex-shrink: 0;
 }
 .codemap-arrow {
-  color: #909399;
+  color: var(--c-text-muted);
 }
 .codemap-value {
   width: 200px;
 }
 .codemap-policy {
-  margin-top: 12px;
-  font-size: 13px;
-  color: #606266;
+  margin-top: var(--space-3);
+  font-size: var(--fs-sm);
+  color: var(--c-text-muted);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
 </style>

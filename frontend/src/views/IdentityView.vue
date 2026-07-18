@@ -89,10 +89,31 @@ function scoreColor(pct) {
   return '#f56c6c'
 }
 
+/** 判断依据里的技术短语 → 大白话（仅展示用） */
+function missedText(m) {
+  if (m === 'tax_no为空') return '税号是空的，没法自动判断'
+  if (m === 'tax_no未命中') return '税号对不上'
+  return m
+}
+
+/** confirmed_by 展示优化：AUTO:xxx → 系统自动（依据 xxx）；FDE:/USER:xxx → xxx 确认 */
+function confirmedText(v) {
+  if (!v) return ''
+  const s = String(v)
+  if (s.startsWith('AUTO:')) return `系统自动（依据 ${s.slice(5)}）`
+  if (s.startsWith('FDE:')) return `${s.slice(4)} 确认`
+  if (s.startsWith('USER:')) return `${s.slice(5)} 确认`
+  return s
+}
+
+function aliasTip(a) {
+  return `来自 ${a.alias_system} · 可信度 ${a.confidence} · ${confirmedText(a.confirmed_by)}`
+}
+
 async function decide(cand, accept) {
   const target = cand.candidate_ontology_id || cand._target || null
   if (accept && !target) {
-    ElMessage.warning('无算法候选，请先填写目标 ontology_id 再确认')
+    ElMessage.warning('系统没找到疑似对象，请先填写它的统一编号再确认')
     return
   }
   cand._deciding = true
@@ -103,7 +124,7 @@ async function decide(cand, accept) {
       decided_by: '演示用户',
     })
     ElMessage.success(
-      accept ? `已确认归户${res?.ontology_id ? ' → ' + res.ontology_id : ''}` : '已标记为「不是同一个」'
+      accept ? `已确认是同一个${res?.ontology_id ? ' → ' + res.ontology_id : ''}` : '已标记为「不是同一个」'
     )
     candidates.value = candidates.value.filter((c) => c.id !== cand.id)
     loadStats()
@@ -124,8 +145,8 @@ function skip(cand) {
 async function removeAlias(alias) {
   try {
     await ElMessageBox.confirm(
-      `确认失效别名「${alias.alias_value}」（${alias.alias_system}）？`,
-      '删除别名',
+      `确定删除叫法「${alias.alias_value}」（来自 ${alias.alias_system}）吗？删了以后用它就搜不到了。`,
+      '删除叫法',
       { type: 'warning' }
     )
   } catch {
@@ -133,7 +154,7 @@ async function removeAlias(alias) {
   }
   try {
     await api.deleteAlias(alias.id)
-    ElMessage.success('别名已删除')
+    ElMessage.success('已删除这个叫法')
     await loadLedger()
     loadStats()
   } catch (e) {
@@ -150,7 +171,7 @@ function openAliasDialog(row) {
 
 async function saveAlias() {
   if (!aliasForm.ontology_id || !aliasForm.alias_system || !aliasForm.alias_value) {
-    ElMessage.warning('请补全 ontology_id、命名空间与别名值')
+    ElMessage.warning('请补全统一编号、这个叫法来自哪里、以及叫法本身')
     return
   }
   aliasSaving.value = true
@@ -162,7 +183,7 @@ async function saveAlias() {
       alias_value: aliasForm.alias_value,
       user: '演示用户',
     })
-    ElMessage.success('别名已登记')
+    ElMessage.success('叫法已登记，以后可以用它来搜')
     aliasDialogVisible.value = false
     await loadLedger()
     loadStats()
@@ -183,11 +204,11 @@ async function saveAlias() {
         <div class="stat-nums">
           <div class="stat-item">
             <div class="stat-value">{{ s.objects }}</div>
-            <div class="stat-label">对象</div>
+            <div class="stat-label">对象数</div>
           </div>
           <div class="stat-item">
             <div class="stat-value">{{ s.aliases }}</div>
-            <div class="stat-label">别名</div>
+            <div class="stat-label">登记的叫法</div>
           </div>
           <div class="stat-item">
             <div class="stat-value" :class="{ pending: s.pending > 0 }">{{ s.pending }}</div>
@@ -195,7 +216,9 @@ async function saveAlias() {
           </div>
           <div class="stat-item">
             <div class="stat-value">{{ Math.round((s.multi_source_rate || 0) * 100) }}%</div>
-            <div class="stat-label">多源覆盖</div>
+            <el-tooltip content="有两个以上系统数据的对象占比">
+              <div class="stat-label">多系统打通率</div>
+            </el-tooltip>
           </div>
         </div>
       </div>
@@ -204,21 +227,21 @@ async function saveAlias() {
 
     <el-tabs v-model="activeTab">
       <!-- 待确认队列 -->
-      <el-tab-pane :label="`待确认队列（${visibleCandidates.length}）`" name="queue">
+      <el-tab-pane :label="`待确认（${visibleCandidates.length}）`" name="queue">
         <div v-loading="candidatesLoading" class="queue">
           <el-empty
             v-if="!candidatesLoading && !visibleCandidates.length"
-            description="队列已清空——所有外部叫法都已归户"
+            description="都处理完了——没有待确认的记录"
           />
           <el-card v-for="c in visibleCandidates" :key="c.id" shadow="hover" class="cand-card">
             <div class="cand-head">
               <el-tag size="small" type="warning">{{ c.object_type?.display_name || c.object_type?.api_name }}</el-tag>
-              <span class="cand-id">候选 #{{ c.id }}</span>
+              <span class="cand-id">待确认 #{{ c.id }}</span>
             </div>
             <div class="cand-body">
               <!-- 左：外部叫法 -->
               <div class="cand-side">
-                <div class="side-title">外部叫法</div>
+                <div class="side-title">外部系统里的这条记录</div>
                 <div class="alias-line">
                   <el-tag size="small" type="info">{{ c.alias_system }}</el-tag>
                   <span class="alias-value">{{ c.alias_value }}</span>
@@ -234,6 +257,7 @@ async function saveAlias() {
 
               <!-- 中：证据 -->
               <div class="cand-evidence">
+                <div class="side-title">判断依据</div>
                 <template v-if="scorePercent(c) !== null">
                   <el-progress
                     type="dashboard"
@@ -243,17 +267,17 @@ async function saveAlias() {
                   >
                     <template #default="{ percentage }">
                       <div class="score-num">{{ percentage }}</div>
-                      <div class="score-label">相似度</div>
+                      <div class="score-label">名称相似度</div>
                     </template>
                   </el-progress>
                 </template>
-                <div v-else class="no-score">无相似度评分</div>
+                <div v-else class="no-score">没有名称相似度评分</div>
                 <div v-if="c.evidence?.normalized" class="ev-line">
-                  归一化：<code>{{ c.evidence.normalized }}</code>
+                  去掉公司/有限等字样后：<code>{{ c.evidence.normalized }}</code>
                 </div>
                 <div v-if="c.evidence?.record_value || c.evidence?.candidate_value" class="ev-line">
-                  <template v-if="c.evidence?.record_value">记录值：{{ c.evidence.record_value }}<br /></template>
-                  <template v-if="c.evidence?.candidate_value">候选值：{{ c.evidence.candidate_value }}</template>
+                  <template v-if="c.evidence?.record_value">这条记录里是：{{ c.evidence.record_value }}<br /></template>
+                  <template v-if="c.evidence?.candidate_value">疑似对象里是：{{ c.evidence.candidate_value }}</template>
                 </div>
                 <div v-if="c.evidence?.strong_missed?.length" class="ev-line">
                   <el-tag
@@ -263,14 +287,14 @@ async function saveAlias() {
                     type="danger"
                     effect="plain"
                     class="missed-tag"
-                  >强证据未命中：{{ m }}</el-tag>
+                  >{{ missedText(m) }}</el-tag>
                 </div>
                 <div v-if="c.evidence?.note" class="ev-note">{{ c.evidence.note }}</div>
               </div>
 
               <!-- 右：候选归属 -->
               <div class="cand-side">
-                <div class="side-title">候选归属</div>
+                <div class="side-title">疑似是同一个：</div>
                 <template v-if="c.candidate_ontology_id">
                   <div class="alias-line">
                     <el-tag size="small" type="success">{{ c.candidate_ontology_id }}</el-tag>
@@ -286,36 +310,37 @@ async function saveAlias() {
                     <el-tooltip
                       v-for="a in c.candidate_aliases"
                       :key="a.alias_system + a.alias_value"
-                      :content="`${a.alias_system} · 置信度 ${a.confidence} · ${a.confirmed_by}`"
+                      :content="aliasTip(a)"
                     >
                       <el-tag size="small" effect="plain" class="chip">{{ a.alias_value }}</el-tag>
                     </el-tooltip>
                   </div>
                 </template>
                 <template v-else>
-                  <el-alert type="info" :closable="false" title="算法未给出候选" class="no-cand" />
+                  <el-alert type="info" :closable="false" title="系统没找到疑似对象" class="no-cand" />
                   <el-input
                     v-model="c._target"
                     size="small"
-                    placeholder="可手工填写目标 ontology_id 后接受"
+                    placeholder="如果你知道它是哪个对象，填统一编号"
                     class="target-input"
                   />
                 </template>
               </div>
             </div>
             <div class="cand-actions">
-              <el-button type="success" :loading="c._deciding" @click="decide(c, true)">✓ 是同一个</el-button>
-              <el-button type="danger" plain :loading="c._deciding" @click="decide(c, false)">✗ 不是</el-button>
-              <el-button @click="skip(c)">跳过</el-button>
+              <el-button type="success" :loading="c._deciding" @click="decide(c, true)">是同一个</el-button>
+              <el-button type="danger" plain :loading="c._deciding" @click="decide(c, false)">不是</el-button>
+              <el-button @click="skip(c)">先跳过</el-button>
             </div>
           </el-card>
         </div>
       </el-tab-pane>
 
       <!-- 别名台账 -->
-      <el-tab-pane label="别名台账" name="ledger">
+      <el-tab-pane label="叫法对照表" name="ledger">
+        <div class="ledger-hint">一个对象在各系统的编号、简称、别名都登记在这里，登记过的叫法都能用来搜索。</div>
         <div class="ledger-toolbar">
-          <el-select v-model="ledgerTypeId" placeholder="选择对象类型" style="width: 260px">
+          <el-select v-model="ledgerTypeId" placeholder="选择业务对象" style="width: 260px">
             <el-option
               v-for="t in meta.objectTypes"
               :key="t.id"
@@ -323,21 +348,21 @@ async function saveAlias() {
               :value="t.id"
             />
           </el-select>
-          <el-button type="primary" plain @click="openAliasDialog(null)">手工新增别名</el-button>
+          <el-button type="primary" plain @click="openAliasDialog(null)">登记一个叫法</el-button>
         </div>
         <el-table v-loading="ledgerLoading" :data="ledger" stripe>
           <el-table-column prop="display" label="对象" min-width="140" />
-          <el-table-column prop="ontology_id" label="ontology_id" width="150">
+          <el-table-column prop="ontology_id" label="统一编号" width="150">
             <template #default="{ row }">
               <code>{{ row.ontology_id }}</code>
             </template>
           </el-table-column>
-          <el-table-column label="别名（悬浮看来源与置信度）" min-width="320">
+          <el-table-column label="登记过的叫法（鼠标悬浮看来自哪里）" min-width="320">
             <template #default="{ row }">
               <el-tooltip
                 v-for="a in row.aliases || []"
                 :key="a.id"
-                :content="`${a.alias_system} · 置信度 ${a.confidence} · ${a.confirmed_by}`"
+                :content="aliasTip(a)"
               >
                 <el-tag size="small" closable class="chip" @close="removeAlias(a)">
                   {{ a.alias_value }}
@@ -345,9 +370,9 @@ async function saveAlias() {
               </el-tooltip>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="100" fixed="right">
+          <el-table-column label="操作" width="110" fixed="right">
             <template #default="{ row }">
-              <el-button size="small" link type="primary" @click="openAliasDialog(row)">+ 别名</el-button>
+              <el-button size="small" link type="primary" @click="openAliasDialog(row)">+ 登记叫法</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -355,15 +380,15 @@ async function saveAlias() {
     </el-tabs>
 
     <!-- 手工新增别名对话框 -->
-    <el-dialog v-model="aliasDialogVisible" title="手工新增别名" width="440px">
+    <el-dialog v-model="aliasDialogVisible" title="登记一个叫法" width="440px">
       <el-form :model="aliasForm" label-width="110px">
-        <el-form-item label="ontology_id" required>
+        <el-form-item label="统一编号" required>
           <el-input v-model="aliasForm.ontology_id" placeholder="如 AC-3301 / c_a8f3x" />
         </el-form-item>
-        <el-form-item label="命名空间" required>
+        <el-form-item label="叫法来自哪里" required>
           <el-input v-model="aliasForm.alias_system" placeholder="如 wechat_note / shortname" />
         </el-form-item>
-        <el-form-item label="别名值" required>
+        <el-form-item label="叫法" required>
           <el-input v-model="aliasForm.alias_value" placeholder="如 华东精密-王工" />
         </el-form-item>
       </el-form>
@@ -378,28 +403,29 @@ async function saveAlias() {
 <style scoped>
 .stats-bar {
   display: flex;
-  gap: 14px;
+  gap: var(--space-4);
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: var(--space-4);
   min-height: 60px;
 }
 .stat-group {
-  background: #fff;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
-  padding: 12px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4);
   min-width: 260px;
 }
 .stat-title {
-  font-weight: 600;
-  margin-bottom: 8px;
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-strong);
+  margin-bottom: var(--space-2);
 }
 .stat-api {
-  margin-left: 8px;
-  font-family: monospace;
+  margin-left: var(--space-2);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: #909399;
-  font-weight: 400;
+  color: var(--c-text-muted);
+  font-weight: var(--fw-regular);
 }
 .stat-nums {
   display: flex;
@@ -407,21 +433,21 @@ async function saveAlias() {
 }
 .stat-value {
   font-size: 20px;
-  font-weight: 600;
-  color: #303133;
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-strong);
 }
 .stat-value.pending {
-  color: #e6a23c;
+  color: var(--c-warning);
 }
 .stat-label {
-  font-size: 12px;
-  color: #909399;
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
 }
 .queue {
   min-height: 160px;
 }
 .cand-card {
-  margin-bottom: 14px;
+  margin-bottom: var(--space-4);
 }
 .cand-head {
   display: flex;
@@ -430,12 +456,12 @@ async function saveAlias() {
   margin-bottom: 10px;
 }
 .cand-id {
-  color: #909399;
-  font-size: 12px;
+  color: var(--c-text-muted);
+  font-size: var(--fs-xs);
 }
 .cand-body {
   display: flex;
-  gap: 16px;
+  gap: var(--space-4);
   align-items: flex-start;
 }
 .cand-side {
@@ -446,50 +472,51 @@ async function saveAlias() {
   width: 220px;
   flex-shrink: 0;
   text-align: center;
-  border-left: 1px dashed #e4e7ed;
-  border-right: 1px dashed #e4e7ed;
-  padding: 0 12px;
+  border-left: 1px dashed var(--border-base);
+  border-right: 1px dashed var(--border-base);
+  padding: 0 var(--space-3);
 }
 .side-title {
-  font-size: 12px;
-  color: #909399;
-  margin-bottom: 8px;
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
+  margin-bottom: var(--space-2);
 }
 .alias-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   margin-bottom: 10px;
 }
 .alias-value {
   font-size: 16px;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-strong);
 }
 .kv {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .score-num {
   font-size: 24px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 .score-label {
   font-size: 11px;
-  color: #909399;
+  color: var(--c-text-muted);
 }
 .no-score {
-  color: #909399;
-  padding: 20px 0;
+  color: var(--c-text-muted);
+  padding: var(--space-5) 0;
 }
 .ev-line {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #606266;
+  margin-top: var(--space-2);
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
   text-align: left;
 }
 .ev-note {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #e6a23c;
+  margin-top: var(--space-2);
+  font-size: var(--fs-xs);
+  color: var(--c-warning);
   text-align: left;
 }
 .missed-tag {
@@ -504,27 +531,32 @@ async function saveAlias() {
   margin: 2px 4px 2px 0;
 }
 .no-cand {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .target-input {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 .cand-actions {
-  margin-top: 12px;
+  margin-top: var(--space-3);
   display: flex;
   justify-content: center;
   gap: 10px;
 }
+.ledger-hint {
+  font-size: var(--fs-sm);
+  color: var(--c-text-muted);
+  margin-bottom: 10px;
+}
 .ledger-toolbar {
   display: flex;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 code {
-  font-family: monospace;
-  font-size: 12px;
-  background: #f5f7fa;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  background: var(--bg-sunken);
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
 }
 </style>

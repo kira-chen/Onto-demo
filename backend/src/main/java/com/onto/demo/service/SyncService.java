@@ -84,10 +84,10 @@ public class SyncService {
         SourceSystem source = sourceRepo.findById(task.getSourceSystemId())
                 .orElseThrow(() -> new BizException("源系统不存在"));
         if (!"ACTIVE".equals(type.getStatus())) {
-            throw new BizException("对象类型 " + type.getApiName() + " 未发布（DRAFT），先在建模工作台发布");
+            throw new BizException("业务对象「" + type.getDisplayName() + "」还是草稿，先到「业务对象」页启用它再同步");
         }
         if ("DISABLED".equals(source.getStatus())) {
-            throw new BizException("源系统 " + source.getCode() + " 已停用");
+            throw new BizException("数据来源「" + source.getName() + "」已停用，恢复后才能同步");
         }
 
         SyncRun run = new SyncRun();

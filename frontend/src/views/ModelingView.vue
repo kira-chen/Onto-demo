@@ -4,8 +4,12 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
-import { MODE_LABEL, MODE_TAG, pascalSuggest } from '../utils/format'
+import { MODE_TAG, pascalSuggest } from '../utils/format'
 import PropertyDialog from '../components/PropertyDialog.vue'
+
+// 取数方式 / 状态的通俗叫法（仅展示用）
+const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算' }
+const STATUS_TEXT = { ACTIVE: '已启用', DRAFT: '草稿' }
 
 const route = useRoute()
 const meta = useMetaStore()
@@ -95,7 +99,7 @@ async function selectType(id) {
   selectedId.value = id
   publishProblems.value = []
   await loadDetail()
-  // DQ 告警「去补码表」动线：带 propertyId 时自动打开对应属性编辑（码表编辑器入口）
+  // DQ 告警「去翻译这个代码」动线：带 propertyId 时自动打开对应属性编辑（代码翻译表入口）
   const pid = Number(route.query.propertyId)
   if (pid) {
     const p = properties.value.find((x) => x.id === pid)
@@ -138,7 +142,7 @@ async function loadPkCollections() {
 }
 
 function sourceSummary(p) {
-  const src = p.sourceSystemId ? sourceMap.value[p.sourceSystemId]?.name || `源#${p.sourceSystemId}` : ''
+  const src = p.sourceSystemId ? sourceMap.value[p.sourceSystemId]?.name || `来源#${p.sourceSystemId}` : ''
   if (p.mode === 'MATERIALIZED') return src ? `${src} · ${p.sourceField || '-'}` : p.sourceField || '—'
   if (p.mode === 'VIRTUAL') return `${src}${src ? ' · ' : ''}${p.resolverConfig?.call || ''}`
   if (p.mode === 'DERIVED') return p.deriveFormula || '—'
@@ -152,7 +156,7 @@ function openPropDialog(p) {
 
 async function removeProperty(p) {
   try {
-    await ElMessageBox.confirm(`确认删除属性「${p.displayName}」？`, '删除属性', { type: 'warning' })
+    await ElMessageBox.confirm(`确定删除字段「${p.displayName}」吗？`, '删除字段', { type: 'warning' })
   } catch {
     return
   }
@@ -171,10 +175,10 @@ async function publish() {
   try {
     const res = await api.publishObjectType(selectedId.value)
     if (res.ok) {
-      ElMessage.success('发布成功，状态已置为 ACTIVE')
+      ElMessage.success('已启用，这个业务对象正式生效了')
       await meta.loadObjectTypes()
     } else {
-      publishProblems.value = res.problems || ['发布未通过']
+      publishProblems.value = res.problems || ['还没配好，暂时不能启用']
     }
   } catch (e) {
     /* 拦截器已提示 */
@@ -186,9 +190,9 @@ async function publish() {
 async function removeType() {
   try {
     await ElMessageBox.confirm(
-      `确认删除对象类型「${current.value.displayName}」？其属性与关系定义将一并删除。`,
-      '删除对象类型',
-      { type: 'warning', confirmButtonText: '确认删除' }
+      `确定删除业务对象「${current.value.displayName}」吗？它的字段和关联定义会一并删除。`,
+      '删除业务对象',
+      { type: 'warning', confirmButtonText: '确定删除' }
     )
   } catch {
     return
@@ -220,13 +224,13 @@ function openLinkDialog() {
 
 function joinSummary(l) {
   const jr = l.joinRule || {}
-  const via = jr.via === 'alias' ? `经别名表（${jr.alias_system || '-'}）` : '直连'
+  const via = jr.via === 'alias' ? `先查叫法对照表（${jr.alias_system || '-'}）` : '直接用统一编号对上'
   return `${jr.from_prop || '-'} → ${via}`
 }
 
 async function saveLink() {
   if (!linkForm.apiName || !linkForm.displayName || !linkForm.toObjectTypeId || !linkForm.fromProp) {
-    ElMessage.warning('请补全关系名称、目标类型与连接属性')
+    ElMessage.warning('请补全关联名称、目标对象与关联字段')
     return
   }
   linkSaving.value = true
@@ -241,7 +245,7 @@ async function saveLink() {
       cardinality: linkForm.cardinality,
       joinRule,
     })
-    ElMessage.success('关系已创建')
+    ElMessage.success('关联已创建')
     linkDialogVisible.value = false
     await loadDetail()
   } catch (e) {
@@ -253,7 +257,7 @@ async function saveLink() {
 
 async function removeLink(l) {
   try {
-    await ElMessageBox.confirm(`确认删除关系「${l.displayName}」？`, '删除关系', { type: 'warning' })
+    await ElMessageBox.confirm(`确定删除关联「${l.displayName}」吗？`, '删除关联', { type: 'warning' })
   } catch {
     return
   }
@@ -271,11 +275,11 @@ const pkFieldOptions = computed(() => pkCollections.value)
 
 async function savePk() {
   if (pkForm.pkStrategy === 'BORROW' && (!pkForm.pkSourceSystemId || !pkForm.pkSourceField)) {
-    ElMessage.warning('借用策略需要选择权威源与源字段')
+    ElMessage.warning('沿用来源系统编号时，需要选择是哪个系统、用它的哪个字段')
     return
   }
   if (pkForm.pkStrategy === 'MINT' && !pkForm.pkPrefix) {
-    ElMessage.warning('自铸策略需要填写前缀，如 c_')
+    ElMessage.warning('平台自动生成编号时，需要填一个前缀，如 c_')
     return
   }
   pkSaving.value = true
@@ -286,7 +290,7 @@ async function savePk() {
       pkSourceField: pkForm.pkStrategy === 'BORROW' ? pkForm.pkSourceField : null,
       pkPrefix: pkForm.pkStrategy === 'MINT' ? pkForm.pkPrefix : null,
     })
-    ElMessage.success('主键策略已保存')
+    ElMessage.success('编号规则已保存')
     await meta.loadObjectTypes()
     syncPkForm()
   } catch (e) {
@@ -313,15 +317,15 @@ function openWizard() {
 
 async function saveWizard() {
   if (!wizard.displayName || !wizard.apiName) {
-    ElMessage.warning('请填写显示名与 apiName')
+    ElMessage.warning('请填写对象名称与英文标识')
     return
   }
   if (wizard.pkStrategy === 'BORROW' && (!wizard.pkSourceSystemId || !wizard.pkSourceField)) {
-    ElMessage.warning('借用策略需要选择权威源与源字段')
+    ElMessage.warning('沿用来源系统编号时，需要选择是哪个系统、用它的哪个字段')
     return
   }
   if (wizard.pkStrategy === 'MINT' && !wizard.pkPrefix) {
-    ElMessage.warning('自铸策略需要填写前缀，如 c_')
+    ElMessage.warning('平台自动生成编号时，需要填一个前缀，如 c_')
     return
   }
   wizardSaving.value = true
@@ -335,7 +339,7 @@ async function saveWizard() {
       pkPrefix: wizard.pkStrategy === 'MINT' ? wizard.pkPrefix : null,
       description: wizard.description || null,
     })
-    ElMessage.success('对象类型已创建（DRAFT）')
+    ElMessage.success('已创建，先存为草稿，配好字段后再启用')
     wizardVisible.value = false
     await meta.loadObjectTypes()
     if (created?.id) selectType(created.id)
@@ -352,7 +356,7 @@ async function saveWizard() {
     <!-- 左侧对象类型列表 -->
     <div class="type-panel">
       <div class="panel-head">
-        <span>对象类型</span>
+        <span>业务对象</span>
         <el-button size="small" type="primary" @click="openWizard">新建</el-button>
       </div>
       <ul v-loading="typesLoading" class="type-list">
@@ -367,10 +371,10 @@ async function saveWizard() {
             {{ t.displayName }}
             <span class="type-api">{{ t.apiName }}</span>
           </div>
-          <el-tag size="small" :type="t.status === 'ACTIVE' ? 'success' : 'info'">{{ t.status }}</el-tag>
+          <el-tag size="small" :type="t.status === 'ACTIVE' ? 'success' : 'info'">{{ STATUS_TEXT[t.status] || t.status }}</el-tag>
         </li>
         <li v-if="!typesLoading && !types.length" class="type-empty">
-          暂无对象类型，可点「新建」，或右上角「加载示例模型」
+          还没有业务对象，点「新建」创建一个，或右上角「加载示例模型」
         </li>
       </ul>
     </div>
@@ -383,17 +387,18 @@ async function saveWizard() {
             <div class="detail-title">
               {{ current.displayName }}
               <span class="detail-api">{{ current.apiName }}</span>
-              <el-tag size="small" :type="current.status === 'ACTIVE' ? 'success' : 'info'">{{ current.status }}</el-tag>
+              <el-tag size="small" :type="current.status === 'ACTIVE' ? 'success' : 'info'">{{ STATUS_TEXT[current.status] || current.status }}</el-tag>
             </div>
             <div v-if="current.description" class="detail-desc">{{ current.description }}</div>
           </div>
           <div class="detail-actions">
-            <el-button type="primary" :loading="publishing" @click="publish">发布</el-button>
+            <el-button type="primary" :loading="publishing" @click="publish">启用</el-button>
             <el-button type="danger" plain @click="removeType">删除</el-button>
           </div>
         </div>
 
         <div v-if="publishProblems.length" class="problems">
+          <div class="problems-title">还差这些没配好，补完才能启用：</div>
           <el-alert
             v-for="(p, i) in publishProblems"
             :key="i"
@@ -407,24 +412,24 @@ async function saveWizard() {
 
         <el-tabs v-model="activeTab">
           <!-- 属性 -->
-          <el-tab-pane label="属性" name="props">
+          <el-tab-pane label="字段" name="props">
             <div class="tab-toolbar">
-              <el-button type="primary" plain size="small" @click="openPropDialog(null)">新增属性</el-button>
+              <el-button type="primary" plain size="small" @click="openPropDialog(null)">新增字段</el-button>
             </div>
             <el-table :data="properties" size="small" stripe>
-              <el-table-column prop="displayName" label="显示名" min-width="110" />
-              <el-table-column prop="apiName" label="apiName" min-width="120">
+              <el-table-column prop="displayName" label="字段名" min-width="110" />
+              <el-table-column prop="apiName" label="英文标识" min-width="120">
                 <template #default="{ row }">
                   <code>{{ row.apiName }}</code>
                 </template>
               </el-table-column>
               <el-table-column prop="dataType" label="类型" width="90" />
-              <el-table-column label="模式" width="90">
+              <el-table-column label="取数方式" width="100">
                 <template #default="{ row }">
-                  <el-tag size="small" :type="MODE_TAG[row.mode] || 'info'">{{ MODE_LABEL[row.mode] || row.mode }}</el-tag>
+                  <el-tag size="small" :type="MODE_TAG[row.mode] || 'info'">{{ MODE_TEXT[row.mode] || row.mode }}</el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="来源 / 公式" min-width="200" show-overflow-tooltip>
+              <el-table-column label="来源" min-width="200" show-overflow-tooltip>
                 <template #default="{ row }">{{ sourceSummary(row) }}</template>
               </el-table-column>
               <el-table-column label="必填" width="60">
@@ -440,26 +445,26 @@ async function saveWizard() {
           </el-tab-pane>
 
           <!-- 关系 -->
-          <el-tab-pane label="关系" name="links">
+          <el-tab-pane label="关联" name="links">
             <div class="tab-toolbar">
-              <el-button type="primary" plain size="small" @click="openLinkDialog">新建关系</el-button>
+              <el-button type="primary" plain size="small" @click="openLinkDialog">新建关联</el-button>
             </div>
             <el-table :data="links" size="small" stripe>
-              <el-table-column prop="displayName" label="显示名" min-width="100" />
-              <el-table-column prop="apiName" label="apiName" min-width="110">
+              <el-table-column prop="displayName" label="名称" min-width="100" />
+              <el-table-column prop="apiName" label="英文标识" min-width="110">
                 <template #default="{ row }">
                   <code>{{ row.apiName }}</code>
                 </template>
               </el-table-column>
-              <el-table-column label="From → To" min-width="180">
+              <el-table-column label="从 → 到" min-width="180">
                 <template #default="{ row }">
                   {{ typeMap[row.fromObjectTypeId]?.displayName || row.fromObjectTypeId }}
                   →
                   {{ typeMap[row.toObjectTypeId]?.displayName || row.toObjectTypeId }}
                 </template>
               </el-table-column>
-              <el-table-column prop="cardinality" label="基数" width="70" />
-              <el-table-column label="连接规则" min-width="180" show-overflow-tooltip>
+              <el-table-column prop="cardinality" label="对应关系" width="90" />
+              <el-table-column label="怎么关联" min-width="180" show-overflow-tooltip>
                 <template #default="{ row }">{{ joinSummary(row) }}</template>
               </el-table-column>
               <el-table-column label="操作" width="80" fixed="right">
@@ -471,19 +476,26 @@ async function saveWizard() {
           </el-tab-pane>
 
           <!-- 主键策略 -->
-          <el-tab-pane label="主键策略" name="pk">
-            <el-form :model="pkForm" label-width="110px" class="pk-form">
-              <el-form-item label="策略">
+          <el-tab-pane label="编号规则" name="pk">
+            <el-form :model="pkForm" label-width="130px" class="pk-form">
+              <el-form-item label="规则">
                 <el-radio-group v-model="pkForm.pkStrategy">
-                  <el-radio-button value="BORROW">BORROW — 借用权威源 ID</el-radio-button>
-                  <el-radio-button value="MINT">MINT — 平台自铸短 ID</el-radio-button>
+                  <el-radio-button value="BORROW">沿用来源系统的编号</el-radio-button>
+                  <el-radio-button value="MINT">平台自动生成编号</el-radio-button>
                 </el-radio-group>
               </el-form-item>
+              <div class="pk-hint">
+                {{
+                  pkForm.pkStrategy === 'BORROW'
+                    ? '这类对象在哪个系统里「出生」，就用它的编号当统一编号。'
+                    : '填一个前缀，如 c_，平台生成 c_a8f3x 这样的编号。'
+                }}
+              </div>
               <template v-if="pkForm.pkStrategy === 'BORROW'">
-                <el-form-item label="权威源">
+                <el-form-item label="编号来自哪个系统">
                   <el-select
                     v-model="pkForm.pkSourceSystemId"
-                    placeholder="谁是该对象的出生地"
+                    placeholder="这类对象在哪个系统里「出生」"
                     style="width: 320px"
                     @change="loadPkCollections"
                   >
@@ -495,25 +507,25 @@ async function saveWizard() {
                     />
                   </el-select>
                 </el-form-item>
-                <el-form-item label="借用源字段">
-                  <el-select v-model="pkForm.pkSourceField" placeholder="选择源字段" filterable style="width: 320px">
+                <el-form-item label="用它的哪个字段">
+                  <el-select v-model="pkForm.pkSourceField" placeholder="选择字段" filterable style="width: 320px">
                     <el-option-group v-for="c in pkFieldOptions" :key="c.name" :label="c.name">
                       <el-option v-for="f in c.fields" :key="c.name + '.' + f" :label="f" :value="f" />
                     </el-option-group>
                   </el-select>
                 </el-form-item>
               </template>
-              <el-form-item v-else label="自铸前缀">
-                <el-input v-model="pkForm.pkPrefix" placeholder="如 c_（生成 c_a8f3x 形式短 ID）" style="width: 320px" />
+              <el-form-item v-else label="编号前缀">
+                <el-input v-model="pkForm.pkPrefix" placeholder="如 c_（生成 c_a8f3x 这样的编号）" style="width: 320px" />
               </el-form-item>
               <el-form-item>
-                <el-button type="primary" :loading="pkSaving" @click="savePk">保存主键策略</el-button>
+                <el-button type="primary" :loading="pkSaving" @click="savePk">保存编号规则</el-button>
               </el-form-item>
             </el-form>
           </el-tab-pane>
         </el-tabs>
       </template>
-      <el-empty v-else description="请选择左侧对象类型，或新建一个" />
+      <el-empty v-else description="从左边选一个业务对象，或新建一个" />
     </div>
 
     <!-- 属性对话框 -->
@@ -526,19 +538,19 @@ async function saveWizard() {
     />
 
     <!-- 关系对话框 -->
-    <el-dialog v-model="linkDialogVisible" title="新建关系" width="520px">
-      <el-form :model="linkForm" label-width="110px">
-        <el-form-item label="显示名" required>
+    <el-dialog v-model="linkDialogVisible" title="新建关联" width="520px">
+      <el-form :model="linkForm" label-width="130px">
+        <el-form-item label="名称" required>
           <el-input v-model="linkForm.displayName" placeholder="如 所属客户" />
         </el-form-item>
-        <el-form-item label="apiName" required>
-          <el-input v-model="linkForm.apiName" placeholder="如 customer" />
+        <el-form-item label="英文标识" required>
+          <el-input v-model="linkForm.apiName" placeholder="系统内部用，如 customer" />
         </el-form-item>
-        <el-form-item label="From">
+        <el-form-item label="从">
           <el-input :model-value="current ? `${current.displayName}（${current.apiName}）` : ''" disabled />
         </el-form-item>
-        <el-form-item label="To" required>
-          <el-select v-model="linkForm.toObjectTypeId" placeholder="目标对象类型" style="width: 100%">
+        <el-form-item label="到" required>
+          <el-select v-model="linkForm.toObjectTypeId" placeholder="关联到哪个业务对象" style="width: 100%">
             <el-option
               v-for="t in types"
               :key="t.id"
@@ -547,25 +559,25 @@ async function saveWizard() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="基数">
+        <el-form-item label="对应关系">
           <el-radio-group v-model="linkForm.cardinality">
-            <el-radio-button value="N:1">N:1</el-radio-button>
-            <el-radio-button value="1:N">1:N</el-radio-button>
+            <el-radio-button value="N:1">多对一（N:1）</el-radio-button>
+            <el-radio-button value="1:N">一对多（1:N）</el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <el-form-item label="连接属性" required>
-          <el-select v-model="linkForm.fromProp" placeholder="本类型上哪个属性存对方标识" style="width: 100%">
+        <el-form-item label="用哪个字段关联" required>
+          <el-select v-model="linkForm.fromProp" placeholder="本对象哪个字段存着对方的编号" style="width: 100%">
             <el-option v-for="p in properties" :key="p.id" :label="`${p.displayName}（${p.apiName}）`" :value="p.apiName" />
           </el-select>
         </el-form-item>
-        <el-form-item label="连接方式">
+        <el-form-item label="怎么对上">
           <el-radio-group v-model="linkForm.via">
-            <el-radio value="direct">direct — 直连本体主键</el-radio>
-            <el-radio value="alias">alias — 先过别名表翻译</el-radio>
+            <el-radio value="direct">字段里存的就是统一编号，直接对上</el-radio>
+            <el-radio value="alias">字段里存的是对方系统的编号，先查叫法对照表翻译</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item v-if="linkForm.via === 'alias'" label="别名命名空间" required>
-          <el-input v-model="linkForm.aliasSystem" placeholder="如 erp（订单上的 ERP 客户编码）" />
+        <el-form-item v-if="linkForm.via === 'alias'" label="编号来自哪里" required>
+          <el-input v-model="linkForm.aliasSystem" placeholder="如 erp（订单上存的是 ERP 客户编码）" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -575,27 +587,27 @@ async function saveWizard() {
     </el-dialog>
 
     <!-- 新建对象类型向导 -->
-    <el-dialog v-model="wizardVisible" title="新建对象类型" width="540px">
-      <el-form :model="wizard" label-width="110px">
-        <el-form-item label="显示名" required>
-          <el-input v-model="wizard.displayName" placeholder="如 客户 / SalesOrder" />
+    <el-dialog v-model="wizardVisible" title="新建业务对象" width="540px">
+      <el-form :model="wizard" label-width="130px">
+        <el-form-item label="对象叫什么" required>
+          <el-input v-model="wizard.displayName" placeholder="如：客户" />
         </el-form-item>
-        <el-form-item label="apiName" required>
+        <el-form-item label="英文标识" required>
           <el-input
             v-model="wizard.apiName"
-            placeholder="PascalCase，如 Customer"
+            placeholder="系统内部用，如 Customer"
             @input="wizardApiTouched = true"
           />
         </el-form-item>
-        <el-form-item label="主键策略">
+        <el-form-item label="编号规则">
           <el-radio-group v-model="wizard.pkStrategy">
-            <el-radio-button value="BORROW">借用权威源 ID</el-radio-button>
-            <el-radio-button value="MINT">平台自铸</el-radio-button>
+            <el-radio-button value="BORROW">沿用来源系统的编号</el-radio-button>
+            <el-radio-button value="MINT">平台自动生成编号</el-radio-button>
           </el-radio-group>
         </el-form-item>
         <template v-if="wizard.pkStrategy === 'BORROW'">
-          <el-form-item label="权威源" required>
-            <el-select v-model="wizard.pkSourceSystemId" placeholder="选择权威源" style="width: 100%">
+          <el-form-item label="编号来自哪个系统" required>
+            <el-select v-model="wizard.pkSourceSystemId" placeholder="这类对象在哪个系统里「出生」" style="width: 100%">
               <el-option
                 v-for="s in meta.sourceSystems"
                 :key="s.id"
@@ -604,24 +616,24 @@ async function saveWizard() {
               />
             </el-select>
           </el-form-item>
-          <el-form-item label="借用源字段" required>
-            <el-select v-model="wizard.pkSourceField" placeholder="选择源字段" filterable style="width: 100%">
+          <el-form-item label="用它的哪个字段" required>
+            <el-select v-model="wizard.pkSourceField" placeholder="选择字段" filterable style="width: 100%">
               <el-option-group v-for="c in wizardCollections" :key="c.name" :label="c.name">
                 <el-option v-for="f in c.fields" :key="c.name + '.' + f" :label="f" :value="f" />
               </el-option-group>
             </el-select>
           </el-form-item>
         </template>
-        <el-form-item v-else label="自铸前缀" required>
-          <el-input v-model="wizard.pkPrefix" placeholder="如 c_" />
+        <el-form-item v-else label="编号前缀" required>
+          <el-input v-model="wizard.pkPrefix" placeholder="如 c_（生成 c_a8f3x 这样的编号）" />
         </el-form-item>
-        <el-form-item label="业务口径说明">
-          <el-input v-model="wizard.description" type="textarea" :rows="2" placeholder="给人也给 agent 看的口径说明" />
+        <el-form-item label="这个对象是什么">
+          <el-input v-model="wizard.description" type="textarea" :rows="2" placeholder="一句话说明，给人看，也给 AI 看" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="wizardVisible = false">取消</el-button>
-        <el-button type="primary" :loading="wizardSaving" @click="saveWizard">创建（DRAFT）</el-button>
+        <el-button type="primary" :loading="wizardSaving" @click="saveWizard">创建（先存为草稿）</el-button>
       </template>
     </el-dialog>
   </div>
@@ -630,95 +642,104 @@ async function saveWizard() {
 <style scoped>
 .modeling-page {
   display: flex;
-  gap: 14px;
+  gap: var(--space-4);
   align-items: flex-start;
 }
 .type-panel {
   width: 250px;
   flex-shrink: 0;
-  background: #fff;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-lg);
 }
 .panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px;
-  border-bottom: 1px solid #ebeef5;
-  font-weight: 600;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-soft);
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-strong);
 }
 .type-list {
   list-style: none;
   margin: 0;
-  padding: 8px;
+  padding: var(--space-2);
   min-height: 120px;
 }
 .type-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 10px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 .type-item:hover {
-  background: #f5f7fa;
+  background: var(--bg-hover);
 }
 .type-item.active {
-  background: #ecf5ff;
+  background: var(--bg-selected);
 }
 .type-name {
-  font-size: 14px;
+  font-size: var(--fs-base);
+  color: var(--c-text);
 }
 .type-api {
   display: block;
-  color: #909399;
+  color: var(--c-text-muted);
   font-size: 11px;
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 .type-empty {
-  color: #909399;
-  font-size: 12px;
-  padding: 12px 10px;
-  line-height: 1.6;
+  color: var(--c-text-muted);
+  font-size: var(--fs-xs);
+  padding: var(--space-3) 10px;
+  line-height: var(--lh-base);
 }
 .type-detail {
   flex: 1;
   min-width: 0;
-  background: #fff;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
-  padding: 16px 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) 18px;
   min-height: 400px;
 }
 .detail-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .detail-title {
   font-size: 17px;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-strong);
   display: flex;
   align-items: center;
   gap: 10px;
 }
 .detail-api {
-  font-family: monospace;
-  font-size: 13px;
-  color: #909399;
-  font-weight: 400;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-text-muted);
+  font-weight: var(--fw-regular);
 }
 .detail-desc {
-  color: #606266;
-  font-size: 12px;
+  color: var(--c-text-muted);
+  font-size: var(--fs-xs);
   margin-top: 6px;
 }
 .problems {
   margin: 10px 0;
+}
+.problems-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--c-danger);
+  margin-bottom: 6px;
 }
 .problem-item {
   margin-bottom: 6px;
@@ -727,14 +748,19 @@ async function saveWizard() {
   margin-bottom: 10px;
 }
 .pk-form {
-  max-width: 560px;
-  margin-top: 8px;
+  max-width: 620px;
+  margin-top: var(--space-2);
+}
+.pk-hint {
+  margin: -4px 0 var(--space-3) 130px;
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
 }
 code {
-  font-family: monospace;
-  font-size: 12px;
-  background: #f5f7fa;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  background: var(--bg-sunken);
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
 }
 </style>

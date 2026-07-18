@@ -22,8 +22,8 @@ const createFormRef = ref()
 const createForm = reactive({ code: '', name: '', baseUrl: '' })
 const createRules = {
   code: [{ required: true, message: '请输入编码，如 crm', trigger: 'blur' }],
-  name: [{ required: true, message: '请输入显示名', trigger: 'blur' }],
-  baseUrl: [{ required: true, message: '请输入基础地址，如 /mock/crm', trigger: 'blur' }],
+  name: [{ required: true, message: '请输入名称', trigger: 'blur' }],
+  baseUrl: [{ required: true, message: '请输入访问地址，如 /mock/crm', trigger: 'blur' }],
 }
 
 onMounted(load)
@@ -45,9 +45,9 @@ async function probe(row) {
   try {
     const res = await api.probeSourceSystem(row.id)
     if (res.ok) {
-      ElMessage.success(`连通正常，延迟 ${res.latency_ms}ms${res.detail ? '：' + res.detail : ''}`)
+      ElMessage.success(`连接正常 · ${res.latency_ms}ms${res.detail ? '：' + res.detail : ''}`)
     } else {
-      ElMessage.warning(`连通失败${res.detail ? '：' + res.detail : ''}`)
+      ElMessage.warning(`连不上${res.detail ? '：' + res.detail : ''}`)
     }
     await load()
   } catch (e) {
@@ -63,9 +63,9 @@ function beforeToggle(row) {
     if (row.status === 'ACTIVE') {
       try {
         await ElMessageBox.confirm(
-          `停用「${row.name}」后，依赖该源的虚拟属性将降级为「最后成功值」，物化同步也会失败（这是演示降级的入口）。确认停用？`,
-          '停用源系统',
-          { type: 'warning', confirmButtonText: '确认停用', cancelButtonText: '取消' }
+          `停用「${row.name}」后，来自这个系统的实时字段会取不到新值（页面会显示最后一次取到的值）。确定停用吗？`,
+          '停用业务系统',
+          { type: 'warning', confirmButtonText: '确定停用', cancelButtonText: '取消' }
         )
       } catch {
         return false
@@ -102,7 +102,7 @@ async function submitCreate() {
   creating.value = true
   try {
     await api.createSourceSystem({ ...createForm })
-    ElMessage.success('源系统已注册')
+    ElMessage.success('已接入，之后就能从它那里同步数据了')
     createVisible.value = false
     createForm.code = ''
     createForm.name = ''
@@ -121,8 +121,8 @@ async function submitCreate() {
     <el-card shadow="never">
       <template #header>
         <div class="card-head">
-          <span>已注册源系统</span>
-          <el-button type="primary" @click="createVisible = true">注册源系统</el-button>
+          <span>已接入的业务系统</span>
+          <el-button type="primary" @click="createVisible = true">接入业务系统</el-button>
         </div>
       </template>
       <el-table v-loading="loading" :data="systems" stripe>
@@ -132,7 +132,7 @@ async function submitCreate() {
           </template>
         </el-table-column>
         <el-table-column prop="name" label="名称" min-width="140" />
-        <el-table-column prop="baseUrl" label="基础地址" min-width="140" />
+        <el-table-column prop="baseUrl" label="访问地址" min-width="140" />
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag size="small" :type="row.status === 'ACTIVE' ? 'success' : 'danger'">
@@ -140,15 +140,15 @@ async function submitCreate() {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="连通探测" min-width="160">
+        <el-table-column label="连接情况" min-width="160">
           <template #default="{ row }">
             <template v-if="row.lastProbeAt">
               <el-tag size="small" :type="row.probeOk ? 'success' : 'danger'" effect="plain">
-                {{ row.probeOk ? '连通' : '失败' }}
+                {{ row.probeOk ? '连接正常' : '连不上' }}
               </el-tag>
               <span class="probe-time">{{ relativeTime(row.lastProbeAt) }}</span>
             </template>
-            <span v-else class="probe-time">未探测</span>
+            <span v-else class="probe-time">还没测过</span>
           </template>
         </el-table-column>
         <el-table-column label="启停" width="90">
@@ -156,23 +156,23 @@ async function submitCreate() {
             <el-switch :model-value="row.status === 'ACTIVE'" :before-change="beforeToggle(row)" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="280" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" :loading="row._probing" @click="probe(row)">测试连通</el-button>
-            <el-button size="small" type="primary" plain @click="openDrawer(row)">查看数据</el-button>
+            <el-button size="small" :loading="row._probing" @click="probe(row)">测一下能不能连上</el-button>
+            <el-button size="small" type="primary" plain @click="openDrawer(row)">看看里面的数据</el-button>
           </template>
         </el-table-column>
       </el-table>
     </el-card>
 
     <!-- 查看数据抽屉 -->
-    <el-drawer v-model="drawerVisible" :title="`源数据预览 — ${drawerSystem?.name || ''}`" size="60%">
+    <el-drawer v-model="drawerVisible" :title="`里面的数据 — ${drawerSystem?.name || ''}`" size="60%">
       <div v-loading="collectionsLoading">
-        <el-empty v-if="!collectionsLoading && !collections.length" description="该源暂无可预览的数据集" />
+        <el-empty v-if="!collectionsLoading && !collections.length" description="这个系统暂时没有可预览的数据表" />
         <div v-for="col in collections" :key="col.name" class="collection-block">
           <div class="collection-head">
             <span class="collection-name">{{ col.name }}</span>
-            <el-tag size="small" type="warning" effect="plain">主键字段：{{ col.key_field }}</el-tag>
+            <el-tag size="small" type="warning" effect="plain">记录编号字段：{{ col.key_field }}</el-tag>
             <el-tag size="small" type="info" effect="plain">共 {{ col.total }} 条</el-tag>
           </div>
           <div class="collection-fields">
@@ -195,7 +195,8 @@ async function submitCreate() {
     </el-drawer>
 
     <!-- 新增源系统对话框 -->
-    <el-dialog v-model="createVisible" title="注册源系统" width="480px">
+    <el-dialog v-model="createVisible" title="接入业务系统" width="480px">
+      <div class="create-hint">登记一个业务系统，之后就能从它那里同步数据。</div>
       <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="90px">
         <el-form-item label="编码" prop="code">
           <el-input v-model="createForm.code" placeholder="如 crm / erp / oms / wms" />
@@ -203,13 +204,13 @@ async function submitCreate() {
         <el-form-item label="名称" prop="name">
           <el-input v-model="createForm.name" placeholder="如 销售易CRM" />
         </el-form-item>
-        <el-form-item label="基础地址" prop="baseUrl">
+        <el-form-item label="访问地址" prop="baseUrl">
           <el-input v-model="createForm.baseUrl" placeholder="如 /mock/crm" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="submitCreate">注册</el-button>
+        <el-button type="primary" :loading="creating" @click="submitCreate">接入</el-button>
       </template>
     </el-dialog>
   </div>
@@ -222,35 +223,41 @@ async function submitCreate() {
   justify-content: space-between;
 }
 .probe-time {
-  margin-left: 8px;
-  color: #909399;
-  font-size: 12px;
+  margin-left: var(--space-2);
+  color: var(--c-text-muted);
+  font-size: var(--fs-xs);
 }
 .collection-block {
-  margin-bottom: 24px;
+  margin-bottom: var(--space-6);
 }
 .collection-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 .collection-name {
-  font-weight: 600;
-  font-size: 15px;
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-md);
+  color: var(--c-text-strong);
 }
 .collection-fields {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
 }
 .fields-label {
-  color: #909399;
-  font-size: 12px;
+  color: var(--c-text-muted);
+  font-size: var(--fs-xs);
 }
 .field-tag {
-  font-family: monospace;
+  font-family: var(--font-mono);
+}
+.create-hint {
+  color: var(--c-text-muted);
+  font-size: var(--fs-sm);
+  margin-bottom: var(--space-3);
 }
 </style>

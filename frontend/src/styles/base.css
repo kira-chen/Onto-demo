@@ -7,10 +7,11 @@ body,
 }
 
 body {
-  font-family: 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', Arial, sans-serif;
-  font-size: 14px;
-  color: #303133;
-  background: #f5f6f8;
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  color: var(--c-text);
+  background: var(--bg-app);
+  line-height: var(--lh-base);
 }
 
 * {
@@ -18,12 +19,14 @@ body {
 }
 
 pre.json-view {
-  background: #1e1e2e;
-  color: #cdd6f4;
-  padding: 12px;
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 1.6;
+  background: var(--bg-sunken);
+  color: var(--c-text);
+  border: 1px solid var(--border-soft);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-base);
   max-height: 60vh;
   overflow: auto;
   margin: 0;

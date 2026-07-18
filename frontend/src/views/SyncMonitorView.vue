@@ -35,6 +35,13 @@ const taskForm = reactive({
 })
 
 const RUN_STATUS_TAG = { SUCCESS: 'success', FAILED: 'danger', RUNNING: 'warning' }
+// 展示用：运行状态 / 问题类型的大白话
+const RUN_STATUS_TEXT = { SUCCESS: '成功', FAILED: '失败', RUNNING: '进行中' }
+const RULE_TEXT = {
+  UNKNOWN_ENUM: '出现没见过的代码',
+  REQUIRED_MISSING: '必填字段是空的',
+  TYPE_ERROR: '格式不对',
+}
 
 onMounted(async () => {
   if (!meta.objectTypes.length || !meta.sourceSystems.length) await meta.loadAll().catch(() => {})
@@ -55,7 +62,7 @@ async function loadTasks() {
 
 function statsSummary(stats) {
   if (!stats) return '—'
-  return `拉取 ${stats.fetched ?? 0} · 命中 ${stats.matched ?? 0} · 落库 ${stats.upserted ?? 0} · 转候选 ${stats.unmatched_to_candidates ?? 0} · 告警 ${stats.dq_alerts ?? 0}`
+  return `拉取 ${stats.fetched ?? 0} · 认出 ${stats.matched ?? 0} · 入库 ${stats.upserted ?? 0} · 待确认 ${stats.unmatched_to_candidates ?? 0} · 数据问题 ${stats.dq_alerts ?? 0}`
 }
 
 async function onExpand(row, expandedRows) {
@@ -92,9 +99,9 @@ async function runNow(row) {
       ElMessage.error(`同步失败：${run.errorMsg || '未知错误'}`)
     } else {
       ElMessageBox.alert(
-        `拉取 ${s.fetched ?? 0} 条，归户命中 ${s.matched ?? 0}，落库 ${s.upserted ?? 0}，` +
-          `未归户转候选 ${s.unmatched_to_candidates ?? 0}，DQ 告警 ${s.dq_alerts ?? 0}。`,
-        `同步完成（${run?.status || 'SUCCESS'}）`,
+        `拉取 ${s.fetched ?? 0} 条，认出 ${s.matched ?? 0} 条，入库 ${s.upserted ?? 0} 条，` +
+          `${s.unmatched_to_candidates ?? 0} 条待人工确认，发现 ${s.dq_alerts ?? 0} 个数据问题。`,
+        '同步完成',
         { confirmButtonText: '知道了' }
       ).catch(() => {})
     }
@@ -132,12 +139,12 @@ async function replay(row) {
     const res = await api.replayDqAlert(row.id)
     if (res.resolved) {
       ElMessage.success(
-        `重放成功，「${row.raw_value}」已映射为「${res.mapped_value}」` +
-          (res.closed_alerts ? `，关闭 ${res.closed_alerts} 条告警` : '')
+        `已核销：代码「${row.raw_value}」现在翻译为「${res.mapped_value}」` +
+          (res.closed_alerts ? `，顺带解决了 ${res.closed_alerts} 条同类问题` : '')
       )
       await loadAlerts()
     } else {
-      ElMessage.warning(res.message || '仍无法映射，请先补码表')
+      ElMessage.warning(res.message || '还是翻译不了，请先去把这个代码补进翻译表')
     }
   } catch (e) {
     /* 拦截器已提示 */
@@ -173,7 +180,7 @@ function openTaskDialog() {
 
 async function saveTask() {
   if (!taskForm.objectTypeId || !taskForm.sourceSystemId || !taskForm.collection) {
-    ElMessage.warning('请选择对象类型、源系统并填写数据集名')
+    ElMessage.warning('请选择业务对象、数据来源，并填写数据表名')
     return
   }
   taskSaving.value = true
@@ -211,29 +218,29 @@ async function saveTask() {
         <el-table-column type="expand">
           <template #default="{ row }">
             <div class="runs-box" v-loading="runsLoading[row.id]">
-              <div class="runs-title">运行历史</div>
+              <div class="runs-title">历史同步记录</div>
               <el-table :data="runsMap[row.id] || []" size="small" border>
                 <el-table-column label="开始时间" width="170">
                   <template #default="{ row: r }">{{ fmtTime(r.startedAt) }}</template>
                 </el-table-column>
                 <el-table-column label="状态" width="100">
                   <template #default="{ row: r }">
-                    <el-tag size="small" :type="RUN_STATUS_TAG[r.status] || 'info'">{{ r.status }}</el-tag>
+                    <el-tag size="small" :type="RUN_STATUS_TAG[r.status] || 'info'">{{ RUN_STATUS_TEXT[r.status] || r.status }}</el-tag>
                   </template>
                 </el-table-column>
                 <el-table-column label="拉取" width="70">
                   <template #default="{ row: r }">{{ r.stats?.fetched ?? '—' }}</template>
                 </el-table-column>
-                <el-table-column label="归户命中" width="90">
+                <el-table-column label="认出" width="90">
                   <template #default="{ row: r }">{{ r.stats?.matched ?? '—' }}</template>
                 </el-table-column>
-                <el-table-column label="落库" width="70">
+                <el-table-column label="入库" width="70">
                   <template #default="{ row: r }">{{ r.stats?.upserted ?? '—' }}</template>
                 </el-table-column>
-                <el-table-column label="转候选" width="80">
+                <el-table-column label="待确认" width="80">
                   <template #default="{ row: r }">{{ r.stats?.unmatched_to_candidates ?? '—' }}</template>
                 </el-table-column>
-                <el-table-column label="DQ告警" width="80">
+                <el-table-column label="数据问题" width="90">
                   <template #default="{ row: r }">{{ r.stats?.dq_alerts ?? '—' }}</template>
                 </el-table-column>
                 <el-table-column label="耗时" width="80">
@@ -246,28 +253,28 @@ async function saveTask() {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="对象类型 × 源系统" min-width="180">
+        <el-table-column label="业务对象 × 数据来源" min-width="180">
           <template #default="{ row }">
             <b>{{ row.object_type?.display_name }}</b>
             <span class="dim"> × {{ row.source_system?.name }}</span>
-            <el-tag v-if="row.source_system?.status !== 'ACTIVE'" size="small" type="danger" class="src-off">源已停用</el-tag>
+            <el-tag v-if="row.source_system?.status !== 'ACTIVE'" size="small" type="danger" class="src-off">来源系统已停用</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="cron_expr" label="调度" width="130">
+        <el-table-column prop="cron_expr" label="同步周期" width="130">
           <template #default="{ row }">
             <code>{{ row.cron_expr || '—' }}</code>
           </template>
         </el-table-column>
-        <el-table-column label="水位线" width="160" show-overflow-tooltip>
+        <el-table-column label="上次同步" width="160" show-overflow-tooltip>
           <template #default="{ row }">{{ row.last_watermark || '—' }}</template>
         </el-table-column>
-        <el-table-column label="上次运行" min-width="260">
+        <el-table-column label="上次同步结果" min-width="260">
           <template #default="{ row }">
             <template v-if="row.last_run">
-              <el-tag size="small" :type="RUN_STATUS_TAG[row.last_run.status] || 'info'">{{ row.last_run.status }}</el-tag>
+              <el-tag size="small" :type="RUN_STATUS_TAG[row.last_run.status] || 'info'">{{ RUN_STATUS_TEXT[row.last_run.status] || row.last_run.status }}</el-tag>
               <span class="dim run-stats">{{ statsSummary(row.last_run.stats) }}</span>
             </template>
-            <span v-else class="dim">从未运行</span>
+            <span v-else class="dim">还没同步过</span>
           </template>
         </el-table-column>
         <el-table-column label="启用" width="80">
@@ -275,9 +282,9 @@ async function saveTask() {
             <el-switch :model-value="!!row.enabled" @change="(v) => toggleTask(row, v)" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right">
+        <el-table-column label="操作" width="140" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" type="primary" :loading="row._running" @click="runNow(row)">立即同步</el-button>
+            <el-button size="small" type="primary" :loading="row._running" @click="runNow(row)">现在同步一次</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -287,70 +294,72 @@ async function saveTask() {
     <el-card shadow="never" class="block">
       <template #header>
         <div class="card-head">
-          <span>数据质量告警（未知码值不静默塞给 LLM，在边界上变工单）</span>
+          <span>数据问题（同步时发现的异常，不悄悄放过，都记在这里等人处理）</span>
           <el-radio-group v-model="alertFilter" size="small" @change="loadAlerts">
-            <el-radio-button value="OPEN">仅 OPEN</el-radio-button>
+            <el-radio-button value="OPEN">只看待处理</el-radio-button>
             <el-radio-button value="ALL">全部</el-radio-button>
           </el-radio-group>
         </div>
       </template>
       <el-table v-loading="alertsLoading" :data="alerts" stripe>
-        <el-table-column label="对象类型" width="110">
+        <el-table-column label="业务对象" width="110">
           <template #default="{ row }">{{ row.object_type?.display_name || '—' }}</template>
         </el-table-column>
-        <el-table-column label="属性" width="130">
+        <el-table-column label="字段" width="130">
           <template #default="{ row }">
             {{ row.property?.display_name }}
             <code class="dim">{{ row.property?.api_name }}</code>
           </template>
         </el-table-column>
-        <el-table-column prop="ontology_id" label="ontology_id" width="130">
+        <el-table-column prop="ontology_id" label="统一编号" width="130">
           <template #default="{ row }">
             <code>{{ row.ontology_id }}</code>
           </template>
         </el-table-column>
-        <el-table-column label="原始值" width="100">
+        <el-table-column label="问题值" width="100">
           <template #default="{ row }">
             <el-tag size="small" type="danger" effect="plain">{{ row.raw_value }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="rule" label="规则" width="140" />
+        <el-table-column label="是什么问题" width="160">
+          <template #default="{ row }">{{ RULE_TEXT[row.rule] || row.rule }}</template>
+        </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.status === 'OPEN' ? 'danger' : 'success'">{{ row.status }}</el-tag>
+            <el-tag size="small" :type="row.status === 'OPEN' ? 'danger' : 'success'">{{ row.status === 'OPEN' ? '待处理' : '已解决' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="时间" width="120">
           <template #default="{ row }">{{ relativeTime(row.created_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column label="操作" width="230" fixed="right">
           <template #default="{ row }">
             <template v-if="row.status === 'OPEN'">
-              <el-button size="small" type="warning" plain @click="goFixCodeMap(row)">去补码表</el-button>
-              <el-button size="small" type="primary" plain :loading="row._replaying" @click="replay(row)">重放</el-button>
+              <el-button size="small" type="warning" plain @click="goFixCodeMap(row)">去翻译这个代码</el-button>
+              <el-button size="small" type="primary" plain :loading="row._replaying" @click="replay(row)">补好了，核销</el-button>
             </template>
             <span v-else class="dim">已解决 {{ relativeTime(row.resolved_at) }}</span>
           </template>
         </el-table-column>
       </el-table>
-      <div v-if="!alertsLoading && !alerts.length" class="empty-hint">暂无告警</div>
+      <div v-if="!alertsLoading && !alerts.length" class="empty-hint">没有数据问题</div>
     </el-card>
 
     <!-- 穿透日志 -->
     <el-collapse v-model="logsOpen" class="block" @change="onLogsToggle">
-      <el-collapse-item title="虚拟属性穿透日志（对象 360° 「x秒前实时」徽章的数据来源）" name="logs">
+      <el-collapse-item title="实时取数记录（对象详情页「x秒前取的」就来自这里）" name="logs">
         <el-table v-loading="logsLoading" :data="logs" size="small" stripe max-height="360">
-          <el-table-column prop="propertyDefId" label="属性定义 ID" width="110" />
-          <el-table-column prop="ontologyId" label="ontology_id" width="150">
+          <el-table-column prop="propertyDefId" label="字段 ID" width="110" />
+          <el-table-column prop="ontologyId" label="统一编号" width="150">
             <template #default="{ row }">
               <code>{{ row.ontologyId }}</code>
             </template>
           </el-table-column>
-          <el-table-column prop="latencyMs" label="延迟(ms)" width="100" />
-          <el-table-column label="缓存" width="90">
+          <el-table-column prop="latencyMs" label="耗时(ms)" width="100" />
+          <el-table-column label="怎么取的" width="100">
             <template #default="{ row }">
               <el-tag size="small" :type="row.cacheHit ? 'info' : 'success'" effect="plain">
-                {{ row.cacheHit ? '缓存命中' : '现场穿透' }}
+                {{ row.cacheHit ? '走缓存' : '现取的' }}
               </el-tag>
             </template>
           </el-table-column>
@@ -363,14 +372,14 @@ async function saveTask() {
             <template #default="{ row }">{{ relativeTime(row.fetchedAt) }}</template>
           </el-table-column>
         </el-table>
-        <div v-if="!logsLoading && logsLoaded && !logs.length" class="empty-hint">暂无穿透记录</div>
+        <div v-if="!logsLoading && logsLoaded && !logs.length" class="empty-hint">还没有实时取数记录</div>
       </el-collapse-item>
     </el-collapse>
 
     <!-- 新建任务对话框 -->
     <el-dialog v-model="taskDialogVisible" title="新建同步任务" width="480px">
       <el-form :model="taskForm" label-width="110px">
-        <el-form-item label="对象类型" required>
+        <el-form-item label="业务对象" required>
           <el-select v-model="taskForm.objectTypeId" style="width: 100%">
             <el-option
               v-for="t in meta.objectTypes"
@@ -380,7 +389,7 @@ async function saveTask() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="源系统" required>
+        <el-form-item label="数据来源" required>
           <el-select v-model="taskForm.sourceSystemId" style="width: 100%">
             <el-option
               v-for="s in meta.sourceSystems"
@@ -390,13 +399,13 @@ async function saveTask() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="cron 表达式">
-          <el-input v-model="taskForm.cronExpr" placeholder="如 0 0/10 * * * ?" />
+        <el-form-item label="同步周期">
+          <el-input v-model="taskForm.cronExpr" placeholder="cron 表达式，如 0 0/10 * * * ?（每 10 分钟）" />
         </el-form-item>
-        <el-form-item label="数据集" required>
-          <el-input v-model="taskForm.collection" placeholder="源系统 collection 名，如 customers" />
+        <el-form-item label="数据表" required>
+          <el-input v-model="taskForm.collection" placeholder="来源系统里的数据表名，如 customers" />
         </el-form-item>
-        <el-form-item label="记录主键字段">
+        <el-form-item label="记录编号字段">
           <el-input v-model="taskForm.recordKeyField" placeholder="如 crm_id（可留空用默认）" />
         </el-form-item>
       </el-form>
@@ -410,7 +419,7 @@ async function saveTask() {
 
 <style scoped>
 .block {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .card-head {
   display: flex;
@@ -418,34 +427,34 @@ async function saveTask() {
   justify-content: space-between;
 }
 .runs-box {
-  padding: 8px 16px 12px;
+  padding: var(--space-2) var(--space-4) var(--space-3);
 }
 .runs-title {
-  font-size: 12px;
-  color: #909399;
-  margin-bottom: 8px;
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
+  margin-bottom: var(--space-2);
 }
 .dim {
-  color: #909399;
-  font-size: 12px;
+  color: var(--c-text-muted);
+  font-size: var(--fs-xs);
 }
 .run-stats {
-  margin-left: 8px;
+  margin-left: var(--space-2);
 }
 .src-off {
   margin-left: 6px;
 }
 .empty-hint {
   text-align: center;
-  color: #909399;
-  font-size: 13px;
+  color: var(--c-text-muted);
+  font-size: var(--fs-sm);
   padding: 18px 0;
 }
 code {
-  font-family: monospace;
-  font-size: 12px;
-  background: #f5f7fa;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  background: var(--bg-sunken);
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
 }
 </style>

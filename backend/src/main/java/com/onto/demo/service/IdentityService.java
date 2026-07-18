@@ -149,7 +149,7 @@ public class IdentityService {
                 .orElseThrow(() -> new BizException("对象不存在: " + ontologyId));
         aliasRepo.findByObjectTypeIdAndAliasSystemAndAliasValue(objectTypeId, aliasSystem, aliasValue)
                 .ifPresent(a -> {
-                    throw new BizException("该叫法已归户到 " + a.getOntologyId() + "（一个叫法只能指向一个对象）");
+                    throw new BizException("这个叫法已经登记给 " + a.getOntologyId() + " 了（同一个叫法只能指向一个对象）");
                 });
         EntityAlias alias = new EntityAlias();
         alias.setObjectTypeId(objectTypeId);

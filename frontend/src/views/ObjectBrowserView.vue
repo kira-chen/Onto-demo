@@ -4,7 +4,10 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
-import { relativeTime, cellText, MODE_LABEL_LIVE } from '../utils/format'
+import { relativeTime, cellText } from '../utils/format'
+
+// 取数方式的通俗叫法（列头小字，仅展示用）
+const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算' }
 
 const router = useRouter()
 const meta = useMetaStore()
@@ -54,7 +57,7 @@ async function doSearch() {
     const res = await api.searchObjects(query)
     if (res.mode === 'DIRECT' && res.hits?.length) {
       const h = res.hits[0]
-      ElMessage.success(`「${query}」直达 ${h.display}`)
+      ElMessage.success(`「${query}」找到了，就是 ${h.display}`)
       goDetail(h.object_type, h.ontology_id)
     } else {
       searchResult.value = res
@@ -82,19 +85,19 @@ function onRowClick(row) {
       <el-input
         v-model="q"
         size="large"
-        placeholder="输入任意叫法，如：华东精密"
+        placeholder="输入你平时的叫法，比如：华东精密"
         clearable
         @keyup.enter="doSearch"
       >
         <template #append>
-          <el-button :loading="searching" @click="doSearch">检索</el-button>
+          <el-button :loading="searching" @click="doSearch">搜索</el-button>
         </template>
       </el-input>
-      <div class="search-hint">走别名台账精确/模糊匹配——「客户催货」的第一跳</div>
+      <div class="search-hint">登记过的编号、简称、别名都能搜到</div>
 
       <div v-if="searchResult" class="search-result">
         <template v-if="searchResult.mode === 'CANDIDATES'">
-          <div class="result-title">「{{ searchResult.query }}」命中多个候选：</div>
+          <div class="result-title">「{{ searchResult.query }}」有几个都沾边，点一个看看：</div>
           <div
             v-for="h in searchResult.hits"
             :key="h.object_type + h.ontology_id"
@@ -104,7 +107,7 @@ function onRowClick(row) {
             <el-tag size="small" type="warning">{{ h.object_type_display || h.object_type }}</el-tag>
             <span class="hit-display">{{ h.display }}</span>
             <span class="hit-meta">
-              经别名「{{ h.matched_alias }}」（{{ h.matched_alias_system }}）匹配，相似度
+              按叫法「{{ h.matched_alias }}」（来自 {{ h.matched_alias_system }}）对上的，相似度
               {{ Math.round((h.match_score || 0) * 100) }}%
             </span>
             <code class="hit-id">{{ h.ontology_id }}</code>
@@ -114,8 +117,8 @@ function onRowClick(row) {
           v-else-if="searchResult.mode === 'MISS'"
           type="info"
           :closable="true"
-          :title="`未找到「${searchResult.query}」`"
-          :description="searchResult.hint || '可到身份对齐工作台登记该叫法'"
+          :title="`没找到「${searchResult.query}」`"
+          :description="searchResult.hint || '可以到「身份合并」页把这个叫法登记上，之后就搜得到了'"
           show-icon
           @close="searchResult = null"
         />
@@ -132,7 +135,7 @@ function onRowClick(row) {
         >
           <template #label>
             {{ t.displayName }}
-            <el-tag v-if="t.status !== 'ACTIVE'" size="small" type="info" class="tab-tag">DRAFT</el-tag>
+            <el-tag v-if="t.status !== 'ACTIVE'" size="small" type="info" class="tab-tag">草稿</el-tag>
           </template>
         </el-tab-pane>
       </el-tabs>
@@ -143,7 +146,7 @@ function onRowClick(row) {
         class="obj-table"
         @row-click="onRowClick"
       >
-        <el-table-column label="ontology_id" width="150" fixed="left">
+        <el-table-column label="统一编号" width="150" fixed="left">
           <template #default="{ row }">
             <code>{{ row.ontology_id }}</code>
           </template>
@@ -156,16 +159,16 @@ function onRowClick(row) {
         >
           <template #header>
             {{ c.display_name }}
-            <span class="col-mode">{{ MODE_LABEL_LIVE[c.mode] || '' }}</span>
+            <span class="col-mode">{{ MODE_TEXT[c.mode] || '' }}</span>
           </template>
           <template #default="{ row }">{{ cellText(row.props?.[c.api_name]) }}</template>
         </el-table-column>
-        <el-table-column label="同步时间" width="120">
+        <el-table-column label="数据更新于" width="120">
           <template #default="{ row }">{{ relativeTime(row.synced_at) }}</template>
         </el-table-column>
       </el-table>
       <div v-if="!tableLoading && !rows.length" class="empty-hint">
-        暂无实例数据——可到「同步监控」页对该类型执行「立即同步」
+        还没有数据——可以到「数据同步」页点「现在同步一次」抓一批过来
       </div>
     </el-card>
   </div>
@@ -178,45 +181,45 @@ function onRowClick(row) {
 }
 .search-hint {
   text-align: center;
-  color: #909399;
-  font-size: 12px;
+  color: var(--c-text-muted);
+  font-size: var(--fs-xs);
   margin-top: 6px;
 }
 .search-result {
-  margin-top: 12px;
+  margin-top: var(--space-3);
 }
 .result-title {
-  font-size: 13px;
-  color: #606266;
-  margin-bottom: 8px;
+  font-size: var(--fs-sm);
+  color: var(--c-text);
+  margin-bottom: var(--space-2);
 }
 .hit-card {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #fff;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
-  padding: 10px 14px;
-  margin-bottom: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-lg);
+  padding: 10px var(--space-4);
+  margin-bottom: var(--space-2);
   cursor: pointer;
 }
 .hit-card:hover {
-  border-color: #409eff;
-  box-shadow: 0 2px 8px rgba(64, 158, 255, 0.15);
+  background: var(--bg-hover);
 }
 .hit-display {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-strong);
 }
 .hit-meta {
-  font-size: 12px;
-  color: #909399;
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
   flex: 1;
 }
 .hit-id {
-  font-family: monospace;
-  font-size: 12px;
-  color: #909399;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
 }
 .tab-tag {
   margin-left: 4px;
@@ -226,16 +229,16 @@ function onRowClick(row) {
 }
 .col-mode {
   font-size: 11px;
-  color: #a8abb2;
+  color: var(--c-text-faint);
 }
 .empty-hint {
   text-align: center;
-  color: #909399;
-  font-size: 13px;
-  padding: 24px 0;
+  color: var(--c-text-muted);
+  font-size: var(--fs-sm);
+  padding: var(--space-6) 0;
 }
 code {
-  font-family: monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
 }
 </style>

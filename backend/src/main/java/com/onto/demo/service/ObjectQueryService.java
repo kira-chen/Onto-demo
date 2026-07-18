@@ -275,7 +275,7 @@ public class ObjectQueryService {
         r.put("mode", hits.isEmpty() ? "MISS" : (hits.size() == 1 ? "DIRECT" : "CANDIDATES"));
         r.put("hits", hits);
         if (hits.isEmpty()) {
-            r.put("hint", "没有任何叫法命中「" + q + "」。若这是一个真实存在的对象，可在身份对齐台账为其新增别名。");
+            r.put("hint", "没找到叫「" + q + "」的对象。如果它确实存在，可以到「身份合并 · 叫法对照表」把这个叫法登记上，下次就能搜到了。");
         }
         return r;
     }

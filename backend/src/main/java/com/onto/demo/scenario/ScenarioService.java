@@ -50,7 +50,7 @@ public class ScenarioService {
         for (Object otObj : asList(def.get("object_types"))) {
             String apiName = str(((Map<String, Object>) otObj).get("api_name"));
             objectTypeRepo.findByApiName(apiName).ifPresent(x -> {
-                throw new BizException("对象类型 " + apiName + " 已存在，重复导入请先复位或删除该类型");
+                throw new BizException("业务对象 " + apiName + " 已存在（这个场景可能已经装过了）。想重新装，请先「清空重来」。");
             });
         }
 
@@ -193,7 +193,7 @@ public class ScenarioService {
             s.setLastProbeAt(null);
             sourceRepo.save(s);
         }
-        return Map.of("message", "演示数据已复位（元数据/对象/身份/运行记录全部清除，源系统恢复 ACTIVE）");
+        return Map.of("message", "已清空全部数据（业务对象、同步来的数据、叫法登记、处理记录），回到初始状态");
     }
 
     /** 场景包清单（附是否已导入：以首个对象类型是否存在判断） */
