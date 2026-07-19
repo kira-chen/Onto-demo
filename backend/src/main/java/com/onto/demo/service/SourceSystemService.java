@@ -21,6 +21,9 @@ import java.util.Map;
 public class SourceSystemService {
 
     private final SourceSystemRepository repository;
+    private final com.onto.demo.repository.PropertyDefRepository propertyRepo;
+    private final com.onto.demo.repository.ObjectTypeDefRepository objectTypeRepo;
+    private final com.onto.demo.repository.SyncTaskRepository syncTaskRepo;
     private final MockDataService mockDataService;
     private final RestClient selfRestClient;
 
@@ -52,6 +55,29 @@ public class SourceSystemService {
 
     public SourceSystem get(Long id) {
         return repository.findById(id).orElseThrow(() -> new BizException("源系统不存在: " + id));
+    }
+
+    /** 移除数据来源。仍被字段/编号规则/同步任务引用时拒绝，并说明去处 */
+    public void delete(Long id) {
+        SourceSystem s = get(id);
+        List<String> usedBy = new java.util.ArrayList<>();
+        long props = propertyRepo.countBySourceSystemId(id);
+        if (props > 0) {
+            usedBy.add(props + " 个字段的数据来自它");
+        }
+        long pks = objectTypeRepo.countByPkSourceSystemId(id);
+        if (pks > 0) {
+            usedBy.add(pks + " 个业务对象的编号沿用它");
+        }
+        long tasks = syncTaskRepo.countBySourceSystemId(id);
+        if (tasks > 0) {
+            usedBy.add(tasks + " 个同步任务在从它抓数");
+        }
+        if (!usedBy.isEmpty()) {
+            throw new BizException("「" + s.getName() + "」还在被使用（" + String.join("、", usedBy)
+                    + "）。先删掉相关的业务对象/字段/任务，或用「清空重来」整体复位。");
+        }
+        repository.deleteById(id);
     }
 
     /** 连通性探测：真实 HTTP 调 mock 源 __ping，回写探测结果 */

@@ -183,17 +183,12 @@ public class ScenarioService {
         return importScenario(str(def.get("code")));
     }
 
-    /** 复位演示数据：删除全部对象类型（属性/关系/对象/别名/候选/任务/告警级联），恢复源系统状态 */
+    /** 复位演示数据：删除全部对象类型（属性/关系/对象/别名/候选/任务/告警级联）与全部源系统登记 */
     @Transactional
     public Map<String, Object> reset() {
         objectTypeRepo.deleteAll();
-        for (SourceSystem s : sourceRepo.findAll()) {
-            s.setStatus("ACTIVE");
-            s.setProbeOk(null);
-            s.setLastProbeAt(null);
-            sourceRepo.save(s);
-        }
-        return Map.of("message", "已清空全部数据（业务对象、同步来的数据、叫法登记、处理记录），回到初始状态");
+        sourceRepo.deleteAll();
+        return Map.of("message", "已清空全部数据（业务对象、数据来源、同步来的数据、叫法登记、处理记录），回到初始状态。装入场景后数据来源会重新登记。");
     }
 
     /** 场景包清单（附是否已导入：以首个对象类型是否存在判断） */

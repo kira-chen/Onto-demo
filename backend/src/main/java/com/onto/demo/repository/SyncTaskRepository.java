@@ -11,4 +11,6 @@ public interface SyncTaskRepository extends JpaRepository<SyncTask, Long> {
     Optional<SyncTask> findByObjectTypeIdAndSourceSystemId(Long objectTypeId, Long sourceSystemId);
 
     List<SyncTask> findByEnabledTrue();
+
+    long countBySourceSystemId(Long sourceSystemId);
 }

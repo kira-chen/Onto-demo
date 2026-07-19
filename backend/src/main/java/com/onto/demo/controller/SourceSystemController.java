@@ -43,6 +43,13 @@ public class SourceSystemController {
         return ResultVO.ok(service.probe(id));
     }
 
+    /** 移除数据来源（仍被引用时拒绝并说明） */
+    @org.springframework.web.bind.annotation.DeleteMapping("/{id}")
+    public ResultVO<Void> delete(@PathVariable Long id) {
+        service.delete(id);
+        return ResultVO.ok();
+    }
+
     @GetMapping("/{id}/collections")
     public ResultVO<List<Map<String, Object>>> collections(@PathVariable Long id) {
         return ResultVO.ok(service.collections(id));

@@ -11,4 +11,6 @@ public interface PropertyDefRepository extends JpaRepository<PropertyDef, Long> 
     List<PropertyDef> findByObjectTypeIdOrderBySortOrderAscIdAsc(Long objectTypeId);
 
     Optional<PropertyDef> findByObjectTypeIdAndApiName(Long objectTypeId, String apiName);
+
+    long countBySourceSystemId(Long sourceSystemId);
 }

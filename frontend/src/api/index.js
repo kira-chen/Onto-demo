@@ -12,6 +12,7 @@ export const listSourceSystems = () => http.get('/api/source-systems')
 export const createSourceSystem = (data) => http.post('/api/source-systems', data)
 export const updateSourceSystem = (id, data) => http.put(`/api/source-systems/${id}`, data)
 export const probeSourceSystem = (id) => http.post(`/api/source-systems/${id}/probe`)
+export const deleteSourceSystem = (id) => http.delete(`/api/source-systems/${id}`)
 export const listCollections = (id) => http.get(`/api/source-systems/${id}/collections`)
 
 // ---------- 建模 ----------

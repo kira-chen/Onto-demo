@@ -40,6 +40,25 @@ async function load() {
   }
 }
 
+async function removeSystem(row) {
+  try {
+    await ElMessageBox.confirm(
+      `确定移除「${row.name}」吗？只有没被任何业务对象/字段/同步任务使用的系统才能移除；正在使用的会被拦下并告诉你原因。`,
+      '移除数据来源',
+      { type: 'warning', confirmButtonText: '确定移除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await api.deleteSourceSystem(row.id)
+    ElMessage.success(`已移除「${row.name}」`)
+    await load()
+  } catch (e) {
+    /* 拦截器已提示（含被引用时的白话说明） */
+  }
+}
+
 async function probe(row) {
   row._probing = true
   try {
@@ -156,10 +175,11 @@ async function submitCreate() {
             <el-switch :model-value="row.status === 'ACTIVE'" :before-change="beforeToggle(row)" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="280" fixed="right">
+        <el-table-column label="操作" width="340" fixed="right">
           <template #default="{ row }">
             <el-button size="small" :loading="row._probing" @click="probe(row)">测一下能不能连上</el-button>
             <el-button size="small" type="primary" plain @click="openDrawer(row)">看看里面的数据</el-button>
+            <el-button size="small" type="danger" link @click="removeSystem(row)">移除</el-button>
           </template>
         </el-table-column>
       </el-table>
