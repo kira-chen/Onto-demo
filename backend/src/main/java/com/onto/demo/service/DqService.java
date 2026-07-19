@@ -62,8 +62,14 @@ public class DqService {
         PropertyDef prop = propertyRepo.findById(alert.getPropertyDefId())
                 .orElseThrow(() -> new BizException("告警关联属性已删除"));
         Map<String, Object> r = new LinkedHashMap<>();
+        if ("TYPE_ERROR".equals(alert.getRule()) || "REQUIRED_MISSING".equals(alert.getRule())) {
+            r.put("resolved", false);
+            r.put("message", "这类问题不用手动核销：修好源数据、或在字段上配好归一规则（剥单位/换算/日期格式）后，"
+                    + "重新同步一次，值合格了会自动核销。");
+            return r;
+        }
         if (!"UNKNOWN_ENUM".equals(alert.getRule())) {
-            throw new BizException("只有「没见过的代码」这类问题支持核销，这条是: " + alert.getRule());
+            throw new BizException("未知的问题类型: " + alert.getRule());
         }
         PropertyTransforms.TransformResult tr = PropertyTransforms.display(prop, alert.getRawValue());
         if (tr.unknownCode()) {

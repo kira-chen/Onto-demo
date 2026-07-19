@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * 同步引擎：拉取 mock 源 → 身份归户 → 物化落库 → 未归户转候选 → DQ 告警。
@@ -283,18 +282,29 @@ public class SyncService {
                 continue;
             }
             Object raw = record.get(p.getSourceField());
-            if (raw == null && Boolean.TRUE.equals(p.getIsRequired())) {
-                if (openAlert(p.getId(), ontologyId, null, "REQUIRED_MISSING")) {
+            if (raw == null) {
+                if (Boolean.TRUE.equals(p.getIsRequired())
+                        && openAlert(p.getId(), ontologyId, null, "REQUIRED_MISSING")) {
                     dqCount++;
                 }
                 continue;
             }
-            props.put(p.getApiName(), raw);
-            // 未知码值：不静默放行，在边界上变工单
+            // 按声明类型校验与格式归一：解析不了的不落库、转 TYPE_ERROR 工单
+            ValueNormalizer.Result nr = ValueNormalizer.normalize(p, raw);
+            if (nr.error() != null) {
+                if (openAlert(p.getId(), ontologyId, String.valueOf(raw), "TYPE_ERROR")) {
+                    dqCount++;
+                }
+                continue;
+            }
+            props.put(p.getApiName(), nr.value());
+            // 值已合格：此前同字段同对象的类型/必填工单自动核销
+            autoResolve(p.getId(), ontologyId);
+            // 未知码值：不静默放行，在边界上变工单（翻译仍在读取层，补码表即时生效）
             if ("ENUM".equals(p.getDataType())) {
-                PropertyTransforms.TransformResult tr = PropertyTransforms.display(p, raw);
+                PropertyTransforms.TransformResult tr = PropertyTransforms.display(p, nr.value());
                 if (tr.unknownCode() && PropertyTransforms.alertOnUnknown(p)
-                        && openAlert(p.getId(), ontologyId, String.valueOf(raw), "UNKNOWN_ENUM")) {
+                        && openAlert(p.getId(), ontologyId, String.valueOf(nr.value()), "UNKNOWN_ENUM")) {
                     dqCount++;
                 }
             }
@@ -322,11 +332,11 @@ public class SyncService {
         return dqCount;
     }
 
-    /** @return true=新开告警；同一属性+对象+原始值已有 OPEN 告警则不重复 */
+    /** @return true=新开告警；同一属性+对象+规则+原始值已有 OPEN 告警则不重复 */
     private boolean openAlert(Long propId, String ontologyId, String rawValue, String rule) {
-        Optional<DqAlert> exists = dqRepo.findByPropertyDefIdAndOntologyIdAndRawValueAndStatus(
-                propId, ontologyId, rawValue, "OPEN");
-        if (exists.isPresent()) {
+        boolean exists = dqRepo.findByPropertyDefIdAndOntologyIdAndStatus(propId, ontologyId, "OPEN").stream()
+                .anyMatch(a -> rule.equals(a.getRule()) && java.util.Objects.equals(a.getRawValue(), rawValue));
+        if (exists) {
             return false;
         }
         DqAlert alert = new DqAlert();
@@ -336,6 +346,17 @@ public class SyncService {
         alert.setRule(rule);
         dqRepo.save(alert);
         return true;
+    }
+
+    /** 同步拿到合格值后，自动核销该字段该对象此前的类型/必填工单（未知码值仍走人工核销通道） */
+    private void autoResolve(Long propId, String ontologyId) {
+        for (DqAlert a : dqRepo.findByPropertyDefIdAndOntologyIdAndStatus(propId, ontologyId, "OPEN")) {
+            if ("TYPE_ERROR".equals(a.getRule()) || "REQUIRED_MISSING".equals(a.getRule())) {
+                a.setStatus("RESOLVED");
+                a.setResolvedAt(OffsetDateTime.now());
+                dqRepo.save(a);
+            }
+        }
     }
 
     private void upsertAlias(Long objectTypeId, String ontologyId, String aliasSystem, String aliasValue,

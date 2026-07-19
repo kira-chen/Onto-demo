@@ -24,7 +24,8 @@
           "mode": "MATERIALIZED",           // MATERIALIZED=定时同步 / DERIVED=自动计算 / VIRTUAL=实时获取(仅在明确需要实时性时)
           "source_system": "系统code", "source_field": "源字段",
           "is_required": false, "sort_order": 1,
-          "transform_config": { "code_map": {"码":"业务含义"}, "unknown_policy": "ALERT" },  // 仅 ENUM
+          "transform_config": { "code_map": {"码":"业务含义"}, "unknown_policy": "ALERT",   // ENUM 码表
+            "unit_strip": ["台"], "unit_scale": {"万元":10000}, "date_format": "dd-MM-yyyy" }, // 数字/日期归一（样例数据带单位/特殊格式时配置）
           "derive_formula": "qty * unit_price"   // 仅 DERIVED，四则运算引用本对象字段
         }
       ],
