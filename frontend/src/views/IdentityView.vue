@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
@@ -22,11 +22,6 @@ const visibleCandidates = computed(() => candidates.value.filter((c) => !skipped
 const ledgerTypeId = ref(null)
 const ledger = ref([])
 const ledgerLoading = ref(false)
-
-// 手工新增别名
-const aliasDialogVisible = ref(false)
-const aliasSaving = ref(false)
-const aliasForm = reactive({ ontology_id: '', alias_system: '', alias_value: '' })
 
 onMounted(async () => {
   if (!meta.objectTypes.length) await meta.loadObjectTypes().catch(() => {})
@@ -162,37 +157,6 @@ async function removeAlias(alias) {
   }
 }
 
-function openAliasDialog(row) {
-  aliasForm.ontology_id = row?.ontology_id || ''
-  aliasForm.alias_system = ''
-  aliasForm.alias_value = ''
-  aliasDialogVisible.value = true
-}
-
-async function saveAlias() {
-  if (!aliasForm.ontology_id || !aliasForm.alias_system || !aliasForm.alias_value) {
-    ElMessage.warning('请补全统一编号、这个叫法来自哪里、以及叫法本身')
-    return
-  }
-  aliasSaving.value = true
-  try {
-    await api.addAlias({
-      object_type_id: ledgerTypeId.value,
-      ontology_id: aliasForm.ontology_id,
-      alias_system: aliasForm.alias_system,
-      alias_value: aliasForm.alias_value,
-      user: '演示用户',
-    })
-    ElMessage.success('叫法已登记，以后可以用它来搜')
-    aliasDialogVisible.value = false
-    await loadLedger()
-    loadStats()
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    aliasSaving.value = false
-  }
-}
 </script>
 
 <template>
@@ -348,7 +312,6 @@ async function saveAlias() {
               :value="t.id"
             />
           </el-select>
-          <el-button type="primary" plain @click="openAliasDialog(null)">登记一个叫法</el-button>
         </div>
         <el-table v-loading="ledgerLoading" :data="ledger" stripe>
           <el-table-column prop="display" label="对象" min-width="140" />
@@ -370,33 +333,9 @@ async function saveAlias() {
               </el-tooltip>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="110" fixed="right">
-            <template #default="{ row }">
-              <el-button size="small" link type="primary" @click="openAliasDialog(row)">+ 登记叫法</el-button>
-            </template>
-          </el-table-column>
         </el-table>
       </el-tab-pane>
     </el-tabs>
-
-    <!-- 手工新增别名对话框 -->
-    <el-dialog v-model="aliasDialogVisible" title="登记一个叫法" width="440px">
-      <el-form :model="aliasForm" label-width="110px">
-        <el-form-item label="统一编号" required>
-          <el-input v-model="aliasForm.ontology_id" placeholder="如 AC-3301 / c_a8f3x" />
-        </el-form-item>
-        <el-form-item label="叫法来自哪里" required>
-          <el-input v-model="aliasForm.alias_system" placeholder="如 wechat_note / shortname" />
-        </el-form-item>
-        <el-form-item label="叫法" required>
-          <el-input v-model="aliasForm.alias_value" placeholder="如 华东精密-王工" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="aliasDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="aliasSaving" @click="saveAlias">登记</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
