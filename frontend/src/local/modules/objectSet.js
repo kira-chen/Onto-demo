@@ -123,6 +123,15 @@ function assertFilterable(type, filters, role) {
     const name = sv((f || {}).prop)
     const p = db.findOne('propertyDef', (x) => x.objectTypeId === type.id && x.apiName === name)
     if (!p) {
+      if (name.includes('.')) {
+        const [linkName] = name.split('.')
+        const link = db.findOne('linkDef', (l) => l.fromObjectTypeId === type.id && l.apiName === linkName)
+        const toType = link ? db.get('objectTypeDef', link.toObjectTypeId) : null
+        throw new BizError(
+          `filter 不支持跨关系的字段「${name}」。要按关联对象筛选，请从对方类型出发再沿关系穿越回来` +
+            (toType ? `：{"type":"${toType.apiName}","filter":[{"prop":"${name.slice(linkName.length + 1)}","op":"eq","value":"…"}],"path":["${type.apiName}.${linkName}"]}` : '')
+        )
+      }
       throw new BizError(`对象类型「${type.displayName || type.apiName}」没有字段: ${name}`)
     }
     if (p.mode === 'VIRTUAL') {

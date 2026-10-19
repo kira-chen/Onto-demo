@@ -13,6 +13,7 @@ import { aiConfig } from '../config'
 import { search, agentView } from './objectQuery'
 import { toolDefinitions as functionTools, isToolName as isFunctionTool, executeByToolName as executeFunctionTool, functionSummary } from './functionLayer'
 import { list as listActions, apply as applyAction } from './action'
+import { aggregate as aggregateObjects } from './aggregate'
 import promptTemplate from '../assets/prompts/query-agent-prompt.md?raw'
 
 export function ready() {
@@ -234,6 +235,37 @@ function baseTools() {
     {
       type: 'function',
       function: {
+        name: 'aggregate_objects',
+        description:
+          '对一批对象做分组统计（数量 / 合计 / 平均 / 最大 / 最小），回答「各装置有多少台设备」「各关键等级的平均健康分」「未关闭缺陷按设备分布」这类问题。' +
+          '不能用实时字段分组或统计；函数算出的字段（如健康分、健康等级）可以。' +
+          'filter 只能用本类型字段；要按关联对象（如所在单元）筛选，用 path 从对方类型穿越：{"type":"Unit","filter":[…],"path":["Equipment.unit"]}，或者干脆用 group_by 分组一次看全。',
+        parameters: {
+          type: 'object',
+          properties: {
+            definition: {
+              type: 'object',
+              description: '对象集定义，如 {"type":"Defect","filter":[{"prop":"defect_status","op":"eq","value":"OSNO"}]}；可用 from/link 或 path 沿关系穿越',
+            },
+            group_by: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                '分组字段，1 个或 2 个（两级分组一次算完，如 ["unit.name","health_grade"] = 各单元 × 各健康等级）。每个是本类型属性名，或「出边关系.对方属性」一跳；不传 = 不分组',
+            },
+            metrics: {
+              type: 'array',
+              description: '指标列表，如 [{"func":"count"},{"func":"avg","prop":"health_score"}]；不传 = 数量',
+              items: { type: 'object', properties: { func: { type: 'string', enum: ['count', 'sum', 'avg', 'max', 'min'] }, prop: { type: 'string' } } },
+            },
+          },
+          required: ['definition'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
         name: 'search_object',
         description:
           '按业务叫法检索本体对象。任何简称、全名、行话都可以；返回 mode=' +
@@ -300,6 +332,8 @@ async function execTool(name, args, roleCode) {
         return await search(sv(args.q), roleCode)
       case 'get_object':
         return await agentView(sv(args.object_type), sv(args.ontology_id), roleCode)
+      case 'aggregate_objects':
+        return await aggregateObjects({ definition: args.definition, group_by: args.group_by, metrics: args.metrics }, roleCode)
       default:
         if (isFunctionTool(name)) return await executeFunctionTool(name, args, roleCode)
         if (name.startsWith(ACTION_PREFIX)) {
@@ -320,6 +354,9 @@ function httpEquiv(name, args) {
   }
   if (name === 'get_object') {
     return 'GET /api/ontology/objects/' + sv(args.object_type) + '/' + sv(args.ontology_id)
+  }
+  if (name === 'aggregate_objects') {
+    return 'POST /api/object-sets/aggregate'
   }
   if (isFunctionTool(name)) {
     return 'POST /api/functions/' + name.slice(3) + '/execute'

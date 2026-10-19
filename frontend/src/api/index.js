@@ -60,6 +60,10 @@ export const searchObjects = (q) => http.get('/api/search', { params: { q } })
 // ---------- 对象集（Object Set）----------
 export const resolveObjectSet = (definition, page = 1, size = 20) =>
   http.post('/api/object-sets/resolve', { definition, page, size })
+// 聚合统计（T3，仅本地数据模式）
+export const aggregateObjectSet = (definition, groupBy, metrics) =>
+  http.post('/api/object-sets/aggregate', { definition, group_by: groupBy, metrics }, { timeout: 120000 })
+export const aggregateOptions = (type) => http.get('/api/object-sets/aggregate-options', { params: { type } })
 
 // ---------- AI 取数视图 ----------
 export const agentView = (typeApiName, ontologyId) =>

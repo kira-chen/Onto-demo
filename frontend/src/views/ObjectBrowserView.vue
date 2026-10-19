@@ -28,7 +28,10 @@ onMounted(async () => {
 })
 
 watch(activeType, (t) => {
-  if (t) loadTable()
+  if (t) {
+    loadTable()
+    loadAggOptions()
+  }
 })
 
 async function loadTable() {
@@ -68,6 +71,65 @@ async function doSearch() {
     searching.value = false
   }
 }
+
+/* ---------------- 统计（T3 对象集聚合） ---------------- */
+const aggOpts = ref({ groupable: [], numeric: [] })
+const aggGroupBy = ref('')
+const aggGroupBy2 = ref('')
+/** 指标：'count' 或 'func:prop' */
+const aggMetrics = ref(['count'])
+const aggLoading = ref(false)
+const aggResult = ref(null)
+const aggChartMetric = ref('count')
+
+const metricOptions = computed(() => {
+  const out = [{ value: 'count', label: '数量' }]
+  for (const n of aggOpts.value.numeric) {
+    for (const [f, t] of [['avg', '平均'], ['sum', '合计'], ['max', '最大'], ['min', '最小']]) out.push({ value: `${f}:${n.key}`, label: `${n.label}（${t}）` })
+  }
+  return out
+})
+
+async function loadAggOptions() {
+  aggResult.value = null
+  aggGroupBy.value = ''
+  aggGroupBy2.value = ''
+  aggMetrics.value = ['count']
+  try {
+    aggOpts.value = await api.aggregateOptions(activeType.value)
+    // 缺省分组：首个 ENUM / 函数等级类字段
+    const first = aggOpts.value.groupable.find((g) => g.mode === 'FUNCTION' && /grade|level|等级/.test(g.key + g.label)) || aggOpts.value.groupable[0]
+    if (first) aggGroupBy.value = first.key
+  } catch (e) {
+    aggOpts.value = { groupable: [], numeric: [] }
+  }
+}
+
+async function runAggregate() {
+  if (!activeType.value) return
+  aggLoading.value = true
+  try {
+    const metrics = aggMetrics.value.map((m) => (m === 'count' ? { func: 'count' } : { func: m.split(':')[0], prop: m.split(':')[1] }))
+    const groupBy = [aggGroupBy.value, aggGroupBy2.value].filter(Boolean)
+    aggResult.value = await api.aggregateObjectSet({ type: activeType.value }, groupBy.length ? groupBy : null, metrics)
+    const keys = aggResult.value.metrics.map((m) => m.key)
+    if (!keys.includes(aggChartMetric.value)) aggChartMetric.value = keys[0]
+  } catch (e) {
+    /* 拦截器已提示 */
+  } finally {
+    aggLoading.value = false
+  }
+}
+
+/** 条形图：单序列，条长按所选指标的最大值归一 */
+const chartRows = computed(() => {
+  const r = aggResult.value
+  if (!r) return []
+  const key = aggChartMetric.value
+  const max = Math.max(0, ...r.rows.map((x) => Number(x[key]) || 0))
+  return r.rows.map((x) => ({ group: x.group, value: x[key], pct: max > 0 ? Math.max(2, (Math.max(0, Number(x[key]) || 0) / max) * 100) : 0 }))
+})
+const chartMetricLabel = computed(() => aggResult.value?.metrics.find((m) => m.key === aggChartMetric.value)?.label || '')
 
 /** 搜索框提示随当前对象类型，不写死某个场景的例子 */
 const searchPlaceholder = computed(() => {
@@ -206,10 +268,153 @@ function onSortChange({ prop, order }) {
         还没有数据——到<router-link to="/sync">数据接入</router-link>点「立即全部同步」抓一批过来
       </div>
     </el-card>
+
+    <!-- 统计：对象集上的分组与指标（T3） -->
+    <el-card v-if="activeType" shadow="never" class="agg-card">
+      <template #header>
+        <div class="agg-head">
+          <span>统计（按某个字段把这类对象分组，看数量或数值指标）</span>
+        </div>
+      </template>
+      <div class="agg-toolbar">
+        <span class="agg-label">按</span>
+        <el-select v-model="aggGroupBy" clearable placeholder="不分组" style="width: 240px">
+          <el-option v-for="g in aggOpts.groupable" :key="g.key" :value="g.key" :label="g.label + (g.mode === 'FUNCTION' ? '（函数算出）' : g.mode === 'LINK' ? '（沿关系）' : '')" />
+        </el-select>
+        <span class="agg-label">再按</span>
+        <el-select v-model="aggGroupBy2" clearable placeholder="（可选）第二级" style="width: 200px">
+          <el-option v-for="g in aggOpts.groupable.filter((x) => x.key !== aggGroupBy)" :key="g.key" :value="g.key" :label="g.label" />
+        </el-select>
+        <span class="agg-label">分组，看</span>
+        <el-select v-model="aggMetrics" multiple collapse-tags collapse-tags-tooltip style="width: 360px">
+          <el-option v-for="m in metricOptions" :key="m.value" :value="m.value" :label="m.label" />
+        </el-select>
+        <el-button type="primary" :loading="aggLoading" :disabled="!aggMetrics.length" @click="runAggregate">统计</el-button>
+      </div>
+
+      <div v-if="aggResult" class="agg-result">
+        <div class="agg-summary">
+          共 {{ aggResult.total }} 个{{ aggResult.object_type?.display_name }}
+          <template v-if="aggResult.group_by">，按「{{ aggResult.group_by.label }}」分成 {{ aggResult.rows.length }} 组</template>
+        </div>
+        <div class="agg-body">
+          <el-table :data="aggResult.rows" size="small" stripe class="agg-table">
+            <template v-if="aggResult.group_by?.levels?.length === 2">
+              <el-table-column :label="aggResult.group_by.levels[0].label" min-width="140">
+                <template #default="{ row }">{{ row.group_1 }}</template>
+              </el-table-column>
+              <el-table-column :label="aggResult.group_by.levels[1].label" min-width="120">
+                <template #default="{ row }">{{ row.group_2 }}</template>
+              </el-table-column>
+            </template>
+            <el-table-column v-else :label="aggResult.group_by?.label || '分组'" min-width="160">
+              <template #default="{ row }">{{ row.group }}</template>
+            </el-table-column>
+            <el-table-column v-for="m in aggResult.metrics" :key="m.key" :label="m.label" width="130" align="right">
+              <template #default="{ row }">{{ cellText(row[m.key]) }}</template>
+            </el-table-column>
+          </el-table>
+          <div class="agg-chart">
+            <div class="chart-head">
+              <span class="chart-title">{{ chartMetricLabel }}</span>
+              <el-select v-if="aggResult.metrics.length > 1" v-model="aggChartMetric" size="small" style="width: 160px">
+                <el-option v-for="m in aggResult.metrics" :key="m.key" :value="m.key" :label="m.label" />
+              </el-select>
+            </div>
+            <div v-for="r in chartRows" :key="r.group" class="bar-row" :title="`${r.group}：${cellText(r.value)}`">
+              <span class="bar-label">{{ r.group }}</span>
+              <span class="bar-track"><span class="bar-fill" :style="{ width: r.pct + '%' }"></span></span>
+              <span class="bar-value">{{ cellText(r.value) }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div v-else class="agg-hint">例如：设备按「健康等级」看数量和平均健康分，缺陷按「所属设备」看数量。AI 问答里问「各装置有多少台设备」走的也是这个统计。</div>
+    </el-card>
   </div>
 </template>
 
 <style scoped>
+.agg-card {
+  margin-top: var(--space-4);
+}
+.agg-head {
+  font-weight: var(--fw-semibold);
+}
+.agg-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.agg-label {
+  font-size: var(--fs-sm);
+  color: var(--c-text-muted);
+}
+.agg-result {
+  margin-top: var(--space-4);
+}
+.agg-summary {
+  font-size: var(--fs-sm);
+  color: var(--c-text-muted);
+  margin-bottom: var(--space-3);
+}
+.agg-body {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+.chart-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-strong);
+}
+.bar-row {
+  display: grid;
+  grid-template-columns: 120px 1fr 64px;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 3px 0;
+}
+.bar-label {
+  font-size: var(--fs-sm);
+  color: var(--c-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bar-track {
+  display: block;
+  height: 12px;
+  background: var(--bg-sunken);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--c-accent);
+  border-radius: 0 4px 4px 0;
+  transition: width 0.3s;
+}
+.bar-value {
+  font-size: var(--fs-sm);
+  color: var(--c-text-strong);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.agg-hint {
+  margin-top: var(--space-3);
+  font-size: var(--fs-xs);
+  color: var(--c-text-faint);
+}
 .search-box {
   max-width: 720px;
   margin: 0 auto 18px;
