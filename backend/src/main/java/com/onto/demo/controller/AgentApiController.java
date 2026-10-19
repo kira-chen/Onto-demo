@@ -5,6 +5,7 @@ import com.onto.demo.service.ObjectQueryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -21,7 +22,8 @@ public class AgentApiController {
     private final ObjectQueryService objectQueryService;
 
     @GetMapping("/objects/{type}/{ontologyId}")
-    public ResultVO<Map<String, Object>> get(@PathVariable String type, @PathVariable String ontologyId) {
-        return ResultVO.ok(objectQueryService.agentView(type, ontologyId));
+    public ResultVO<Map<String, Object>> get(@PathVariable String type, @PathVariable String ontologyId,
+                                             @RequestHeader(value = "X-Onto-Role", required = false) String role) {
+        return ResultVO.ok(objectQueryService.agentView(type, ontologyId, role));
     }
 }

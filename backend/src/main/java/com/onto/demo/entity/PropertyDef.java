@@ -60,6 +60,15 @@ public class PropertyDef {
     /** 动作层扩展位，demo 不用 */
     private String writeClass;
 
+    /** PUBLIC / INTERNAL / CONFIDENTIAL：查询链路按调用角色的许可级脱敏 */
+    private String sensitivity = "PUBLIC";
+
+    /** 本属性基于哪个共享属性类型（可空=本地私有属性） */
+    private Long sharedPropertyTypeId;
+
+    /** 本属性的值类型约束（可空；也可由共享属性类型间接带来） */
+    private Long valueTypeId;
+
     private Boolean isRequired = false;
 
     private Integer sortOrder = 0;

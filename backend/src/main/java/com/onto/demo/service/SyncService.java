@@ -118,6 +118,7 @@ public class SyncService {
         String recordKeyField = String.valueOf(cfg.get("record_key_field"));
         boolean authority = "BORROW".equals(type.getPkStrategy())
                 && source.getId().equals(type.getPkSourceSystemId());
+        Map<String, Object> identity = identityConfigOf(type, cfg);
 
         List<PropertyDef> allProps = propertyRepo.findByObjectTypeIdOrderBySortOrderAscIdAsc(type.getId());
         List<Map<String, Object>> records = mockDataService.records(source.getCode(), collection);
@@ -141,11 +142,11 @@ public class SyncService {
                 upsertAlias(type.getId(), ontologyId, source.getCode(), recordKey, BigDecimal.ONE, "AUTO:mint");
                 c.matched++;
             } else {
-                ontologyId = tryStrongMatch(type, source, cfg, record, recordKey);
+                ontologyId = tryStrongMatch(type, source, identity, record, recordKey);
                 if (ontologyId != null) {
                     c.matched++;
                 } else {
-                    enqueueCandidate(type, source, cfg, record, recordKey);
+                    enqueueCandidate(type, source, identity, record, recordKey);
                     c.unmatchedToCandidates++;
                     continue;
                 }
@@ -169,11 +170,28 @@ public class SyncService {
         }
     }
 
+    /**
+     * 归户策略取数：语义层（object_type_def.identity_config）优先，
+     * 回落 sync_task.config.match 兼容 V5 之前的存量场景包。
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> identityConfigOf(ObjectTypeDef type, Map<String, Object> cfg) {
+        if (type.getIdentityConfig() != null && !type.getIdentityConfig().isEmpty()) {
+            return type.getIdentityConfig();
+        }
+        if (cfg.get("match") instanceof Map) {
+            log.warn("对象类型 {} 的归户策略仍声明在同步任务 config.match 上（语义层旧位置）。"
+                    + "请迁移到 object_type_def.identity_config —— 同一类型接多个源时任务级声明可能互相矛盾。",
+                    type.getApiName());
+            return (Map<String, Object>) cfg.get("match");
+        }
+        return Map.of();
+    }
+
     /** 强证据匹配（如税号相等且唯一命中）→ 自动归户 */
     @SuppressWarnings("unchecked")
-    private String tryStrongMatch(ObjectTypeDef type, SourceSystem source, Map<String, Object> cfg,
+    private String tryStrongMatch(ObjectTypeDef type, SourceSystem source, Map<String, Object> match,
                                   Map<String, Object> record, String recordKey) {
-        Map<String, Object> match = cfg.get("match") instanceof Map ? (Map<String, Object>) cfg.get("match") : Map.of();
         if (!(match.get("strong") instanceof List<?> strongRules)) {
             return null;
         }
@@ -200,14 +218,13 @@ public class SyncService {
 
     /** 模糊匹配出候选（或无候选）进待确认队列 */
     @SuppressWarnings("unchecked")
-    private void enqueueCandidate(ObjectTypeDef type, SourceSystem source, Map<String, Object> cfg,
+    private void enqueueCandidate(ObjectTypeDef type, SourceSystem source, Map<String, Object> match,
                                   Map<String, Object> record, String recordKey) {
         // 同一外部叫法已有 PENDING 候选则不重复入队
         if (candidateRepo.findByObjectTypeIdAndAliasSystemAndAliasValueAndStatus(
                 type.getId(), source.getCode(), recordKey, "PENDING").isPresent()) {
             return;
         }
-        Map<String, Object> match = cfg.get("match") instanceof Map ? (Map<String, Object>) cfg.get("match") : Map.of();
         Map<String, Object> fuzzy = match.get("fuzzy") instanceof Map ? (Map<String, Object>) match.get("fuzzy") : null;
 
         AliasCandidate cand = new AliasCandidate();

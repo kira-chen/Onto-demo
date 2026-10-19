@@ -8,8 +8,11 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.OffsetDateTime;
+import java.util.Map;
 
 @Getter
 @Setter
@@ -39,6 +42,13 @@ public class ObjectTypeDef {
     private String displayProp;
 
     private String description;
+
+    /**
+     * 归户策略（语义层事实）：{strong:[{prop,field}], fuzzy:{prop,field,threshold}}。
+     * 「靠什么把多个源的记录认成同一个实体」属于对象类型自身的语义，不是某条同步任务的运行参数。
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    private Map<String, Object> identityConfig;
 
     /** DRAFT / ACTIVE */
     private String status = "DRAFT";

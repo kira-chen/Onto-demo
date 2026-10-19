@@ -1,7 +1,19 @@
 # 复制为同目录 application-local.yml（已 gitignore）后填入真实密钥。
 # 该文件由 spring.config.import 自动加载，覆盖 application.yml 同名配置。
+#
+# 讯飞 MaaS（OpenAI 兼容）：api-key = <APIKey>:<APISecret> 冒号拼接；
+# 应用信息与 AI-Assistant-Release 项目共用同一讯飞应用，模型清单见 application.yml 的 app.ai.models。
 app:
   ai:
-    provider: anthropic
-    model: claude-opus-4-8
-    api-key: sk-ant-你的真实密钥
+    provider: iflytek
+    base-url: https://maas-api.cn-huabei-1.xf-yun.com/v2
+    app-id: "你的讯飞AppID"
+    api-key: "你的APIKey:你的APISecret"
+    model: xopdeepseekv4flash
+
+# 如需改用 Anthropic：
+#app:
+#  ai:
+#    provider: anthropic
+#    model: claude-opus-4-8
+#    api-key: sk-ant-你的真实密钥
