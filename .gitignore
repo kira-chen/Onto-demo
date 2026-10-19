@@ -21,3 +21,6 @@ backend/config/application-local.yml
 
 # OS
 .DS_Store
+
+# 前端本地密钥配置
+frontend/.env.local

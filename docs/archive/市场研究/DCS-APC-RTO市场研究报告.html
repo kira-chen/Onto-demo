@@ -1,0 +1,877 @@
+<title>DCS · APC · RTO 市场研究报告</title>
+<style>
+  /* ============ 令牌系统：冷钢中性 + 深青 + 铜橙 ============ */
+  :root {
+    --bg:#EDF1F3; --surface:#FFFFFF; --surface-2:#F4F7F8;
+    --ink:#17242E; --muted:#5C6C77; --faint:#8A98A1;
+    --line:#D7DEE2; --line-soft:#E5EAED;
+    --teal:#14707E; --teal-ink:#0E5560; --teal-wash:#14707E14;
+    --copper:#B0602F; --copper-wash:#B0602F14;
+    --hi:#2E8A66; --md:#B98523; --lo:#BC5847;
+    --maxw:1080px; --prose:760px;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, "Cascadia Code", monospace;
+    --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0D1418; --surface:#141F25; --surface-2:#172530;
+      --ink:#E7EDEF; --muted:#97A6AF; --faint:#66757E;
+      --line:#263840; --line-soft:#1E2E37;
+      --teal:#45B4C4; --teal-ink:#7FD0DC; --teal-wash:#45B4C41C;
+      --copper:#D98C55; --copper-wash:#D98C551C;
+      --hi:#4FB289; --md:#D6A748; --lo:#D6796A;
+    }
+  }
+  :root[data-theme="light"]{
+    --bg:#EDF1F3;--surface:#FFFFFF;--surface-2:#F4F7F8;--ink:#17242E;--muted:#5C6C77;--faint:#8A98A1;
+    --line:#D7DEE2;--line-soft:#E5EAED;--teal:#14707E;--teal-ink:#0E5560;--teal-wash:#14707E14;
+    --copper:#B0602F;--copper-wash:#B0602F14;--hi:#2E8A66;--md:#B98523;--lo:#BC5847;
+  }
+  :root[data-theme="dark"]{
+    --bg:#0D1418;--surface:#141F25;--surface-2:#172530;--ink:#E7EDEF;--muted:#97A6AF;--faint:#66757E;
+    --line:#263840;--line-soft:#1E2E37;--teal:#45B4C4;--teal-ink:#7FD0DC;--teal-wash:#45B4C41C;
+    --copper:#D98C55;--copper-wash:#D98C551C;--hi:#4FB289;--md:#D6A748;--lo:#D6796A;
+  }
+
+  *{box-sizing:border-box;}
+  html{-webkit-text-size-adjust:100%;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 28px;}
+  @media (max-width:640px){.wrap{padding:0 18px;}body{font-size:16px;}}
+
+  h1,h2,h3,h4{text-wrap:balance;line-height:1.25;margin:0;font-weight:700;}
+  p{margin:0;}
+  a{color:var(--teal);text-decoration:none;border-bottom:1px solid var(--teal-wash);}
+  a:hover{border-bottom-color:currentColor;}
+  a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--teal);outline-offset:3px;border-radius:3px;}
+
+  .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--teal);font-weight:600;}
+  .num{font-family:var(--mono);font-variant-numeric:tabular-nums;}
+
+  /* 封面 */
+  .cover{padding:68px 0 30px;border-bottom:1px solid var(--line);}
+  .cover .kicker{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:30px;}
+  .chip-scope{font-family:var(--mono);font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
+    border:1px solid var(--line);border-radius:100px;padding:4px 12px;}
+  .cover h1{font-size:clamp(34px,6.2vw,58px);letter-spacing:-.01em;line-height:1.08;margin-bottom:22px;}
+  .cover h1 b{color:var(--teal);font-weight:700;}
+  .cover .lead{font-size:clamp(17px,2.3vw,20px);color:var(--muted);max-width:660px;line-height:1.6;}
+  .cover .lead strong{color:var(--ink);font-weight:600;}
+  .meta-row{display:flex;gap:28px;flex-wrap:wrap;margin-top:36px;font-family:var(--mono);font-size:12.5px;color:var(--faint);}
+  .meta-row b{color:var(--muted);font-weight:600;}
+
+  /* section */
+  section{padding:52px 0;border-bottom:1px solid var(--line-soft);}
+  .sec-head{display:flex;align-items:baseline;gap:18px;margin-bottom:30px;}
+  .sec-no{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--copper);border:1px solid var(--copper);
+    border-radius:6px;padding:3px 9px;letter-spacing:.04em;flex:none;background:var(--copper-wash);white-space:nowrap;}
+  .sec-head h2{font-size:clamp(22px,3.4vw,30px);letter-spacing:-.005em;}
+  .sec-head .sub{color:var(--muted);font-size:15px;margin-top:4px;font-weight:400;}
+  .prose{max-width:var(--prose);}
+  .prose p+p{margin-top:15px;}
+
+  /* 置信度徽标 */
+  .conf{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:11px;letter-spacing:.03em;
+    padding:1px 7px 1px 6px;border-radius:100px;font-weight:600;white-space:nowrap;vertical-align:middle;}
+  .conf::before{content:"";width:6px;height:6px;border-radius:50%;}
+  .conf.hi{color:var(--hi);background:color-mix(in srgb,var(--hi) 12%,transparent);}
+  .conf.hi::before{background:var(--hi);}
+  .conf.md{color:var(--md);background:color-mix(in srgb,var(--md) 14%,transparent);}
+  .conf.md::before{background:var(--md);}
+  .conf.lo{color:var(--lo);background:color-mix(in srgb,var(--lo) 14%,transparent);}
+  .conf.lo::before{background:var(--lo);}
+
+  /* 卡片网格 */
+  .grid{display:grid;gap:16px;}
+  .g2{grid-template-columns:repeat(2,1fr);}
+  .g3{grid-template-columns:repeat(3,1fr);}
+  .g4{grid-template-columns:repeat(4,1fr);}
+  @media (max-width:820px){.g3,.g4{grid-template-columns:repeat(2,1fr);}}
+  @media (max-width:520px){.g2,.g3,.g4{grid-template-columns:1fr;}}
+
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px 20px 18px;}
+  .stat .big{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:29px;font-weight:700;color:var(--ink);
+    letter-spacing:-.01em;line-height:1.1;}
+  .stat .big .u{font-size:14px;color:var(--muted);font-weight:600;margin-left:2px;}
+  .stat .lab{font-size:13px;color:var(--muted);margin-top:8px;line-height:1.45;}
+  .stat .src{font-family:var(--mono);font-size:10.5px;color:var(--faint);margin-top:9px;letter-spacing:.02em;}
+  .stat .accent{color:var(--teal);}
+  .stat .copper{color:var(--copper);}
+
+  /* 表格 */
+  .table-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);}
+  table{border-collapse:collapse;width:100%;min-width:540px;font-size:14px;}
+  thead th{text-align:left;font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--muted);font-weight:600;padding:12px 16px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap;}
+  tbody td{padding:12px 16px;border-bottom:1px solid var(--line-soft);color:var(--ink);vertical-align:top;}
+  tbody tr:last-child td{border-bottom:none;}
+  td .num{font-variant-numeric:tabular-nums;}
+  td.lead-cell{font-weight:600;white-space:nowrap;}
+  .bar-cell{min-width:120px;}
+  .bar{height:7px;border-radius:4px;background:var(--line);overflow:hidden;}
+  .bar>i{display:block;height:100%;background:var(--teal);border-radius:4px;}
+  .bar.copper>i{background:var(--copper);}
+  .rank{font-family:var(--mono);color:var(--faint);font-size:12px;}
+
+  /* 金字塔 */
+  .pyramid{display:flex;flex-direction:column;align-items:center;gap:9px;margin:4px 0 8px;}
+  .ptier{display:flex;align-items:center;justify-content:space-between;gap:14px;color:#fff;border-radius:8px;padding:13px 20px;}
+  .ptier .pl{font-weight:700;font-size:15px;letter-spacing:.01em;}
+  .ptier .pl small{display:block;font-weight:400;font-size:11.5px;opacity:.85;letter-spacing:normal;margin-top:1px;}
+  .ptier .pr{font-family:var(--mono);font-size:11.5px;text-align:right;opacity:.95;white-space:nowrap;line-height:1.4;}
+  .pt-rto{width:46%;background:linear-gradient(135deg,#8A3F1B,#B0602F);}
+  .pt-apc{width:68%;background:linear-gradient(135deg,#0E5560,#14707E);}
+  .pt-dcs{width:90%;background:linear-gradient(135deg,#243A45,#3A5766);}
+  .pt-field{width:100%;background:var(--surface-2);color:var(--muted);border:1px dashed var(--line);}
+  .pt-field .pl{color:var(--ink);}
+  @media (max-width:560px){.ptier{width:100% !important;}.ptier .pr{font-size:10.5px;}}
+
+  .flowcol{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:20px;}
+  @media (max-width:560px){.flowcol{grid-template-columns:1fr;}}
+  .flowcol .card{padding:16px 18px;}
+  .flowcol h4{font-size:13px;font-family:var(--mono);letter-spacing:.04em;margin-bottom:8px;}
+  .flowcol .up{color:var(--hi);}
+  .flowcol .down{color:var(--teal);}
+  .flowcol p{font-size:13.5px;color:var(--muted);line-height:1.6;}
+
+  .points{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:12px;max-width:var(--prose);}
+  .points li{display:flex;gap:12px;align-items:flex-start;}
+  .points li::before{content:"";flex:none;width:7px;height:7px;border-radius:2px;background:var(--copper);margin-top:9px;transform:rotate(45deg);}
+  .points li b{color:var(--ink);font-weight:600;}
+  .points li span{color:var(--muted);}
+
+  .callout{border-left:3px solid var(--teal);background:var(--teal-wash);border-radius:0 10px 10px 0;padding:16px 20px;margin:22px 0 0;max-width:var(--prose);}
+  .callout .t{font-weight:700;color:var(--ink);margin-bottom:6px;font-size:15px;}
+  .callout p{color:var(--muted);font-size:14.5px;line-height:1.62;}
+  .callout.copper{border-left-color:var(--copper);background:var(--copper-wash);}
+  .callout.warn{border-left-color:var(--lo);background:color-mix(in srgb,var(--lo) 8%,transparent);}
+
+  .subhead{font-family:var(--mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--copper);
+    font-weight:600;margin:30px 0 14px;display:flex;align-items:center;gap:10px;}
+  .subhead::after{content:"";flex:1;height:1px;background:var(--line-soft);}
+
+  .vs{display:grid;grid-template-columns:1fr auto 1fr;gap:0;align-items:stretch;border:1px solid var(--line);
+    border-radius:12px;overflow:hidden;margin-top:16px;background:var(--surface);}
+  .vs .side{padding:16px 18px;}
+  .vs .side h4{font-size:13px;font-family:var(--mono);letter-spacing:.04em;margin-bottom:8px;color:var(--muted);}
+  .vs .side p{font-size:14px;color:var(--ink);line-height:1.55;}
+  .vs .mid{width:1px;background:var(--line);}
+  @media (max-width:560px){.vs{grid-template-columns:1fr;}.vs .mid{display:none;}.vs .side+.side{border-top:1px solid var(--line);}}
+
+  .cardtitle{font-size:13px;font-family:var(--mono);letter-spacing:.04em;color:var(--copper);margin-bottom:10px;}
+
+  footer{padding:44px 0 70px;color:var(--faint);font-size:13px;}
+  footer .src-list{columns:2;column-gap:32px;margin-top:14px;font-family:var(--mono);font-size:11.5px;line-height:1.9;}
+  @media (max-width:560px){footer .src-list{columns:1;}}
+  footer .src-list span{color:var(--muted);display:block;break-inside:avoid;}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;margin:10px 0 0;font-family:var(--mono);font-size:12px;}
+  .legend span{display:inline-flex;align-items:center;gap:6px;color:var(--muted);}
+  .legend i{width:8px;height:8px;border-radius:50%;display:inline-block;}
+</style>
+
+<div class="wrap">
+
+  <!-- ============ 封面 ============ -->
+  <header class="cover">
+    <div class="kicker">
+      <span class="eyebrow">流程工业 · 控制与优化市场</span>
+      <span class="chip-scope">聚焦化工 / 炼化</span>
+      <span class="chip-scope">国内外对比</span>
+    </div>
+    <h1>DCS · APC · RTO<br>三层控制体系的<b>市场版图</b></h1>
+    <p class="lead">从<strong>忠实执行</strong>的基础控制，到<strong>动态卡边</strong>的先进控制，再到<strong>经济寻优</strong>的实时优化——一套控制金字塔，三个截然不同的市场：越往上，装得越少、越贵、越依赖专家，也越是国产替代尚未攻克的高地。</p>
+    <div class="meta-row">
+      <span><b>检索时点</b>&nbsp; 2026-07</span>
+      <span><b>方法</b>&nbsp; 多路公开来源交叉验证</span>
+      <span><b>确定性</b>&nbsp; DCS 硬数据 · APC/RTO 以量级+定性为主</span>
+    </div>
+  </header>
+
+  <!-- ============ 阅读须知 ============ -->
+  <section>
+    <div class="callout warn">
+      <div class="t">关于数据可信度的前置说明（请务必先读）</div>
+      <p><b>DCS</b> 有相对公开的规模与份额数据，可作方向性引用。<b>APC 与 RTO</b> 属"嵌入在自动化/工业软件中的细分市场"，第三方报告口径相差可达一个数量级，<b>厂商精确份额几乎无权威披露</b>——本报告凡涉及 APC/RTO 份额与收益均为<b>量级估算或定性判断</b>，并逐条标注置信度与来源性质（独立 / 厂商营销）。请当作"格局判断 + 量级参考"，勿作精确财务数据引用。</p>
+    </div>
+    <div class="legend" style="margin-top:20px">
+      <span><i style="background:var(--hi)"></i>高置信 · 多源一致</span>
+      <span><i style="background:var(--md)"></i>中置信 · 单源或口径分歧</span>
+      <span><i style="background:var(--lo)"></i>低置信 · 定性/厂商营销</span>
+    </div>
+  </section>
+
+  <!-- ============ 概览：金字塔 ============ -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no">概览</span>
+      <div><h2>一张图：控制金字塔与它的三个市场</h2>
+      <div class="sub">下发是"目标层层细化"，上传是"数据层层校准"；市场体量与成熟度自下而上递减。</div></div>
+    </div>
+
+    <div class="pyramid" role="img" aria-label="控制金字塔：自上而下 RTO、APC、DCS、现场层，越往上覆盖越窄">
+      <div class="ptier pt-rto"><span class="pl">RTO 实时优化<small>经济最优稳态点 · 小时级</small></span>
+        <span class="pr">炼油全球≈100 套<br>国产近空白</span></div>
+      <div class="ptier pt-apc"><span class="pl">APC 先进控制（MPC）<small>动态卡边 · 分钟级</small></span>
+        <span class="pr">全球≈5000 套<br>国产广覆盖·高端靠外资</span></div>
+      <div class="ptier pt-dcs"><span class="pl">DCS 集散控制<small>PID 稳回路 + 安全联锁 · 秒级</small></span>
+        <span class="pr">大型装置近乎标配<br>中国国产化过半领先</span></div>
+      <div class="ptier pt-field"><span class="pl">现场仪表 / 执行机构<small>传感器 · 阀门 · 泵</small></span>
+        <span class="pr">物理层</span></div>
+    </div>
+
+    <div class="flowcol">
+      <div class="card"><h4 class="down">▼ 向下 · 指令流（设目标）</h4>
+        <p>RTO 出「最优稳态工况目标」→ 喂进 APC 稳态目标层；APC 动态算出「回路设定值 SP」→ 写入 DCS；DCS 的 PID 算「阀门开度」→ 驱动现场。目标层层细化落地。</p></div>
+      <div class="card"><h4 class="up">▲ 向上 · 数据流（校现状）</h4>
+        <p>现场测量 → DCS 采集；DCS 把 PV/阀位/约束上传 APC；数据经「数据校正」后回喂 RTO，校准其机理模型。层层反馈、层层对齐。</p></div>
+    </div>
+
+    <div class="callout copper">
+      <div class="t">金字塔"收窄"的最硬证据 <span class="conf hi">高</span></div>
+      <p>据 <b>Oil &amp; Gas Journal</b>：全球大型炼油 <b>RTO 应用约 100 套</b>（其中方程式 EO 型约 50+ 套），同期<b>全球 APC 应用超 5000 套</b>——<b>RTO 装机仅约 APC 的 2%（≈50:1）</b>。放宽到全行业，RTO 总数约 <b>300 套、市场超 $10 亿/年</b>（2021 文献，<span class="conf md">中</span>）。而 <b>Qin &amp; Badgwell 权威普查（2003）</b>统计线性 MPC 共 <b>4542 套</b>（炼油 1985、石化 550、化工 144，即约 67% 在炼化）。这几条独立来源共同印证"越往塔尖、装得越少"。</p>
+    </div>
+
+    <div class="grid g3" style="margin-top:22px">
+      <div class="card stat"><div class="big accent">近乎标配</div>
+        <div class="lab">DCS 在大型连续装置——"神经中枢"级基础设施<span class="conf md">中</span></div>
+        <div class="src">行业共识 · 无精确普查百分比</div></div>
+      <div class="card stat"><div class="big accent">&lt;12<span class="u">个月</span></div>
+        <div class="lab">单装置 APC 项目典型投资回收期（最佳 3–6 个月）<span class="conf hi">高</span></div>
+        <div class="src">Oil &amp; Gas Journal 等</div></div>
+      <div class="card stat"><div class="big copper">+30<span class="u">%</span></div>
+        <div class="lab">RTO 增量收益约为 APC 基础收益的三成——蛋糕更小、维护更贵<span class="conf md">中</span></div>
+        <div class="src">Honeywell 分层优化口径</div></div>
+    </div>
+  </section>
+
+  <!-- ============ 原理全景图 ============ -->
+  <style>
+    .fig{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface);margin-top:8px;}
+    .fig-layer{padding:18px 20px;border-left:4px solid var(--line);}
+    .fig-layer.rto{border-left-color:var(--copper);}
+    .fig-layer.apc{border-left-color:var(--teal);}
+    .fig-layer.dcs{border-left-color:#6E8B9A;}
+    .fig-layer.field{border-left-color:var(--line);background:var(--surface-2);}
+    .fl-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:7px;flex-wrap:wrap;}
+    .fl-name{font-weight:700;font-size:15.5px;letter-spacing:-.005em;}
+    .fl-name.rto{color:var(--copper);}.fl-name.apc{color:var(--teal);}
+    .fl-time{font-family:var(--mono);font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:100px;padding:2px 10px;white-space:nowrap;font-weight:600;}
+    .fl-cap{font-size:14px;color:var(--ink);line-height:1.55;}
+    .fl-one{font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.5;}
+    .fl-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px;}
+    .fbadge{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:5px;background:var(--surface-2);border:1px solid var(--line);color:var(--muted);white-space:nowrap;}
+    .fl-weak{font-size:12.5px;color:var(--lo);margin-top:9px;line-height:1.5;}.fl-weak b{color:var(--lo);}
+    .fig-if{display:grid;grid-template-columns:1fr 1fr;background:var(--line);gap:1px;}
+    .fig-if>div{background:var(--surface-2);padding:9px 20px;font-size:12.5px;line-height:1.45;}
+    .if-d{color:var(--teal);}.if-u{color:var(--hi);}
+    @media (max-width:560px){.fig-if{grid-template-columns:1fr;}}
+    .fig-cap{font-size:13px;color:var(--muted);margin-top:14px;line-height:1.62;max-width:var(--prose);}
+    .dif{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:11px;font-weight:600;padding:2px 8px;border-radius:100px;white-space:nowrap;}
+    .dif::before{content:"";width:6px;height:6px;border-radius:50%;}
+    .dif.low{color:var(--hi);background:color-mix(in srgb,var(--hi) 12%,transparent);}.dif.low::before{background:var(--hi);}
+    .dif.mid{color:var(--md);background:color-mix(in srgb,var(--md) 14%,transparent);}.dif.mid::before{background:var(--md);}
+    .dif.high{color:var(--lo);background:color-mix(in srgb,var(--lo) 14%,transparent);}.dif.high::before{background:var(--lo);}
+    .map-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;}
+    .map-card .mk{font-family:var(--mono);font-size:12px;letter-spacing:.04em;color:var(--copper);font-weight:600;margin-bottom:8px;text-transform:uppercase;}
+    .map-card p{font-size:13.5px;color:var(--ink);line-height:1.55;}
+  </style>
+  <section>
+    <div class="sec-head">
+      <span class="sec-no">原理</span>
+      <div><h2>三层能力与相互作用：一张全景图</h2>
+      <div class="sub">把 PID→DCS→APC→RTO 的能力、接口与上下行数据流画在一起——越往上越"经济·智能·低频·靠专家"，越往下越"实时·忠实·高频·不能停"</div></div>
+    </div>
+
+    <div class="legend" style="margin-bottom:14px">
+      <span><i style="background:var(--teal)"></i>▼ 下行 · 指令流（层层设目标）</span>
+      <span><i style="background:var(--hi)"></i>▲ 上行 · 数据流（层层校现状）</span>
+    </div>
+
+    <div class="fig">
+      <div class="fig-layer rto">
+        <div class="fl-head"><span class="fl-name rto">RTO 实时优化 · 经济大脑</span><span class="fl-time">小时级 · 稳态</span></div>
+        <div class="fl-cap">用<b>严格机理稳态模型 + 实时价格</b>，算「全厂各装置该整体停在哪个工况最赚钱」，输出一组<b>最优稳态工况目标</b>。只回答"该去哪"，不管怎么去、不管动态。</div>
+        <div class="fl-one">一句话：定"去哪个工况最赚钱"</div>
+        <div class="fl-badges"><span class="fbadge">严格机理模型</span><span class="fbadge">吃经济价格</span><span class="fbadge">全厂协同</span><span class="fbadge">稳态假设</span><span class="fbadge">不直接碰 DCS</span></div>
+        <div class="fl-weak">软肋：装置很少真稳态 · 机理模型建/维护极贵 · 数据校正难 · 收益仅 APC 的 ~30% · <b>常被闲置弃用</b></div>
+      </div>
+
+      <div class="fig-if">
+        <div class="if-d">▼ <b>最优稳态工况目标</b><br>→ 喂进 APC 的稳态目标优化层</div>
+        <div class="if-u">▲ <b>数据校正（守恒自洽）后回喂</b><br>→ 校准 RTO 机理模型参数</div>
+      </div>
+
+      <div class="fig-layer apc">
+        <div class="fl-head"><span class="fl-name apc">APC 先进控制（MPC）· 优化外脑</span><span class="fl-time">分钟级 · 动态</span></div>
+        <div class="fl-cap">用<b>多变量动态模型预测未来</b>，在满足约束前提下<b>协调多个变量一起动、卡边求最优</b>，把 RTO 的静态目标翻译成一条平稳动态路径。骑在 DCS 之上、可插拔。</div>
+        <div class="fl-one">一句话：定"怎么开最优"｜MV=操作变量(写DCS的SP) · CV=被控变量(读PV) · DV=扰动</div>
+        <div class="fl-badges"><span class="fbadge">有模型（会漂移）</span><span class="fbadge">多进多出</span><span class="fbadge">预测未来</span><span class="fbadge">卡约束优化</span><span class="fbadge">可插拔</span></div>
+        <div class="fl-weak">软肋：模型失配 · 性能随时间退化 · <b>投用率"虚高"</b>（开着却已退化）· 靠专家周期重整定 · 建模 8–12 周</div>
+      </div>
+
+      <div class="fig-if">
+        <div class="if-d">▼ <b>回路设定值 SP（即 MV）</b><br>→ 写入 DCS，回路模式切 CAS（串级）</div>
+        <div class="if-u">▲ <b>PV / 阀位 / 约束状态（CV·DV）</b><br>→ 供 APC 预测与判断约束余量</div>
+      </div>
+
+      <div class="fig-layer dcs">
+        <div class="fl-head"><span class="fl-name">DCS 集散控制（PID 回路网络）· 安全底座</span><span class="fl-time">秒级 · 闭环</span></div>
+        <div class="fl-cap"><b>无模型反馈</b>——每个 PID 按「误差 = SP − PV」用固定公式（P 现在 + I 过去 + D 将来）机械地消偏差，把回路稳在设定值。方向由人预先配死，力度靠公式实时算。</div>
+        <div class="fl-one">一句话：定"稳稳地开"｜结构：串级(A输出→B的SP)·前馈·比值·分程·超驰 ｜模式：AUTO(人给SP)/CAS(上层给SP)/MAN(人给阀位)</div>
+        <div class="fl-badges"><span class="fbadge">无模型</span><span class="fbadge">单进单出</span><span class="fbadge">守固定 SP</span><span class="fbadge">安全联锁 SIS</span><span class="fbadge">绝不能停</span></div>
+        <div class="fl-weak" style="color:var(--muted)">扛不住"多对多强耦合 + 大滞后 + 卡边优化"——这道墙外面才是 APC；但<b style="color:var(--muted)">安全底线永远在 DCS/SIS 手里，APC 越不过</b>。</div>
+      </div>
+
+      <div class="fig-if">
+        <div class="if-d">▼ <b>阀门开度 / 执行输出</b><br>→ 经 I/O 卡件转 4–20mA 电信号驱动</div>
+        <div class="if-u">▲ <b>传感器测量信号</b><br>→ 经 I/O 卡件转数字，喂进 PID 的 PV</div>
+      </div>
+
+      <div class="fig-layer field">
+        <div class="fl-head"><span class="fl-name">现场仪表 / 执行机构</span><span class="fl-time">物理层</span></div>
+        <div class="fl-cap" style="color:var(--muted)">传感器（温度/压力/流量/液位/成分）· 阀门 · 泵 · 电机——真实世界的测量与执行。</div>
+      </div>
+    </div>
+
+    <p class="fig-cap"><b>读法：</b>下行（青）是"指令层层细化"——RTO 出经济目标 → APC 出动态 SP → DCS 出阀位 → 现场执行；上行（绿）是"数据层层校准"——现场测量 → DCS 采集 → APC 预测 → 数据校正回喂 RTO。关键分工：<b>RTO 定去哪最赚钱、APC 定怎么开最优、DCS 定稳稳地开</b>。模型越往上越"重"（无模型 → 动态模型 → 严格机理），也越贵越脆；安全越往下越"硬"，<b>DCS/SIS 是谁都越不过的底线</b>。软逻辑（口/接线/模式）住在控制器软件里，到最底端经 <b>I/O 卡件</b>翻译成真实电信号——这就是外部系统（APC、乃至 AI）能读写数据、却碰不到硬件的技术前提。</p>
+  </section>
+
+  <!-- ============ 01 DCS ============ -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no">01 · 基座</span>
+      <div><h2>DCS 集散控制系统</h2>
+      <div class="sub">全厂神经中枢 + 安全底盘 · 三层里唯一"绝不能停"、也是数据最公开的市场</div></div>
+    </div>
+
+    <div class="subhead">建设情况 · 全球</div>
+    <div class="grid g3">
+      <div class="card stat"><div class="big">$160–220<span class="u">亿</span></div>
+        <div class="lab">全球 DCS 年度市场规模区间（2024，约 $16–22B）<span class="conf md">中</span></div>
+        <div class="src">ARC≈$16B（保守）· 其他机构 $18.7–22B</div></div>
+      <div class="card stat"><div class="big">5–6<span class="u">% CAGR</span></div>
+        <div class="lab">主流机构增速口径（个别到 9%+）<span class="conf md">中</span></div>
+        <div class="src">Grand View / Mordor / M&amp;M</div></div>
+      <div class="card stat"><div class="big">60–65<span class="u">%</span></div>
+        <div class="lab">前五大厂商合计全球份额，高度集中<span class="conf hi">高</span></div>
+        <div class="src">Mordor Intelligence 等</div></div>
+    </div>
+
+    <div class="subhead">建设情况 · 中国：国产替代已过半，中控一骑绝尘</div>
+    <div class="grid g4">
+      <div class="card stat"><div class="big accent">40.4<span class="u">%</span></div>
+        <div class="lab">中控技术 2024 国内 DCS 市占率<span class="conf hi">高</span></div>
+        <div class="src">睿工业 CE China</div></div>
+      <div class="card stat"><div class="big accent">14<span class="u">连冠</span></div>
+        <div class="lab">连续 14 年国内第一（19%'19→40%'24）</div>
+        <div class="src">中控年报 · 睿工业</div></div>
+      <div class="card stat"><div class="big copper">62–63<span class="u">%</span></div>
+        <div class="lab">中控在<b>化工</b>行业份额（石化约 56%）<span class="conf md">中</span></div>
+        <div class="src">睿工业 2024</div></div>
+      <div class="card stat"><div class="big">&gt;55<span class="u">%</span></div>
+        <div class="lab">中国 DCS 国产化率，仍在上升<span class="conf md">中</span></div>
+        <div class="src">'18 50.4%→'21 55.7%</div></div>
+    </div>
+
+    <p class="prose" style="margin-top:16px;color:var(--muted);font-size:14.5px">
+      中国 DCS 市场规模约 <span class="num">124</span> 亿元（2023，同比 +11.9%），化工是最大下游（约 43%），化工+石化+电力合计占八成以上。行业集中度上升：<b>CR5 从 2019 年 69.7% 升至 2022 年 73.7%</b>，马太效应明显。国产"三驾马车"里<b>和利时（Hollysys）2022 年超越艾默生、居国产第二</b>（份额约 13.8%）。2024 年整体市场小幅回调时，国产逆势上扬、外资（Emerson/Siemens/Honeywell/ABB/Yokogawa）份额显著收缩。</p>
+
+    <div class="subhead">投入与成效</div>
+    <ul class="points">
+      <li><b>单套造价：</b><span>大型装置 DCS 通常在<b>百万–千万级人民币 / 单套百万–千万美元级</b>，随 I/O 点数（大型装置 2–5 万点级）、冗余、是否含 SIS/历史站及多年服务合同而变。<span class="conf lo">低</span>（无权威统一区间，量级估算）</span></li>
+      <li><b>成效定位：</b><span>DCS 的价值不在"优化"而在<b>稳定与安全</b>——把每个回路稳稳控住、提供联锁保护与操作界面，是上层一切增效的前提。没有健康的 DCS 基座，APC/RTO 全部失效。</span></li>
+      <li><b>渗透现实：</b><span>新建大型炼化/乙烯/化工装置几乎默认配 DCS（配合 SIS），属"标配基础设施"，增长主要来自新建产能、国产替代与更新换代。</span></li>
+    </ul>
+
+    <div class="vs">
+      <div class="side"><h4>国外 · 成熟稳定</h4><p>ABB、Emerson、Honeywell、Siemens、Yokogawa 长期把持全球高端；技术成熟、格局固化，增长温和。</p></div>
+      <div class="mid"></div>
+      <div class="side"><h4>国内 · 已追平并反超（本土市场）</h4><p>中控 + 和利时对外资完成过半替代，化工/石化已占绝对优势——<b>三层里中外差距最小、甚至本土反超的一层</b>。</p></div>
+    </div>
+  </section>
+
+  <!-- ============ 02 APC ============ -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no">02 · 增效层</span>
+      <div><h2>APC 先进过程控制（MPC）</h2>
+      <div class="sub">骑在 DCS 之上、动态卡边榨最优 · 回收最快但会漂移退化 · 双寡头主导</div></div>
+    </div>
+
+    <div class="subhead">建设情况 · 全球</div>
+    <div class="grid g3">
+      <div class="card stat"><div class="big">$15–30<span class="u">亿</span></div>
+        <div class="lab">全球 APC "纯软件"口径市场（2024）；含服务口径更大<span class="conf md">中</span></div>
+        <div class="src">Grand View ~$21.7亿(2023) 等</div></div>
+      <div class="card stat"><div class="big">7–10<span class="u">% CAGR</span></div>
+        <div class="lab">软件口径增速<span class="conf md">中</span></div>
+        <div class="src">Grand View / Straits / Mordor</div></div>
+      <div class="card stat"><div class="big copper">≈60<span class="u">%</span></div>
+        <div class="lab">APC 总支出中"方案/工程服务"占比——<b>服务远大于 license</b><span class="conf md">中</span></div>
+        <div class="src">ARC Advisory Group</div></div>
+    </div>
+
+    <div class="callout copper">
+      <div class="t">格局：AspenTech 与 Honeywell 双寡头</div>
+      <p>1990 年代末 MPC 市场并购整合，AspenTech 与 Honeywell 是最大赢家，此后领导地位未被撼动。<b>炼化 MPC 事实标准是 AspenTech 的 DMCplus / DMC3（安装基数最大）。</b>历史锚点：Qin &amp; Badgwell 统计全球 MPC 应用约 4600 个、67% 在炼化。<span class="conf hi">高</span>（排序/结构）· <span class="conf lo">低</span>（精确份额无权威披露）</p>
+    </div>
+
+    <div class="subhead">全球主要供应商</div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>供应商</th><th>产品线</th><th>地位 / 强项</th><th>DCS 一体化</th></tr></thead>
+        <tbody>
+          <tr><td class="lead-cell">AspenTech</td><td>DMCplus / DMC3</td><td>炼化 MPC 事实龙头，安装基数最大；DMC3 引入 AI 自动建模（Aspen Maestro / Hybrid Models）</td><td>厂商中立</td></tr>
+          <tr><td class="lead-cell">Honeywell</td><td>Profit Suite / RMPCT</td><td>与 Aspen 并列第一梯队，炼厂优化强；现整合入 Forge APC</td><td>Experion PKS</td></tr>
+          <tr><td class="lead-cell">Yokogawa</td><td>Exasmoc / PACE</td><td>商品化 Shell 的 SMOC 算法；亚太、乙烯裂解强</td><td>CENTUM VP</td></tr>
+          <tr><td class="lead-cell">AVEVA</td><td>SimSci Connoisseur</td><td>老牌 MPC，随 Schneider→AVEVA 归并，存在感偏弱</td><td>—</td></tr>
+          <tr><td class="lead-cell">Emerson</td><td>DeltaV Predict/PredictPro</td><td>依托 DeltaV 装机的内嵌 MPC</td><td>DeltaV</td></tr>
+          <tr><td class="lead-cell">Shell Global Sol.</td><td>SMOC</td><td>算法提供方 + 内部大规模自用，经 Yokogawa 对外</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="subhead">建设情况 · 中国："广覆盖已成，攻高端进行时"</div>
+    <div class="grid g3">
+      <div class="card stat"><div class="big accent">≈28–33<span class="u">%</span></div>
+        <div class="lab">中控技术国内 APC 市占率，连年第一（口径 28.2%/33.2% 并存）<span class="conf md">中</span></div>
+        <div class="src">中控年报 / 21世纪经济报道</div></div>
+      <div class="card stat"><div class="big accent">&gt;1000<span class="u">套</span></div>
+        <div class="lab">中控 APC 累计工业应用，覆盖炼油/石化/化工/建材/冶金<span class="conf md">中</span></div>
+        <div class="src">中控披露（厂商口径）</div></div>
+      <div class="card stat"><div class="big copper">高端<span class="u">靠外资</span></div>
+        <div class="lab">超大型一体化项目核心装置仍大量选 AspenTech/Honeywell<span class="conf md">中</span></div>
+        <div class="src">行业口径 · 定性</div></div>
+    </div>
+    <p class="prose" style="margin-top:16px;color:var(--muted);font-size:14.5px">
+      中国炼化 APC <b>由外资开局</b>：1992 年齐鲁石化催化裂化首次成功应用国外先控，2000 年代初中石化/中石油部署近百套，主力 AspenTech DMCplus 与 Honeywell。国产阵营今日：<b>中控技术</b>（InPlant APC，国内第一）、<b>石化盈科</b>（PROCET-APC，中石化体系，但同时承接外资软件运维）、<b>和隆优化</b>（APC+RTO，强在窑炉/热电）。<b>"数量替代"已成、"高端替代"未竟</b>——大乙烯、加氢裂化等最复杂高价值装置及跨装置全流程优化，外资技术壁垒仍强。一个信号：中石化四家试点企业"先进控制投用率仅提升约 10%"，暗示投用深度仍是短板。</p>
+
+    <div class="subhead">投入与成效：回收最快，是最"划算"的一层</div>
+    <div class="grid g4">
+      <div class="card stat"><div class="big accent">3–9<span class="u">个月</span></div>
+        <div class="lab">典型投资回收期（最佳 3–6 个月）<span class="conf hi">高</span></div>
+        <div class="src">Oil &amp; Gas Journal</div></div>
+      <div class="card stat"><div class="big accent">2–5<span class="u">%</span></div>
+        <div class="lab">收率提升；处理量 +3–15%、能耗 −5–10%<span class="conf hi">高</span></div>
+        <div class="src">OGJ / KBC / McKinsey</div></div>
+      <div class="card stat"><div class="big accent">$100–500<span class="u">万/年</span></div>
+        <div class="lab">单应用典型年效益（大装置可 &gt;$1000万，如某 CDU ≈$1090万）<span class="conf md">中</span></div>
+        <div class="src">PI Control Solutions 汇编</div></div>
+      <div class="card stat"><div class="big copper">≈10:1</div>
+        <div class="lab">常被引用的投资回报比（业界经验值，营销色彩）<span class="conf lo">低</span></div>
+        <div class="src">行业口头口径</div></div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="cardtitle">中国装置级年增效样本（中控案例，人民币，厂商口径 <span class="conf md">中</span>）</div>
+      <div class="table-scroll" style="border:none">
+        <table style="min-width:480px">
+          <thead><tr><th>装置</th><th class="num">年直接效益</th><th>装置</th><th class="num">年直接效益</th></tr></thead>
+          <tbody>
+            <tr><td>重油催化裂化</td><td class="num">3702 万元</td><td>连续重整</td><td class="num">594 万元</td></tr>
+            <tr><td>PX 联合装置</td><td class="num">1064 万元</td><td>苯乙烯</td><td class="num">531 万元</td></tr>
+            <tr><td>芳烃抽提</td><td class="num">351 万元</td><td>轻烃分馏</td><td class="num">253 万元</td></tr>
+            <tr><td>加氢裂化</td><td class="num">852 / 8528 万元*</td><td>PTA</td><td class="num">323 万元</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="font-size:12px;color:var(--faint);margin-top:8px;font-family:var(--mono)">*不同来源对加氢裂化存在 852 万 vs 8528 万的 10 倍差异，疑单位/小数点笔误，引用须回原始文档核对。</p>
+    </div>
+
+    <div class="callout warn">
+      <div class="t">但 APC 有公认的"隐性衰减"痛点 <span class="conf hi">高</span></div>
+      <p><b>模型失配</b>（工况/物料漂移使内部动态模型失真）、<b>性能随时间退化</b>（换热器结垢、催化剂失活、设备改造、仪表漂移）、<b>依赖专家周期性重整定</b>——否则操作员失去信任、手动关停。业界共识："对既有 APC 重新设计、阶跃测试、重投运的成本，几乎与最初工程服务费相当。"更隐蔽的是<b>"投用率虚高"</b>：service factor 只反映"开没开"、不反映"开着却已严重退化"，后者"甚至很常见"。这些正是 AI/数据驱动建模试图切入之处。</p>
+    </div>
+
+    <div class="vs">
+      <div class="side"><h4>国外</h4><p>Aspen/Honeywell 主导高端；投用深度高、有成熟的"性能监控 / 可持续价值"配套产品链。</p></div>
+      <div class="mid"></div>
+      <div class="side"><h4>国内</h4><p>国产广覆盖、数量领先，但<b>投用深度、复杂装置能力、长期可持续价值</b>与外资仍有差距——<b>中外差距居中的一层</b>。</p></div>
+    </div>
+  </section>
+
+  <!-- ============ 03 RTO ============ -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no">03 · 塔尖</span>
+      <div><h2>RTO 实时优化</h2>
+      <div class="sub">经济大脑，严格机理模型算"该去哪个工况最赚钱" · 小众、昂贵、脆弱</div></div>
+    </div>
+
+    <div class="callout warn">
+      <div class="t">数据可信度提示</div>
+      <p>RTO 是三层中最小众的高端市场，<b>几乎没有独立的权威市场规模/份额数据</b>（常并入"过程优化/流程模拟软件"统计，后者全球约 $52 亿@2024，RTO 仅其子集）。本节量化多为量级/历史锚点，均标来源与年份。</p>
+    </div>
+
+    <div class="subhead">建设情况 · 全球：为什么装得少？</div>
+    <div class="grid g3">
+      <div class="card stat"><div class="big copper">≈100<span class="u">套</span></div>
+        <div class="lab">全球大型炼油 RTO 应用（EO 型约 50+），APC 超 5000 套<span class="conf md">中</span></div>
+        <div class="src">Oil &amp; Gas Journal（2003，量级至今被引）</div></div>
+      <div class="card stat"><div class="big copper">≈80<span class="u">%</span></div>
+        <div class="lab">AspenTech 曾占 RTO 应用份额（历史值，非当前）<span class="conf md">中</span></div>
+        <div class="src">DigitalRefining（2003）</div></div>
+      <div class="card stat"><div class="big copper">$0.03–0.5<span class="u">/桶</span></div>
+        <div class="lab">RTO 宣称单位收益（按进料）；价值链优化可达 ~$1/桶<span class="conf md">中</span></div>
+        <div class="src">DigitalRefining / KBC · 厂商口径</div></div>
+    </div>
+
+    <ul class="points">
+      <li><b>主流供应商：</b><span><b>AspenTech</b>（Aspen RTO/RT-OPT 方程式导向 + <b>GDOT</b> 工业 AI 动态优化 + Hybrid Models）、<b>AVEVA SimSci ROMeo</b>（经典 EO 方程式 RTO 教科书代表，2020 版起更名 AVEVA Process Optimization）、<b>Honeywell</b>（Profit Optimizer + UniSim 严格模型，走"MPC+稳态更新"分层路线）、<b>KBC/Yokogawa Petro-SIM</b>（7.5 版引入 RTO，数字孪生+AI）。<b>Shell 是 RTO 先驱</b>（1980 年代自研 Opera）。<span class="conf md">中</span></span></li>
+      <li><b>为何小众（技术）：</b><span>稳态假设苛刻——频繁切换原油时装置很少真正稳态，大部分时间 RTO 不可用；缺主要反应器模型与石油物性估算；数据校正/粗差检测难；严格机理模型开发维护成本极高。<span class="conf hi">高</span></span></li>
+      <li><b>"失败/闲置/弃用"是公认现象：</b><span>权威综述 <b>Darby 等《RTO: overview and assessment》（J. Process Control, 2011）</b>系统评估其落地局限；业界因严格 RTO 难维持、收益难持续，转向<b>动态 RTO（DRTO）、降阶/代理模型、混合模型与 AI</b>（如 Aspen GDOT）来绕开稳态依赖——反证经典 RTO 的维护/闲置痛点。<span class="conf md">中</span></span></li>
+    </ul>
+
+    <div class="callout warn">
+      <div class="t">RTO 为何常沦为"吃灰的珍宝"——公开原文佐证 <span class="conf hi">高</span></div>
+      <p>行业与学术界对 RTO 闲置的描述高度一致：<b>"过程装置从不真正处于稳态"</b>（OU 课程），而 RTO 的数据校正恰恰依赖稳态假设；<b>Darby(2011)</b> 指出炼厂更爱把 RTO 当"离线研究"工具，<b>离线识别的收益往往轻松超过在线运行所得</b>——间接说明在线 RTO 难持续兑现。行业侧更直白：模型偏离实际时<b>"操作员很快开始不信任其输出"</b>、进而<b>"模型在开车期精修，之后就搁在工程师工作站上吃灰，操作员凭经验开车"</b>（Imubit）；<b>"许多 RTO'珍宝'因维护不善、适用范围有限而被闲置或荒废"</b>（zeroinstrument）。<br>诚实缺口：<b>未检索到"X% 的 RTO 已关停"的一手统计数字</b>——该现象定性证据充分，精确比例无公开权威值。</p>
+    </div>
+
+    <div class="subhead">建设情况 · 中国：差距最大、破零最晚</div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th class="num">时点</th><th>里程碑</th><th>含义</th></tr></thead>
+        <tbody>
+          <tr><td class="num">1990s</td><td>中石化经 Setpoint（后被 AspenTech 收购）做中国首个 APC/RTO 试点</td><td>起步即用外资</td></tr>
+          <tr><td class="num">2013</td><td>乙烯装置 RTO 起步（镇海、燕山、茂名），乙烯创效 &gt;20 元/吨</td><td>先乙烯</td></tr>
+          <tr><td class="num">2019</td><td>才启动<b>炼油装置</b> RTO 试点</td><td>炼油远晚于乙烯</td></tr>
+          <tr><td class="num">2021.9</td><td><b>国内首套炼油 RTO＝九江石化常减压</b>，中控自研、中石化总部鉴定"国内领先"</td><td>炼油 RTO 国产此前近空白</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="prose" style="margin-top:16px;color:var(--muted);font-size:14.5px">
+      结构性卡点：<b>RTO 的底座——通用流程模拟软件长期被国外垄断</b>（AspenTech Aspen Plus/HYSYS、KBC、AVEVA PRO/II、ROMeo），覆盖中石化/中石油/中海油下属院所；连乙烯裂解炉机理模型也被 <b>KBC 的 SPYRO/PYROTEC</b> 垄断。已有炼化 RTO 安装多以外资平台为主：如<b>天津石化 100 万吨/年连续重整 RTO 用 Honeywell（UniSim+Profit Optimizer，2020.8 投运）</b>、重油催化裂化用 AVEVA ROMeo。国产已从"几乎空白"进入"少数自主案例"：<b>中控</b>（九江常减压，年增效约 2400 万元）、<b>石化盈科</b>（自研 SQP 求解器 + 乙烯裂解/连续重整专用 RTO，乙烯裂解案例年增效约 1551 万元），另有华东理工、清华+中石油 EpSOS、Procet-SIM 等国产流程模拟器处测试/试用。但<b>严格机理稳态 RTO 的成熟商业能力与通用模拟器底座，仍主要依赖外资</b>——属公认"卡脖子"领域。</p>
+
+    <div class="vs">
+      <div class="side"><h4>国外</h4><p>领先炼化（埃克森美孚、壳牌、BP 等）有成熟 RTO 实践，但即便国外也属"少数装置、需持续维护"，且正被混合/动态优化取代。</p></div>
+      <div class="mid"></div>
+      <div class="side"><h4>国内</h4><p>仅少数大型一体化基地尝试、以外资平台为主；<b>国产严格机理 RTO 2021 才破零</b>、仍以试点/研究为主。<b>三层里中外差距最大的一层。</b></p></div>
+    </div>
+  </section>
+
+  <!-- ============ 04 供应商与市占 ============ -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no">04 · 竞争格局</span>
+      <div><h2>主流供应商与市场占比一览</h2>
+      <div class="sub">DCS 份额相对可量化；APC/RTO 以定位/量级为主，精确份额无权威披露</div></div>
+    </div>
+
+    <div class="subhead">DCS · 全球第一梯队（前五合计约 60–65%）<span class="conf hi">高（集中度）</span></div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>厂商</th><th>产品</th><th class="bar-cell">相对地位（示意）</th><th>口径备注</th></tr></thead>
+        <tbody>
+          <tr><td class="lead-cell">ABB</td><td>System 800xA</td><td class="bar-cell"><div class="bar"><i style="width:100%"></i></div></td><td>ARC 口径长期全球第一，约 20%</td></tr>
+          <tr><td class="lead-cell">Emerson</td><td>DeltaV / Ovation</td><td class="bar-cell"><div class="bar"><i style="width:92%"></i></div></td><td>油气细分或居首（约 29%）</td></tr>
+          <tr><td class="lead-cell">Honeywell</td><td>Experion PKS</td><td class="bar-cell"><div class="bar"><i style="width:80%"></i></div></td><td>第一梯队</td></tr>
+          <tr><td class="lead-cell">Siemens</td><td>PCS 7 / SPPA-T3000</td><td class="bar-cell"><div class="bar"><i style="width:74%"></i></div></td><td>某二手口径约 17%</td></tr>
+          <tr><td class="lead-cell">Yokogawa</td><td>CENTUM VP</td><td class="bar-cell"><div class="bar"><i style="width:66%"></i></div></td><td>炼油领域强</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:12.5px;color:var(--faint);margin-top:8px;font-family:var(--mono)">条形为相对示意，非精确份额——各机构排名互相冲突，仅"前五约六成、ABB 长期领先、Emerson 油气占优"可较放心引用。<span class="conf lo">低（单家精确%）</span></p>
+
+    <div class="subhead">DCS · 中国 <span class="conf hi">高</span></div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th class="num">排名</th><th>厂商</th><th class="num">份额</th><th class="bar-cell">份额</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="num rank">1</td><td class="lead-cell">中控技术 Supcon</td><td class="num">40.4%</td><td class="bar-cell"><div class="bar"><i style="width:100%"></i></div></td><td>2024；连续 14 年第一；化工约 62%</td></tr>
+          <tr><td class="num rank">2</td><td class="lead-cell">和利时 Hollysys</td><td class="num">≈13.8%</td><td class="bar-cell"><div class="bar"><i style="width:34%"></i></div></td><td>2022 超艾默生升国产第二</td></tr>
+          <tr><td class="num rank">—</td><td class="lead-cell">外资合计</td><td class="num" style="color:var(--faint)">收缩中</td><td class="bar-cell"><div class="bar copper"><i style="width:52%"></i></div></td><td>Emerson/Siemens/Honeywell/ABB/Yokogawa</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="subhead">APC · 全球与中国 <span class="conf lo">低（份额为定性）</span></div>
+    <div class="grid g2">
+      <div class="card"><div class="cardtitle">全球</div>
+        <p style="font-size:14px;color:var(--ink);line-height:1.6"><b>双寡头：</b>AspenTech（DMCplus/DMC3，炼化事实标准、安装基数最大）与 Honeywell（Profit/RMPCT）并列第一梯队。跟随者：Yokogawa（Shell SMOC 商品化）、AVEVA、Emerson。</p></div>
+      <div class="card"><div class="cardtitle">中国</div>
+        <p style="font-size:14px;color:var(--ink);line-height:1.6"><b>国产领跑数量：</b>中控技术国内第一（>1000 套）、石化盈科、和隆优化。<b>高端仍靠外资：</b>超大型复杂装置 AspenTech/Honeywell 壁垒犹存。</p></div>
+    </div>
+
+    <div class="subhead">RTO · 全球与中国 <span class="conf lo">低（定性）</span></div>
+    <div class="grid g2">
+      <div class="card"><div class="cardtitle">全球主流</div>
+        <p style="font-size:14px;color:var(--ink);line-height:1.6">AspenTech（Aspen RTO/GDOT，历史约 80% 份额）、AVEVA SimSci ROMeo、Honeywell（Profit Optimizer+UniSim）、KBC/Yokogawa（Petro-SIM）。市场小众、无当前公开份额。</p></div>
+      <div class="card"><div class="cardtitle">中国</div>
+        <p style="font-size:14px;color:var(--ink);line-height:1.6">仅少数大型一体化基地尝试，以外资平台为主；<b>国产严格机理 RTO 2021 才破零</b>、仍以试点为主。差距最大的一层。</p></div>
+    </div>
+  </section>
+
+  <!-- ============ 05 综合研判 ============ -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no">05 · 研判</span>
+      <div><h2>综合：中外分层差距、驱动力与趋势</h2>
+      <div class="sub">同一条"越往上、装得越少也越贵"的规律，叠加国产替代的"自下而上"梯度</div></div>
+    </div>
+
+    <div class="subhead">中外差距：一层比一层大（RTO ≫ APC &gt; DCS）</div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>层级</th><th>全球成熟度</th><th>中国建设</th><th>中外差距</th><th>投入产出特征</th></tr></thead>
+        <tbody>
+          <tr><td class="lead-cell" style="color:var(--ink)">DCS</td><td>近乎标配、格局固化</td><td>国产化过半、本土领先</td><td><span class="conf hi">最小/反超</span></td><td>造价百万–千万级；价值在稳定安全</td></tr>
+          <tr><td class="lead-cell" style="color:var(--teal)">APC</td><td>炼化广泛、双寡头</td><td>数量替代已成、高端靠外资</td><td><span class="conf md">居中</span></td><td>回收&lt;1年、增效3–5%，但会衰减</td></tr>
+          <tr><td class="lead-cell" style="color:var(--copper)">RTO</td><td>少数装置、常闲置</td><td>2021 才破零、近乎空白</td><td><span class="conf lo">最大</span></td><td>投入高、收益是APC三成、难持续</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="subhead">政策驱动（中国）</div>
+    <ul class="points">
+      <li><b>能效标杆倒逼：</b><span>《工业重点领域能效标杆水平和基准水平（2023 版）》覆盖炼油/乙烯/合成氨等 36 领域；配套"基准以下限期改造退出"，目标 2025 年重点行业达标杆产能比例超 30%——把 APC/RTO 从"选配"推向"节能刚需"。<span class="conf hi">高（官方）</span></span></li>
+      <li><b>数智化顶层规划：</b><span>《石化行业"十五五"数智化发展指南》（石化联合会，2026.5）定 2030 目标：智能工厂普及率超 30%、突破 10 项行业工业软件、建成 1000 家先进级智能工厂。<span class="conf hi">高（官方）</span></span></li>
+      <li><b>自主可控：</b><span>《工业控制系统网络安全防护指南》（工信部，2024）33 项基线，要求自研工控软件测试合格方可上线——从安全合规侧推动国产替代/信创。<span class="conf hi">高（官方）</span></span></li>
+    </ul>
+
+    <div class="subhead">技术趋势：AI 正冲击 APC/RTO 的核心痛点</div>
+    <div class="grid g2">
+      <div class="card"><div class="cardtitle" style="color:var(--teal)">数据驱动 / 混合建模</div>
+        <p style="font-size:14px;line-height:1.6;color:var(--ink)">AspenTech DMC3 引入 AI 自动建模（Aspen Maestro、Hybrid Models：机理+数据+AI），宣称把建模周期从 <b>8–12 周压到 &lt;2 周</b>；自适应控制在运行中后台微扰持续更新模型，降低"停产阶跃测试+人工重整定"的维护负担。</p></div>
+      <div class="card"><div class="cardtitle" style="color:var(--copper)">混合/动态优化替代经典 RTO</div>
+        <p style="font-size:14px;line-height:1.6;color:var(--ink)">Aspen <b>GDOT</b> 把经济优化并入 MPC 闭环、绕开稳态假设；学界推动 DRTO、降阶/代理模型。中控发布流程工业时序大模型 <b>TPT / TPT2</b>（2024/2025），宣称打通"采集→方案→闭环执行"，已部署 110+ 项目（厂商口径）。<span class="conf lo">低（营销）</span></p></div>
+    </div>
+
+    <div class="callout copper">
+      <div class="t">一句话研判</div>
+      <p>DCS 之战中国基本已胜（本土主场）；APC 是<b>正在进行的主战场</b>——量已铺开，胜负手在"投用深度、复杂装置、长期可持续价值"；RTO 是<b>尚未真正打响的高地</b>（2021 才破零），而它的高建模/维护门槛，恰是"数据驱动 + AI 降本"最可能改写规则的地方。三层的共同软肋——<b>模型会漂移、维护靠专家、价值会衰减</b>——正是新范式（自适应建模、混合优化、工业时序大模型）的切入缝。</p>
+    </div>
+  </section>
+
+  <!-- ============ 06 破局 ============ -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no">06 · 破局</span>
+      <div><h2>为什么 APC/RTO 是机理模型的天下？大模型有没有破局机会</h2>
+      <div class="sub">优化 = 外推 + 因果 + 硬约束 + 高可信 + 数据稀缺——这五条恰是纯数据模型的死穴；大模型的机会不在"替代数值内核"，而在"砍掉建模与维护的人力成本"（本节为战略分析）</div></div>
+    </div>
+
+    <div class="callout">
+      <div class="t">先纠一个常见说法：APC 其实不是"纯机理"</div>
+      <p>严格讲，<b>只有 RTO 用严格机理模型</b>（守恒/热力学/动力学）；<b>APC 用的是"经验辨识的线性动态模型"</b>——它其实已经是一种数据驱动，只是被<b>物理结构 + 因果方向 + 主动阶跃测试</b>牢牢管住。两者的共同点，才是关键：都是<b>"因果、带约束、可外推、可解释"</b>的模型。正是这一条，把它们和"通用大模型的黑箱统计"分到了两个世界。</p>
+    </div>
+
+    <div class="subhead">为什么这个行业离不开这类模型</div>
+    <ul class="points">
+      <li><b>优化天然要"外推"：</b><span>优化的本质是把装置推到<b>从没运行过的最优点</b>（卡边、极限）。纯数据模型只在"见过的数据分布内"可靠，一外推到边界就失真；机理模型基于物理定律，<b>没数据的区域也守恒、也可信</b>。这是最根本的一条。</span></li>
+      <li><b>要的是因果，不是相关：</b><span>控制/优化问"我<b>动</b> X，Y 会怎么变"（因果 do(X)），不是"X、Y 历史上怎么共现"（相关）。历史数据里 X、Y 常因被同一控制器调节而高度相关，纯统计易学到<b>假因果</b>；机理与阶跃测试给的才是真因果。</span></li>
+      <li><b>硬约束与安全必须保证：</b><span>优化必须严格满足物理/安全约束（不液泛、不超温、物料守恒）。机理模型<b>天然带着约束</b>（守恒方程就是约束）；黑箱可能给出违反物理的荒谬解（负浓度、不守恒），安全场景不可接受。</span></li>
+      <li><b>可解释 / 可验证 / 可背书：</b><span>工程师要能审查"为什么这么建议"、能验证、能担责。机理模型每个方程有物理意义、可追溯；黑箱难归因，<b>操作员不信任就关掉</b>（前文已见）。</span></li>
+      <li><b>关键工况数据天然稀缺：</b><span>故障、极端、边界工况的数据很少——你不会为了训模型故意把装置推到危险区。机理模型<b>不靠"见过"才会</b>，靠第一性原理；数据驱动恰在这些稀缺区最弱。</span></li>
+    </ul>
+
+    <div class="subhead">三类模型的取舍：机理赢在"优化必需"，输在"建/维成本"</div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>维度</th><th>严格机理（RTO）</th><th>经验辨识（APC）</th><th>通用大模型 / 黑箱</th></tr></thead>
+        <tbody>
+          <tr><td class="lead-cell">外推到没见过的工况</td><td>强（守物理）</td><td>有限（局部线性）</td><td style="color:var(--lo)">弱（只会插值）</td></tr>
+          <tr><td class="lead-cell">因果 vs 相关</td><td>因果（第一性原理）</td><td>因果（主动阶跃测试）</td><td style="color:var(--lo)">易学到假因果</td></tr>
+          <tr><td class="lead-cell">硬约束 / 守恒保证</td><td>天然内建</td><td>部分</td><td style="color:var(--lo)">无保证</td></tr>
+          <tr><td class="lead-cell">可解释 / 可验证</td><td>高</td><td>中</td><td style="color:var(--lo)">低（黑箱）</td></tr>
+          <tr><td class="lead-cell">数据需求</td><td>低（靠原理）</td><td>中（要测试）</td><td style="color:var(--lo)">高（海量）</td></tr>
+          <tr><td class="lead-cell">建模成本 / 周期</td><td style="color:var(--lo)">极高（周–月·顶专家）</td><td style="color:var(--lo)">高（周·专家）</td><td style="color:var(--hi)">可自动化</td></tr>
+          <tr><td class="lead-cell">维护（应对老化漂移）</td><td style="color:var(--lo)">局部校正</td><td style="color:var(--lo)">需重整定</td><td style="color:var(--md)">需持续重训</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:13px;color:var(--muted);margin-top:12px;max-width:var(--prose);line-height:1.6"><b>看这张表的诀窍：</b>机理/辨识模型在"优化必需的前五条"（外推·因果·约束·可解释·省数据）全面占优——所以它们垄断数值内核不是偶然，是<b>问题结构决定的</b>；但它们在最后两条（<b>建模成本、维护</b>）是重伤，而这恰恰是<b>大模型能帮上忙、也是市场最痛的地方</b>。</p>
+
+    <div class="subhead">大模型的破局机会：先分清是哪种"大模型"</div>
+    <div class="callout copper">
+      <div class="t">破局 ≠ 取代机理内核，而是"分工重组"</div>
+      <p>数值内核（外推·因果·约束·可信）短期仍归<b>机理 / 混合模型</b>；大模型该攻的是机理模型<b>最痛的软肋——建模贵/慢/靠专家/会漂移</b>，而不是去它最强的地方硬碰。破局点在<b>"建模与维护的人力成本"</b>和<b>"混合建模"</b>两层，不在"替代物理计算"这层。</p>
+    </div>
+
+    <div class="grid g2">
+      <div class="map-card"><div class="mk">通用语言大模型（LLM）· 攻"人"这一侧</div>
+        <p><b>① 建模副驾：</b>从 P&amp;ID/工艺文档/历史项目抽信息、生成与调试模型骨架、辅助阶跃测试设计与结果解读——把 8–12 周压缩。<br><b>② 知识/经验沉淀：</b>把散在专家脑子和文档里的工艺知识结构化、可问答——直击"靠专家"。<br><b>③ 诊断根因语言层：</b>融合报警/趋势/日志/SOP 输出自然语言诊断（给人读）。<br><b>④ Agent 编排：</b>调度"取数→跑机理/ML 模型→解释→给建议"。<br><b style="color:var(--teal)">定位：LLM 不算数，但会"调用会算的工具"（神经符号 / 工具调用）。</b></p></div>
+      <div class="map-card"><div class="mk">工业 / 科学大模型（非 LLM）· 攻"模型"这一侧</div>
+        <p><b>① 混合模型（最现实）：</b>机理骨架 + 数据补残差——保留外推/约束/可解释，用数据补机理没刻画准的部分（AspenTech Hybrid Models 已走这条）。<br><b>② 代理 / 降阶模型：</b>用 ML 逼近昂贵机理模型，让 RTO 在线求解更快、更好维护——降"维护贵"。<br><b>③ 时序基础模型：</b>海量工业时序预训练，赌"降单装置建模成本 + 跟漂移"（中控 TPT 的下注）。<br><b>④ 物理约束 ML（PINN）：</b>把物理定律嵌入训练——前沿，尚未大规模工业落地。</p></div>
+    </div>
+
+    <div class="callout warn">
+      <div class="t">三条不能回避的诚实边界</div>
+      <p><b>① 幻觉在数值/安全场景不可接受</b>——LLM 只能当编排/副驾/顾问，<b>不当计算器</b>，人在环。② <b>时序大模型的"可信外推 + 因果"仍未被证明</b>——别当机理替代品卖，厂商营销口径要打折。③ <b>因果、约束、外推这三关，谁过不了谁出局</b>——这也是为什么"纯数据端到端控制"至今进不了主流。</p>
+    </div>
+
+    <div class="callout copper">
+      <div class="t">给 AI 同事的"甜点区"</div>
+      <p>破局机会的甜点，是<b>用大模型去攻机理模型最痛的软肋（建/维/信的人力成本），而不是去赢它最强的物理数值内核</b>。对你们的 AI 同事：<b>不需要在物理上打赢机理模型，只需要把"建模、维护、取信"这套模型的人力成本砍下来</b>——这才是能赢的仗，也顺理成章接到下一节的落地切入点。</p>
+    </div>
+  </section>
+
+  <!-- ============ 07 AI 落地 ============ -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no">07 · 落地</span>
+      <div><h2>AI 同事在 DCS / APC / RTO 里的切入点与难度</h2>
+      <div class="sub">不碰控制闭环——补的是这套体系"沉默地依赖、却最贵最脆"的专家层（本节为战略分析/建议，非市场数据）</div></div>
+    </div>
+
+    <div class="prose">
+      <p>把前面的技术原理与市场缺口叠在一起，结论很清晰：<b>AI 的机会不在控制回路本身，而在这套体系"沉默地依赖、却又最贵最脆"的专家层。</b>三层的软肋，本质都不是"控制问题"，而是"人的问题"：</p>
+    </div>
+
+    <ul class="points">
+      <li><b>DCS / PID：</b><span>又稳、又便宜、又被安全联锁锁死——<b>几乎没有 AI 的位置，也不该有</b>（这是安全红线）。</span></li>
+      <li><b>APC：</b><span>模型会漂移、性能会退化、<b>投用率"虚高"</b>、要靠专家周期性重整定——<b>最大、最现实的切入面</b>。</span></li>
+      <li><b>RTO：</b><span>稳态假设脆弱、机理建模维护极贵、<b>国产近空白且底层模拟器卡脖子</b>——想象空间最大，但门槛也最高。</span></li>
+    </ul>
+
+    <div class="callout">
+      <div class="t">一条贯穿始终的安全原则</div>
+      <p>就像 <b>APC 只写 SP、不写阀位、且可随时插拔</b>——AI 同事也应先站在<b>"建议 / 诊断"层（只读、旁路，不进闭环）</b>。因为闭环写入有<b>安全认证的高墙</b>，而且我们已经看到"<b>操作员一旦不信任就会把它关掉</b>"。AI 同事骑在更上层，给的是<b>"给人的建议"，而不是"给机器的 SP"</b>。</p>
+    </div>
+
+    <div class="subhead">切入点 × 落地难度（由易到难）</div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>切入点</th><th>对应软肋 / 缺口</th><th>难度</th><th>为什么</th></tr></thead>
+        <tbody>
+          <tr><td class="lead-cell">回路 / APC 性能监控诊断</td><td>投用率虚高、性能退化</td><td><span class="dif low">低</span></td><td>只读旁路、数据现成（OPC/历史库）、不进闭环，直击"开着却退化"</td></tr>
+          <tr><td class="lead-cell">操作员/工艺问答 + 知识沉淀</td><td>专家依赖、经验流失</td><td><span class="dif low">低</span></td><td>记忆 + 连接器即可，无闭环风险；SOP、报警根因、开停车</td></tr>
+          <tr><td class="lead-cell">软测量 / 质量预测</td><td>在线分析仪滞后、时间戳"说谎"</td><td><span class="dif mid">中</span></td><td>ML 补时滞，但只做"估计"不做"控制"，需数据与验证</td></tr>
+          <tr><td class="lead-cell">AI 辅助 / 数据驱动建模</td><td>APC 建模 8–12 周、模型漂移</td><td><span class="dif mid">中</span></td><td>直击 APC 最贵环节，但要工艺深度 + 数据质量</td></tr>
+          <tr><td class="lead-cell">闭环 AI 控制 / RTO 国产化</td><td>RTO 稳态脆弱、卡脖子</td><td><span class="dif high">高</span></td><td>安全认证高墙 + 机理深度 + 底层模拟器卡脖子，短期不碰</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="subhead">映射到「岗位 / 技能 / 连接器 / 记忆」</div>
+    <div class="grid g2">
+      <div class="map-card"><div class="mk">岗位</div><p><b>工艺工程师 / 控制工程师 AI 同事、操作员助手</b>——增强"维护这套系统的人"，不替代控制回路。</p></div>
+      <div class="map-card"><div class="mk">技能</div><p><b>回路性能诊断、软测量、建模辅助、报警根因、SOP 问答</b>——从只读诊断类技能起步。</p></div>
+      <div class="map-card"><div class="mk">连接器（MCP·API）</div><p>接到 <b>历史库(PI)、DCS(OPC UA)、APC 平台、LIMS</b>——正是前面讲的"数据读写口"，<b>先只读、后受控写</b>。</p></div>
+      <div class="map-card"><div class="mk">记忆</div><p><b>装置工况知识、专家处置经验、历史根因</b>——把"靠专家"的隐性知识沉淀成可复用资产。</p></div>
+    </div>
+
+    <div class="subhead">四道墙：难度到底卡在哪</div>
+    <ul class="points">
+      <li><b>安全 / 认证墙（最高）：</b><span>任何"写回控制系统"的动作都撞这道墙——闭环 AI 控制短期几乎不可行；只读旁路可绕开。</span></li>
+      <li><b>机理深度墙：</b><span>RTO 的严格机理模型 + 底层通用流程模拟器，是国产卡脖子处；AI 代理/降阶可探索但难。</span></li>
+      <li><b>数据可及 / 质量墙：</b><span>历史库脏数据、测量时滞、"时钟对齐 ≠ 因果对齐"——数据工程往往是隐性大头。</span></li>
+      <li><b>信任 / 采纳墙：</b><span>"操作员会 discount 输出并关掉"——可解释、可验证、渐进放权是采纳前提。</span></li>
+    </ul>
+
+    <div class="callout copper">
+      <div class="t">落地建议：从低墙、高频、直击专家依赖处切入</div>
+      <p>推荐顺序：① <b>先做"只读诊断 + 问答 + 软测量"</b>——墙最低、数据现成、直击"投用率虚高 + 专家依赖"两大公认痛点，且与你们"岗位包下发 + 连接器"的产品形态天然契合；② <b>再啃"AI 辅助建模"</b>——APC 最贵、最脆的环节，做成即是差异化；③ <b>闭环控制与 RTO 国产化作为远期高墙</b>，谨慎、合规、渐进。一句话：<b>让 AI 同事像 APC 骑在 DCS 上一样，坐在 DCS/APC 旁边当"可插拔的诊断外脑"——只是它骑在更上层，先给人建议，不给机器下指令。</b></p>
+    </div>
+  </section>
+
+  <!-- ============ 08 商业模式 ============ -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no">08 · 商业</span>
+      <div><h2>商业模式：卖的不是"建"，是"维"——从服务锻造炉到产品护城河</h2>
+      <div class="sub">前面讲了技术破局点与切入难度；这一节回答"钱从哪来、被谁付、怎么不被做成低毛利外包"（战略分析）</div></div>
+    </div>
+
+    <div class="prose">
+      <p>把 AI 落到这套体系，有两个足以杀死商业闭环的质疑，必须正面破掉：<b>① 这些活看起来是"RTO 厂商交付过程里自己要做的"，成本转嫁不到最终客户身上；② 很容易滑成"专家牵头 + 便宜人力"的服务外包，毛利封顶、不设防。</b>下面逐个拆解。</p>
+    </div>
+
+    <div class="subhead">质疑一 → 破法：价值在"维"不在"建"</div>
+    <div class="callout warn">
+      <div class="t">先认下对的部分</div>
+      <p>如果卖的是<b>一次性交付里的活</b>（尤其"建模副驾"），质疑成立：它只是降低厂商自己的交付成本，会被竞争压成更低报价让渡出去，<b>工具方和厂商都留不住这块钱</b>；而且有能力的巨头会自建（AspenTech DMC3+Maestro 已在做）——<b>这条路确实转嫁不了、也不设防。</b></p>
+    </div>
+    <p class="prose" style="color:var(--muted);font-size:14.5px;margin-top:16px">但这个判断有个隐含前提：假设"价值在一次性交付里"。而报告的核心发现恰恰相反——<b style="color:var(--ink)">真正的痛与持续付费意愿，不在"建"，在"维"</b>：APC 会退化、投用率虚高，RTO 会漂移、常被闲置弃用。"维"是<b style="color:var(--ink)">经常性支出，且今天并不打包在交付价里</b>（要么走厂商昂贵专家服务，要么没人做、模型烂掉，损失每年数百万上千万的收益）。行业已有佐证：厂商单独卖 <b style="color:var(--ink)">sustained value / performance monitoring</b> 这类经常性产品。</p>
+    <div class="table-scroll" style="margin-top:16px">
+      <table>
+        <thead><tr><th>同一项技术</th><th>落在"建"（交付一次）</th><th>落在"维"（现场常驻）</th></tr></thead>
+        <tbody>
+          <tr><td class="lead-cell">建模能力</td><td>建模副驾（厂商内部成本）</td><td style="color:var(--hi)">自动追踪漂移 / 自动重校（客户侧经常性）</td></tr>
+          <tr><td class="lead-cell">诊断能力</td><td>——</td><td style="color:var(--hi)">退化回路诊断、投用率守护（天天用）</td></tr>
+          <tr><td class="lead-cell">知识能力</td><td>项目文档</td><td style="color:var(--hi)">留在客户侧、归客户所有的知识资产</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="subhead">质疑一 → 谁付钱：三类客户，三种捕获逻辑</div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>卖给谁</th><th>卖什么</th><th>价值捕获</th><th>判断</th></tr></thead>
+        <tbody>
+          <tr><td class="lead-cell">① RTO / APC 厂商</td><td>交付提效工具</td><td>弱——被劳动力节省封顶，且巨头会自建</td><td><span class="dif high">最差</span></td></tr>
+          <tr><td class="lead-cell">② 最终客户（工厂）</td><td>收益守护 + 去专家依赖 + 自主可控</td><td>强——经常性、可按结果定价、政策背书</td><td><span class="dif low">主战场</span></td></tr>
+          <tr><td class="lead-cell">③ 国产挑战者（石化盈科/中控等）</td><td>补齐对 Aspen 的能力差距</td><td>中强——战略价值，非省人力</td><td><span class="dif mid">中国机会</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="prose" style="color:var(--muted);font-size:13.5px;margin-top:12px">第 ② 条里有两块是"建"永远给不了、客户却愿单独掏钱的：<b style="color:var(--ink)">降低厂商锁定</b>（客户自己的工程师能干更多维护，省的是厂商贵服务费）、<b style="color:var(--ink)">自主可控</b>（国产替代/信创是政策驱动的独立付费预算，与降本无关）。</p>
+
+    <div class="subhead">质疑一 → 定价：卖"产出/资产"，而非"投入/工时"</div>
+    <div class="callout copper">
+      <div class="t">这才是根本破法</div>
+      <p>"成本无法转嫁"只在<b>卖"投入"（任务/工时）</b>时成立；一旦改成<b>卖"产出"或"客户拥有的资产"</b>，约束就消失：<br>• <b>按结果分成（shared savings）：</b>模型持续兑现的 3–5% 收益，你抽一个"稳态维持"的切片——<b>根本不管你替换的是谁的交付成本</b>，你卖的是"我保住的那块收益"。<br>• <b>卖资产而非工时：</b>知识沉淀做成归客户所有的工艺知识资产，客户为"不失去自己的机构知识"付费。<br><b>前提：边际交付成本要低（=产品化），否则成本地板太高，不敢按结果收。</b></p>
+    </div>
+
+    <div class="subhead">质疑二 → 破法：服务是锻造炉，不是终点</div>
+    <p class="prose" style="color:var(--muted);font-size:14.5px">"专家牵头 → 沉淀方法论"完全正确，且冷启动无捷径——RTO 水太深，没手工做通就无法产品化，而这个专家依赖本身是早期壁垒。<b style="color:var(--ink)">陷阱在后半句"再靠便宜人力赚服务利润"</b>：那会把你锁死成毛利封顶、线性扩张、不设防（方法论一复制、更便宜人力就打掉你）、且知识沉淀进人脑一走就蒸发的低端外包。分岔的关键，在你把方法论<b style="color:var(--ink)">沉淀到哪里</b>：</p>
+    <div class="table-scroll" style="margin-top:16px">
+      <table>
+        <thead><tr><th>维度</th><th>便宜人力版（服务外包）</th><th>产品化版（软件杠杆）</th></tr></thead>
+        <tbody>
+          <tr><td class="lead-cell">方法论沉淀进</td><td style="color:var(--lo)">人的脑子 / 一次性 SOP</td><td style="color:var(--hi)">技能模板 + 领域记忆 + AI 执行层</td></tr>
+          <tr><td class="lead-cell">新客户边际成本</td><td style="color:var(--lo)">基本不变（每单配一批人）</td><td style="color:var(--hi)">随复用递减</td></tr>
+          <tr><td class="lead-cell">毛利</td><td style="color:var(--lo)">封顶 30–40%</td><td style="color:var(--hi)">软件级</td></tr>
+          <tr><td class="lead-cell">护城河</td><td style="color:var(--lo)">关系（易被复制/内化）</td><td style="color:var(--hi)">累积领域记忆库，越做越厚</td></tr>
+          <tr><td class="lead-cell">AI 的角色</td><td style="color:var(--lo)">帮人干快一点</td><td style="color:var(--hi)">直接顶替"便宜人力"那一层</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">
+      <div class="t">正确的三段式</div>
+      <p><b>① 专家牵头</b>把头几个装置真正做通（服务形态，是必经的 R&amp;D）→ <b>② 沉淀方法论到可复用产品资产</b>（技能/连接器/记忆模板，<b>不是沉淀进人</b>）→ <b>③ 产品 + AI 承接执行</b>，新客户变成"厚产品 + 薄专家监督"，边际成本趋零、专家不再线性投入。<b>让 AI 顶替"便宜人力"那一层，这门生意就从"人力杠杆"变成"软件杠杆"。</b></p>
+    </div>
+
+    <div class="subhead">映射到「岗位 / 技能 / 连接器 / 记忆」</div>
+    <div class="grid g2">
+      <div class="map-card"><div class="mk">岗位</div><p><b>客户侧的"运维 / 持续兑现同事"</b>——不是"帮厂商更快交付"，是"让工厂已投入的 APC/RTO 不衰减"。</p></div>
+      <div class="map-card"><div class="mk">技能</div><p><b>退化诊断、软测量、自动重校、建模辅助</b>——沉淀成可复用模板，越攒越多。</p></div>
+      <div class="map-card"><div class="mk">连接器（MCP·API）</div><p>历史库/DCS/APC/LIMS，<b>先只读、后受控写</b>——低墙、合规、渐进放权。</p></div>
+      <div class="map-card"><div class="mk">记忆</div><p><b>装置工况 + 专家处置经验 + 历史根因</b>——就是那个"越做越厚、复利"的护城河，<b>别停在人脑里</b>。</p></div>
+    </div>
+
+    <div class="subhead">自检：你在建哪个版本？（答错方向即滑向外包）</div>
+    <ul class="points">
+      <li><b>成本曲线：</b><span>每多一个客户，交付成本在<b>降</b>（复用资产），还是<b>基本不变</b>（每单配同样人力）？</span></li>
+      <li><b>知识去向：</b><span>头几个专家项目的知识，进了<b>产品库</b>，还是留在<b>人脑 / 一次性 SOP</b> 里？</span></li>
+      <li><b>杠杆位置：</b><span>一个中级人 + 你的产品，能不能干过去<b>要专家</b>才能干的活？</span></li>
+    </ul>
+
+    <div class="callout copper">
+      <div class="t">一句话商业逻辑</div>
+      <p><b>钱在"维"不在"建"，付钱的是最终客户（+ 国产挑战者），按"保住的结果"而非"工时"收费；用"专家牵头 → 方法论沉淀进产品 → AI 顶替便宜人力"把服务生意迁移成软件生意。</b>服务是产品的锻造炉，不是终点；累积的领域记忆，才是别人抄不走的护城河。</p>
+    </div>
+  </section>
+
+  <!-- ============ 来源 ============ -->
+  <footer>
+    <div class="subhead" style="color:var(--muted)">方法与来源</div>
+    <p style="max-width:var(--prose);line-height:1.7">本报告基于 2026-07 多路公开来源检索与交叉验证。DCS 规模/份额可作方向性引用；APC/RTO 份额与收益均为量级/定性估算，已逐条标注置信度与来源性质。<b>若需可引用的精确数据（规模、份额、单装置造价），最可靠路径是采购 ARC Advisory Group 的相关市场报告，并直接向 AspenTech / Honeywell / 中控技术询价。</b>第三方"XX Market Research"类报告口径差异过大，不建议单独作为决策依据。厂商成功案例普遍只报正面收益、少报绝对成本，引用时已标注营销来源。</p>
+    <div class="src-list">
+      <span>ARC Advisory Group（DCS / APC &amp; Online Optimization / 中国 APC·RTO）</span>
+      <span>Oil &amp; Gas Journal（RTO≈100 vs APC≈5000；APC 回收期/收益）</span>
+      <span>Qin &amp; Badgwell 2003（MPC 综述，4600 应用·67% 炼化）</span>
+      <span>Darby 等 2011《RTO: overview and assessment》J. Process Control</span>
+      <span>DigitalRefining（AspenTech ~80% RTO；Honeywell 分层优化 +30%）</span>
+      <span>Grand View / Mordor / Straits / M&amp;M（DCS·APC 规模）</span>
+      <span>睿工业 CE China · 观研 · 工控网 gkong（中国 DCS/APC 份额）</span>
+      <span>AspenTech（DMC3/GDOT/Hybrid）· Honeywell（RMPCT）· AVEVA（ROMeo）</span>
+      <span>Yokogawa（Exasmoc/PACE/Petro-SIM）· Shell-SMOC 论文</span>
+      <span>中控技术年报 · 石化盈科 · 和隆优化 · 中控 APC/RTO 案例</span>
+      <span>中石化新闻网 · 中国政府网/发改委/工信部（能效·数智化·工控安全）</span>
+      <span>PI Control Solutions · KBC · McKinsey（APC/RTO 投入产出）</span>
+    </div>
+    <p style="margin-top:22px;font-family:var(--mono);font-size:11px;color:var(--faint)">本报告为业务探讨用市场研究，非投资建议；数字口径与置信度已随文标注，引用前请核对原始来源。加氢裂化年增效等个别数字存在单位分歧，已在正文标注。</p>
+  </footer>
+
+</div>
