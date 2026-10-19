@@ -326,6 +326,7 @@ export function validate(t) {
   // 2. 属性逐条校验
   const props = listProps(t.id)
   const propNames = new Set(props.map((p) => p.apiName))
+  if (!props.length) problems.push('还没有任何字段：至少加一个字段才能启用')
   for (const p of props) {
     const label = `字段「${jstr(p.displayName)}」`
     switch (p.mode == null ? '' : p.mode) {
