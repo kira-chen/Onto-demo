@@ -72,6 +72,7 @@ export function pendingCandidates() {
     item.candidate_ontology_id = c.candidateOntologyId ?? null
     item.score = c.score ?? null
     item.evidence = db.clone(c.evidence ?? null)
+    item.field_labels = fieldLabelsFor(c, t)
     item.created_at = c.createdAt
     // 候选清单：这条外部记录到底跟系统里哪些对象比过、各自像到什么程度。
     // 没有它，页面只能说「没找到疑似对象」，用户无从判断该选谁。
@@ -321,6 +322,29 @@ export function stats() {
     result.push(row)
   }
   return result
+}
+
+/**
+ * 外部记录各字段的中文说明（给待确认卡片摊开原始记录时用）：
+ *  1) 本类型里「取自该源系统」的属性：源字段名 → 属性显示名；
+ *  2) 场景包 presentation.tables 里该源表的字段说明（手写增强）。
+ * 全部按声明推出，引擎不认任何具体字段名。
+ */
+function fieldLabelsFor(c, type) {
+  const labels = {}
+  const sys = db.findOne('sourceSystem', (x) => x.code === c.aliasSystem)
+  if (type && sys) {
+    for (const p of db.find('propertyDef', (x) => x.objectTypeId === type.id && x.sourceSystemId === sys.id && x.sourceField)) {
+      labels[p.sourceField] = p.displayName
+    }
+  }
+  for (const item of db.scenarios.list()) {
+    const tables = db.scenarios.get(item.code)?.presentation?.tables || {}
+    for (const t of Object.values(tables)) {
+      for (const f of t.fields || []) if (f.name && f.label && labels[f.name] == null) labels[f.name] = f.label
+    }
+  }
+  return labels
 }
 
 /* ---------------- 路由登记 ---------------- */

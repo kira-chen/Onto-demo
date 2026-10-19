@@ -41,7 +41,7 @@ const routes = [
   {
     path: '/actions',
     component: () => import('../views/ActionView.vue'),
-    meta: { title: '动作', subtitle: '对本体对象做一件事：改状态、生成工单；每次执行都有前置校验与留痕' },
+    meta: { title: '动作', subtitle: '对本体对象做一件事：改字段或新建关联对象；每次执行都有前置校验与留痕' },
   },
   {
     path: '/playground',

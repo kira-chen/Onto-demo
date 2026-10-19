@@ -113,17 +113,12 @@ function selectedRow(c) {
 function probeField(c) {
   return c.evidence?.match_field || null
 }
-/** 用来比对的那个字段，用人话说：deviceName → 「设备名」这一栏 */
-const PROBE_LABEL = {
-  deviceName: '设备名',
-  EquipDesc: '设备简称',
-  device_code: '设备位号',
-  name: '名称',
-}
+/** 用来比对的那个字段，用人话说：源字段名 → 「xx」那一栏（标签由数据层按模型与场景包说明推出） */
 function probeFieldLabel(c) {
   const f = probeField(c)
   if (!f) return '名称'
-  return PROBE_LABEL[f] ? `${PROBE_LABEL[f]}那一栏` : `${f} 字段`
+  const label = c.field_labels?.[f]
+  return label ? `${label}那一栏` : `${f} 字段`
 }
 
 function probeValue(c) {
