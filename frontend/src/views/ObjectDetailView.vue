@@ -114,11 +114,11 @@ function openAction(a, preset = {}) {
   actionDialog.value = true
 }
 
-/** 函数结果里的工单草稿 → 打开对应动作并预填参数（草稿字段名与动作参数名对齐） */
-function useDraft(f, draft) {
+/** 函数结果里的参数草稿（draft.params）→ 打开对应动作并预填参数（键与动作参数名对齐） */
+function useDraft(f, params) {
   const a = draftActionFor(f)
-  if (!a || !draft) return
-  openAction(a, draft)
+  if (!a || !params) return
+  openAction(a, params)
 }
 
 async function runAction() {

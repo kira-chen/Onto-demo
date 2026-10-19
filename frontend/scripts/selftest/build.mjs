@@ -24,6 +24,8 @@ const vitePlugin = {
       for (const c of codes) {
         js += `{ const dir=${JSON.stringify(path.join(dir, c))}; const def=JSON.parse(fs.readFileSync(dir+'/scenario.json','utf8'));
   for (const ss of def.source_systems||[]) for (const coll of ss.collections||[]) if (coll.records==null && coll.data_file) coll.records=JSON.parse(fs.readFileSync(dir+'/'+coll.data_file.replace(/^\\.?\\//,''),'utf8'));
+  for (const fn of def.functions||[]) if (fn.source==null && fn.source_file) fn.source=fs.readFileSync(dir+'/'+fn.source_file.replace(/^\\.?\\//,''),'utf8');
+  if (def.presentation==null && def.presentation_file) def.presentation=JSON.parse(fs.readFileSync(dir+'/'+def.presentation_file.replace(/^\\.?\\//,''),'utf8'));
   out.push(def); }\n`
       }
       js += 'export const builtinScenarios = out;\n'

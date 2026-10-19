@@ -37,7 +37,7 @@ async function load(keepTable) {
     meta.value = buildMeta(def)
     const ids = Object.keys(meta.value.tables)
     if (!keepTable || !ids.includes(activeTable.value)) {
-      activeTable.value = ids.includes('eam_equipments') ? 'eam_equipments' : ids[0] || ''
+      activeTable.value = ids[0] || ''
     }
   } catch (e) {
     /* 拦截器已提示 */
@@ -229,7 +229,7 @@ async function resetData() {
         <div class="sys-facts">
           <span class="fact"><b>来源系统</b>{{ activeSystem.name }}</span>
           <span v-if="activeSystem.style" class="fact"><b>命名风格</b>{{ activeSystem.style }}</span>
-          <span v-if="activeSystem.idHint" class="fact"><b>设备标识</b>{{ activeSystem.idHint }}</span>
+          <span v-if="activeSystem.idHint" class="fact"><b>对象标识</b>{{ activeSystem.idHint }}</span>
           <span v-if="activeSystem.timeHint" class="fact"><b>时间格式</b>{{ activeSystem.timeHint }}</span>
           <span class="fact"><b>主键</b><code>{{ tableDef.key }}</code></span>
           <span class="fact"><b>记录数</b>{{ allRows.length }}</span>
@@ -243,7 +243,7 @@ async function resetData() {
                   <div class="th-name">
                     {{ f.name }}
                     <span v-if="f.name === tableDef.key" class="th-tag key">主键</span>
-                    <span v-if="f.evidence" class="th-tag ev" title="跨系统认出同一台设备的线索">归户线索</span>
+                    <span v-if="f.evidence" class="th-tag ev" title="跨系统认出同一个对象的线索">归户线索</span>
                     <span v-if="f.sensitive" class="th-tag sens" title="对低许可级角色脱敏">敏感</span>
                   </div>
                   <div v-if="showLabels" class="th-label">{{ f.label || '—' }}</div>

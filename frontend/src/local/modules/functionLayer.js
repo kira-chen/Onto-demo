@@ -10,8 +10,9 @@
  *  2) 查询体验页把函数自动暴露成大模型工具（playground 读 toolDefinitions / executeByName）；
  *  3) 对象详情页对单个对象一键跑（同 1）。
  *
- * 实现是源码文本（async (ctx, input) => output 的函数体）：内置实现登记在 ../functions/ 下，场景包用 impl 键引用，
- * 导入时源码复制到 functionDef.source；页面上可改声明与源码（试跑 / 保存 / 恢复内置 / 新建 / 删除）。
+ * 实现是源码文本（async (ctx, input) => output 的函数体）：随场景包打包（functions/*.fn.js），声明用 source_file 引用，
+ * 导入时源码复制到 functionDef.source；页面上可改声明与源码（试跑 / 保存 / 恢复场景包版本 / 新建 / 删除）。
+ * 引擎目录不含任何场景的实现。
  * 声明与实现分离，后端解冻后同名 impl 可换成 Java 实现而声明不变。
  * 每次执行留痕 functionRun（输入 / 结论 / 耗时 / 成败），作为可观测埋点。
  */
@@ -21,7 +22,7 @@ import { canSee, resolveRole } from '../shared/accessPolicy'
 import { relatedObjects } from '../shared/related'
 import { asList, asMap, isBlank, isMap, objectOf, objectsOfType, propByApiName, propsOfType, sv, typeByApiName } from '../shared/repo'
 import { resolveVirtual } from '../shared/virtual'
-import { builtinSource, compile } from '../functions'
+import { compile } from '../functions'
 import { resolveGroups } from './objectSet'
 
 const INPUT_TYPES = new Set(['OBJECT_ID', 'OBJECT_SET', 'STRING', 'INT', 'DECIMAL', 'DATE', 'BOOL'])
@@ -30,6 +31,16 @@ const RUN_LOG_CAP = 200
 const MAX_CALL_DEPTH = 4
 
 /* ---------------- 元数据 ---------------- */
+
+/** 已登记场景包里同名函数的原版声明（含内联源码）；没有 = 自定义函数 */
+export function scenarioDecl(apiName) {
+  for (const item of db.scenarios.list()) {
+    const def = db.scenarios.get(item.code)
+    const hit = asList(def?.functions).find((x) => sv(x?.api_name) === apiName)
+    if (hit && !isBlank(hit.source)) return { code: item.code, decl: hit }
+  }
+  return null
+}
 
 /**
  * 把一份声明（场景包 JSON 或页面表单，snake_case）校验并归一成 functionDef 行字段。
@@ -43,13 +54,10 @@ export function normalizeDecl(decl, objectTypeByApiName) {
   const kind = decl.kind == null ? 'RULE' : sv(decl.kind)
   if (kind !== 'RULE' && kind !== 'MODEL') throw new BizError(`函数 ${apiName} 的 kind 只能是 RULE 或 MODEL`)
 
-  // 实现：优先取声明自带的 source；否则按 impl 键取内置源码
+  // 实现：声明自带的 source（场景包加载器已把 source_file 内联）
   const impl = isBlank(decl.impl) ? 'custom' : sv(decl.impl)
-  let source = decl.source == null ? null : String(decl.source)
-  if (source == null || source.trim() === '') {
-    source = builtinSource(impl)
-    if (source == null) throw new BizError(`函数 ${apiName} 引用了未登记的实现: ${impl}（或请直接提供 source）`)
-  }
+  const source = decl.source == null ? null : String(decl.source)
+  if (source == null || source.trim() === '') throw new BizError(`函数 ${apiName} 缺少实现源码（source）`)
   try {
     compile(source)
   } catch (e) {
@@ -108,10 +116,10 @@ export function normalizeDecl(decl, objectTypeByApiName) {
 }
 
 /** 场景包导入：登记一条函数声明。重名时跳过，返回 null */
-export function registerFunction(decl, objectTypeByApiName) {
-  const row = normalizeDecl(decl, objectTypeByApiName)
+export function registerFunction(decl, objectTypeByApiName, scenarioCode = null) {
+  const row = normalizeDecl({ ...decl, impl: scenarioCode ? `scenario:${scenarioCode}` : decl?.impl }, objectTypeByApiName)
   if (db.findOne('functionDef', (f) => f.apiName === row.apiName)) return null
-  return db.insert('functionDef', { ...row, status: 'ACTIVE' })
+  return db.insert('functionDef', { ...row, scenarioCode, status: 'ACTIVE' })
 }
 
 /** 页面新建 */
@@ -140,20 +148,14 @@ export function remove(apiName) {
 }
 
 /**
- * 恢复内置：源码回到打包的原版；声明若能在已登记的场景包里找到同名函数，也一并回到场景包版本。
- * 自定义函数（impl=custom）没有内置版本可恢复。
+ * 恢复场景包版本：声明与源码都回到已登记场景包里的原版。自定义函数没有原版可恢复。
  */
 export function reset(apiName) {
   const f = get(apiName)
-  const src = builtinSource(f.impl)
-  if (src == null) throw new BizError('这个函数不是内置的，没有可恢复的原版')
-  let decl = null
-  for (const item of db.scenarios.list()) {
-    const hit = asList(db.scenarios.get(item.code)?.functions).find((x) => sv(x?.api_name) === apiName)
-    if (hit) decl = hit
-  }
-  const row = decl ? normalizeDecl({ ...decl, source: src }) : { source: src }
-  db.update('functionDef', f.id, { ...row, status: 'ACTIVE' })
+  const hit = scenarioDecl(apiName)
+  if (!hit) throw new BizError('这个函数不来自场景包，没有可恢复的原版')
+  const row = normalizeDecl({ ...hit.decl, impl: `scenario:${hit.code}` })
+  db.update('functionDef', f.id, { ...row, scenarioCode: hit.code, status: 'ACTIVE' })
   invalidatePropertyCache()
   return describe(db.get('functionDef', f.id))
 }
@@ -179,8 +181,9 @@ export function describe(f) {
     }),
     output: db.clone(f.output) ?? null,
     source: f.source ?? null,
-    builtin: builtinSource(f.impl) != null,
-    modified: builtinSource(f.impl) != null && builtinSource(f.impl) !== f.source,
+    scenario_code: f.scenarioCode ?? scenarioDecl(f.apiName)?.code ?? null,
+    builtin: scenarioDecl(f.apiName) != null,
+    modified: scenarioDecl(f.apiName) != null && scenarioDecl(f.apiName).decl.source !== f.source,
   }
   if (f.objectTypeId != null) {
     const t = db.get('objectTypeDef', f.objectTypeId)
@@ -621,15 +624,15 @@ function backfillSources() {
   let n = 0
   for (const f of db.all('functionDef')) {
     if (f.source != null && String(f.source).trim() !== '') continue
-    const src = builtinSource(f.impl)
-    if (src != null) {
-      db.update('functionDef', f.id, { source: src })
+    const hit = scenarioDecl(f.apiName)
+    if (hit) {
+      db.update('functionDef', f.id, { source: hit.decl.source, scenarioCode: hit.code })
       n++
     }
   }
   if (n) {
     db.save()
-    console.info(`[functions] 已为 ${n} 个存量函数补上内置源码`)
+    console.info(`[functions] 已为 ${n} 个存量函数从场景包补上源码`)
   }
 }
 backfillSources()

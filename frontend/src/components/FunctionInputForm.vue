@@ -3,6 +3,11 @@
  * 函数输入表单：按函数声明的 inputs 渲染（对象选择 / 对象集 JSON / 数字 / 日期 / 开关 / 文本）。
  * 「函数」页的执行与编辑两个模式共用；form 由父组件持有（直接写入）。
  */
+import { ref } from 'vue'
+import * as api from '../api'
+import { useMetaStore } from '../stores/meta'
+
+const meta = useMetaStore()
 const props = defineProps({
   inputs: { type: Array, default: () => [] },
   form: { type: Object, required: true },
@@ -22,15 +27,31 @@ function setPreset(inp, preset) {
   props.form[inp.name] = JSON.stringify(preset)
 }
 
-/** 对象集的快捷预设：全部 + 该类型上有 ENUM 码表的首个字段的首个取值（通用，不写死场景） */
-function objectSetPresets(inp) {
-  const t = inp.object_type
-  const presets = [{ label: '全部', def: { type: t } }]
-  if (t === 'Equipment') {
-    presets.push({ label: '关键设备', def: { type: t, filter: [{ prop: 'criticality', op: 'eq', value: 'A' }] } })
-    presets.push({ label: '运行中', def: { type: t, filter: [{ prop: 'status', op: 'eq', value: '10' }] } })
+/**
+ * 对象集的快捷预设：全部 + 该类型第一个带码表的 ENUM 字段的各取值（按对象模型推出，不写死场景）。
+ * 码表来自属性定义，按类型缓存一次。
+ */
+const presetCache = ref({})
+async function loadPresets(typeApi) {
+  if (presetCache.value[typeApi]) return
+  presetCache.value[typeApi] = [{ label: '全部', def: { type: typeApi } }]
+  const t = meta.objectTypes.find((x) => x.apiName === typeApi)
+  if (!t) return
+  try {
+    const props = await api.listProperties(t.id)
+    const enumProp = props.find((p) => p.dataType === 'ENUM' && p.mode === 'MATERIALIZED' && p.transformConfig?.code_map)
+    if (!enumProp) return
+    const extra = Object.entries(enumProp.transformConfig.code_map)
+      .slice(0, 4)
+      .map(([code, label]) => ({ label: `${enumProp.displayName}=${label}`, def: { type: typeApi, filter: [{ prop: enumProp.apiName, op: 'eq', value: code }] } }))
+    presetCache.value = { ...presetCache.value, [typeApi]: [...presetCache.value[typeApi], ...extra] }
+  } catch {
+    /* 没有就只剩「全部」 */
   }
-  return presets
+}
+function objectSetPresets(inp) {
+  if (!presetCache.value[inp.object_type]) loadPresets(inp.object_type)
+  return presetCache.value[inp.object_type] || [{ label: '全部', def: { type: inp.object_type } }]
 }
 </script>
 
@@ -59,7 +80,7 @@ function objectSetPresets(inp) {
         <div class="presets">
           <el-tag v-for="p in objectSetPresets(inp)" :key="p.label" class="preset" effect="plain" @click="setPreset(inp, p.def)">{{ p.label }}</el-tag>
         </div>
-        <el-input v-model="form[inp.name]" type="textarea" :rows="2" placeholder='对象集定义 JSON，如 {"type":"Equipment","filter":[{"prop":"criticality","op":"eq","value":"A"}]}；留空 = 全部' />
+        <el-input v-model="form[inp.name]" type="textarea" :rows="2" :placeholder="`对象集定义 JSON，如 {&quot;type&quot;:&quot;${inp.object_type}&quot;,&quot;filter&quot;:[{&quot;prop&quot;:&quot;字段&quot;,&quot;op&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;原始码&quot;}]}；留空 = 全部`" />
       </div>
       <el-input-number v-else-if="inp.type === 'INT'" v-model="form[inp.name]" :step="1" :precision="0" controls-position="right" />
       <el-input-number v-else-if="inp.type === 'DECIMAL'" v-model="form[inp.name]" controls-position="right" />

@@ -329,7 +329,7 @@ function onSortChange({ prop, order }) {
           </div>
         </div>
       </div>
-      <div v-else class="agg-hint">例如：设备按「健康等级」看数量和平均健康分，缺陷按「所属设备」看数量。AI 问答里问「各装置有多少台设备」走的也是这个统计。</div>
+      <div v-else class="agg-hint">按一个字段分组看数量，或再选一个数值字段看平均 / 合计；可以沿关系按关联对象分组。AI 问答里的「有多少 / 分布」问题走的也是这个统计。</div>
     </el-card>
   </div>
 </template>

@@ -234,7 +234,7 @@ function doImport(code, def) {
   // 4.6 函数层：随场景包声明的函数（绑定到本包对象类型，或全局）
   let functionCount = 0
   for (const fm of asList(def.functions)) {
-    const created = registerFunction(fm, (apiName) => typeByApiName.get(apiName) || db.findOne('objectTypeDef', (x) => x.apiName === apiName))
+    const created = registerFunction(fm, (apiName) => typeByApiName.get(apiName) || db.findOne('objectTypeDef', (x) => x.apiName === apiName), code)
     if (created) functionCount++
   }
 

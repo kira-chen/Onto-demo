@@ -4,20 +4,24 @@
  * 通用部分从场景包自身推出来：表 = 各源系统的集合；字段 = 记录里出现过的键；
  * 字段的中文含义 / 码表 / 敏感级 = 本体模型里「取自这个源字段」的属性定义——
  * 所以任何场景包（含运行时导入的）都能看，不需要额外配置。
- * 个别场景可以再叠一层手写的增强信息（命名风格说明、剧情标记、跨系统叫法对照）。
+ * 场景包可以自带一份 presentation.json 再叠一层增强信息（命名风格说明、字段说明、剧情标记）。
  */
-import * as equipmentOps from './equipmentOpsMeta'
-
-const ENHANCED = { 'equipment-ops': equipmentOps }
-
-export const MARK_KINDS = equipmentOps.MARK_KINDS
+/** 预埋剧情的种类（通用词汇表；各场景包的 presentation.marks[].kind 引用这里的键） */
+export const MARK_KINDS = {
+  dq: { label: '数据质量', desc: '码表外的值、缺失值 → 告警、补规则、重放核销' },
+  norm: { label: '格式归一', desc: '带单位、带货币符号、日期格式混用 → 写入层自动归一' },
+  identity: { label: '身份合并', desc: '同一个对象在各系统里编码和叫法不同 → 强证据自动归户，其余人工确认' },
+  virtual: { label: '实时穿透', desc: '读时现取、短缓存、源不可用时降级显示最后值' },
+  alert: { label: '业务异常', desc: '演示剧情的主线数据' },
+}
 
 const tableId = (sys, coll) => `${sys}_${coll}`
 
 export function buildMeta(def) {
-  const extra = ENHANCED[def.code] || {}
-  const extraSystems = Object.fromEntries((extra.SYSTEMS || []).map((s) => [s.code, s]))
-  const extraTables = extra.TABLES || {}
+  // 场景包自带的展示元数据（presentation.json：命名风格、字段说明、预埋剧情），没有就全部按模型推导
+  const extra = def.presentation || {}
+  const extraSystems = Object.fromEntries((extra.systems || []).map((s) => [s.code, s]))
+  const extraTables = extra.tables || {}
 
   // 源字段 → 本体属性（用于给原始字段配中文含义、码表与敏感标记）
   const propBySource = {}
@@ -83,7 +87,6 @@ export function buildMeta(def) {
     systems,
     tables,
     data,
-    marks: extra.MARKS || [],
-    // 「按设备看全貌」这类跨系统对照视角，只有手写了对照关系的场景才有
+    marks: extra.marks || [],
   }
 }

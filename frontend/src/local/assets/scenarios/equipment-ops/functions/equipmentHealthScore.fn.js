@@ -17,6 +17,8 @@ const RULES = {
   grades: [[85, '健康'], [70, '关注'], [50, '预警'], [-1, '危险']],
 }
 const STATUS = { RUN: '10', STANDBY: '20', REPAIR: '30', SCRAPPED: '90' }
+/** 等级 → 页面上色（good / warn / bad / info） */
+const GRADE_TONE = { 健康: 'good', 关注: 'warn', 预警: 'bad', 危险: 'bad', 已报废: 'info', 无数据: 'info' }
 const DEFECT_OPEN = 'OSNO'
 const WO_REPAIR = new Set(['PM02', 'PM03'])
 
@@ -58,6 +60,7 @@ function scoreVib(r) {
     return {
       summary: `${name} 已报废，不参与健康评估`,
       result: { score: null, grade: '已报废', equipment: brief },
+      headline: [{ label: '等级', value: '已报废', tone: 'info' }],
       components: [],
       recommendations: [],
       notes,
@@ -235,6 +238,12 @@ function scoreVib(r) {
         ? `${name} 没有可用于评分的数据`
         : `${name} 健康分 ${total}（${grade}）${worst.length && worst[0].score < 85 ? '，主要拉低项：' + worst[0].name : ''}`,
     result: { score: total, grade, equipment: brief, as_of: asOf },
+    headline: [
+      { label: '健康分', value: total == null ? '无数据' : total, big: true },
+      { label: '等级', value: grade, tone: GRADE_TONE[grade] || 'info' },
+      { label: '评估日期', value: asOf },
+    ],
+    tones: GRADE_TONE,
     components,
     recommendations,
     notes,

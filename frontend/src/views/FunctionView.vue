@@ -11,7 +11,7 @@ import { relativeTime } from '../utils/format'
 /**
  * 函数计算：函数层的手动执行 + 在线编辑入口。
  * - 执行：按声明的输入自动生成表单（对象选择 / 对象集 JSON / 数字 / 日期），结果用 FunctionResult 渲染；
- * - 编辑：改声明（名称、说明、绑定类型、输入项、输出说明）和实现源码，可试跑（不保存）、保存、恢复内置、新建、删除。
+ * - 编辑：改声明（名称、说明、绑定类型、输入项、输出说明）和实现源码，可试跑（不保存）、保存、恢复场景包版本、新建、删除。
  * 查询体验页的 AI 用的是同一批函数（工具名 fn_<apiName>），这里改了它那边立刻生效。
  */
 
@@ -27,7 +27,7 @@ const INPUT_TYPES = [
 
 /** 新建函数的最小模板：按所选对象类型生成，读一个对象并返回它的字段 */
 function newSourceFor(typeApiName, inputName) {
-  const t = typeApiName || 'Equipment'
+  const t = typeApiName || 'ObjectType'
   const n = inputName || 'object_id'
   return `// 新函数 —— 实现源码。签名：async (ctx, input) => output
 // ctx 提供只读的本体访问（见「ctx 能做什么」），input 是按声明校验过的入参。
@@ -216,20 +216,6 @@ async function loadRuns(apiName) {
   }
 }
 
-function setPreset(inp, preset) {
-  form.value[inp.name] = JSON.stringify(preset)
-}
-
-function objectSetPresets(inp) {
-  const t = inp.object_type
-  const presets = [{ label: '全部', def: { type: t } }]
-  if (t === 'Equipment') {
-    presets.push({ label: '关键设备', def: { type: t, filter: [{ prop: 'criticality', op: 'eq', value: 'A' }] } })
-    presets.push({ label: '运行中', def: { type: t, filter: [{ prop: 'status', op: 'eq', value: '10' }] } })
-  }
-  return presets
-}
-
 function collectInput() {
   const input = {}
   for (const inp of selected.value?.inputs || []) {
@@ -381,7 +367,7 @@ async function save() {
 
 async function resetBuiltin() {
   try {
-    await ElMessageBox.confirm('会把声明和源码都恢复成场景包里的内置版本，当前修改丢弃。', '恢复内置', { confirmButtonText: '恢复', cancelButtonText: '取消', type: 'warning' })
+    await ElMessageBox.confirm('会把声明和源码都恢复成场景包里的原版，当前修改丢弃。', '恢复场景包版本', { confirmButtonText: '恢复', cancelButtonText: '取消', type: 'warning' })
   } catch {
     return
   }
@@ -391,7 +377,7 @@ async function resetBuiltin() {
     selected.value = functions.value.find((x) => x.api_name === f.api_name) || f
     draft.value = cloneDraft(selected.value)
     testResult.value = null
-    ElMessage.success('已恢复内置版本')
+    ElMessage.success('已恢复场景包版本')
   } catch (e) {
     /* 拦截器已提示 */
   }
@@ -435,7 +421,7 @@ function cancelEdit() {
       <!-- 左：函数清单 -->
       <aside class="side">
         <el-button type="primary" plain size="small" class="new-btn" @click="startCreate">+ 新建函数</el-button>
-        <el-empty v-if="!functions.length && !creating" :image-size="60" description="还没有函数。装入「炼化设备智能运维」场景包会带来四个，或者直接新建一个。" />
+        <el-empty v-if="!functions.length && !creating" :image-size="60" description="还没有函数。装入一个带函数声明的场景包，或者直接新建一个。" />
         <div v-for="g in grouped" :key="g.title" class="group">
           <div class="group-title">{{ g.title }}</div>
           <div
@@ -486,7 +472,7 @@ function cancelEdit() {
           <template v-if="mode === 'run' && selected">
             <div class="tag-row">
               <el-tag v-if="selected.object_type" size="small" type="warning" effect="plain">作用于 {{ selected.object_type_display }}</el-tag>
-              <el-tag size="small" type="info" effect="plain">{{ selected.builtin ? '内置 ' + selected.impl : '自定义实现' }}</el-tag>
+              <el-tag size="small" type="info" effect="plain">{{ selected.builtin ? '来自场景包 ' + selected.scenario_code : '自定义函数' }}</el-tag>
             </div>
             <FunctionInputForm :inputs="selected.inputs" :form="form" :object-options="objectOptions" :object-loading="objectLoading" />
             <div class="run-row">
@@ -496,7 +482,7 @@ function cancelEdit() {
             </div>
             <details class="source-view">
               <summary>查看实现源码（{{ (selected.source || '').split('\n').length }} 行，只读；要改请切到「编辑」）</summary>
-              <pre class="code-view">{{ selected.source || '（没有源码：这个函数的实现未登记，请到「编辑」里填写或恢复内置）' }}</pre>
+              <pre class="code-view">{{ selected.source || '（没有源码：请到「编辑」里填写，或恢复场景包版本）' }}</pre>
             </details>
           </template>
 
@@ -508,7 +494,7 @@ function cancelEdit() {
                   <el-input v-model="draft.api_name" :disabled="!creating" placeholder="如 equipmentHealthScore" />
                 </el-form-item>
                 <el-form-item label="显示名">
-                  <el-input v-model="draft.display_name" placeholder="如 设备健康评分" />
+                  <el-input v-model="draft.display_name" placeholder="给人看的名字" />
                 </el-form-item>
               </div>
               <el-form-item label="说明（给人也给 AI 看：AI 按它决定什么时候调用这个函数）">
@@ -605,7 +591,7 @@ function cancelEdit() {
               <el-button type="primary" :loading="saving" :disabled="!dirty && !creating" @click="save">{{ creating ? '创建' : '保存' }}</el-button>
               <el-button :loading="testing" :disabled="creating" @click="testRun">试跑（不保存，用执行页当前参数）</el-button>
               <el-button @click="checkSyntax">检查语法</el-button>
-              <el-button v-if="!creating && selected?.builtin" @click="resetBuiltin">恢复内置</el-button>
+              <el-button v-if="!creating && selected?.builtin" @click="resetBuiltin">恢复场景包版本</el-button>
               <el-button v-if="dirty" link @click="cancelEdit">放弃修改</el-button>
               <span class="spacer"></span>
               <el-button v-if="!creating" type="danger" plain @click="removeFunction">删除函数</el-button>

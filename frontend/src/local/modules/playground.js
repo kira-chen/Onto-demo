@@ -237,25 +237,25 @@ function baseTools() {
       function: {
         name: 'aggregate_objects',
         description:
-          '对一批对象做分组统计（数量 / 合计 / 平均 / 最大 / 最小），回答「各装置有多少台设备」「各关键等级的平均健康分」「未关闭缺陷按设备分布」这类问题。' +
-          '不能用实时字段分组或统计；函数算出的字段（如健康分、健康等级）可以。' +
-          'filter 只能用本类型字段；要按关联对象（如所在单元）筛选，用 path 从对方类型穿越：{"type":"Unit","filter":[…],"path":["Equipment.unit"]}，或者干脆用 group_by 分组一次看全。',
+          '对一批对象做分组统计（数量 / 合计 / 平均 / 最大 / 最小），回答「各……有多少」「按……分布」「各……的平均」这类问题。' +
+          '不能用实时字段分组或统计；函数算出的字段可以。' +
+          'filter 只能用本类型字段；要按关联对象筛选，用 path 从对方类型穿越：{"type":"<对方类型>","filter":[…],"path":["<本类型>.<关系名>"]}，或者干脆用 group_by 沿关系分组一次看全（"关系名.对方字段"）。',
         parameters: {
           type: 'object',
           properties: {
             definition: {
               type: 'object',
-              description: '对象集定义，如 {"type":"Defect","filter":[{"prop":"defect_status","op":"eq","value":"OSNO"}]}；可用 from/link 或 path 沿关系穿越',
+              description: '对象集定义，如 {"type":"<对象类型>","filter":[{"prop":"<字段>","op":"eq","value":"<原始码>"}]}；可用 from/link 或 path 沿关系穿越',
             },
             group_by: {
               type: 'array',
               items: { type: 'string' },
               description:
-                '分组字段，1 个或 2 个（两级分组一次算完，如 ["unit.name","health_grade"] = 各单元 × 各健康等级）。每个是本类型属性名，或「出边关系.对方属性」一跳；不传 = 不分组',
+                '分组字段，1 个或 2 个（两级分组一次算完，如 ["<关系名>.<对方字段>","<本类型字段>"]）。每个是本类型属性名，或「出边关系.对方属性」一跳；不传 = 不分组',
             },
             metrics: {
               type: 'array',
-              description: '指标列表，如 [{"func":"count"},{"func":"avg","prop":"health_score"}]；不传 = 数量',
+              description: '指标列表，如 [{"func":"count"},{"func":"avg","prop":"<数值字段>"}]；不传 = 数量',
               items: { type: 'object', properties: { func: { type: 'string', enum: ['count', 'sum', 'avg', 'max', 'min'] }, prop: { type: 'string' } } },
             },
           },

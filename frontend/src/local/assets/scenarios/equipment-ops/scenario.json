@@ -1345,8 +1345,8 @@
       "params_from": {
         "function": "defectWorkOrderAdvice",
         "map": {
-          "order_type": "result.suggested_order.order_type",
-          "fault_desc": "result.suggested_order.fault_desc"
+          "order_type": "draft.params.order_type",
+          "fault_desc": "draft.params.fault_desc"
         }
       },
       "effect": {
@@ -1388,8 +1388,6 @@
       "api_name": "equipmentHealthScore",
       "display_name": "设备健康评分",
       "object_type": "Equipment",
-      "kind": "RULE",
-      "impl": "equipmentOps.healthScore",
       "description": "综合实时振动 / 轴承温度 / 未关闭缺陷 / 近 90 天工单 / 近 30 天点检异常五项，加权算出 0~100 的健康分与等级（健康 / 关注 / 预警 / 危险），每项都附依据。",
       "inputs": [
         {
@@ -1409,14 +1407,13 @@
       ],
       "output": {
         "description": "result.score 健康分、result.grade 等级、components 五项分项得分与依据、recommendations 处置建议"
-      }
+      },
+      "source_file": "functions/equipmentHealthScore.fn.js"
     },
     {
       "api_name": "maintenancePriorityRanking",
       "display_name": "检修优先级排序",
       "object_type": "Equipment",
-      "kind": "RULE",
-      "impl": "equipmentOps.priorityRanking",
       "description": "对一批设备逐台算健康分，再按关键等级加权成优先级，回答「先修哪台」。不传对象集就是全部设备。",
       "inputs": [
         {
@@ -1443,14 +1440,13 @@
       ],
       "output": {
         "description": "rows 按优先级排序的设备清单（健康分、等级、优先级、主要原因），result.top 前几名设备名"
-      }
+      },
+      "source_file": "functions/maintenancePriorityRanking.fn.js"
     },
     {
       "api_name": "sparePartGapForecast",
       "display_name": "备件缺口预测",
       "object_type": "SparePart",
-      "kind": "RULE",
-      "impl": "equipmentOps.sparePartGap",
       "description": "按适配机型把备件对到在用设备，用近一年纠正性 / 抢修工单频次估算消耗率，推算未来 N 天的需求与缺口、可支撑天数和风险等级。",
       "inputs": [
         {
@@ -1477,14 +1473,13 @@
       ],
       "output": {
         "description": "rows 每种备件的可用 / 安全库存 / 预计需求 / 缺口 / 可支撑天数 / 风险，result.at_risk 有风险的种数"
-      }
+      },
+      "source_file": "functions/sparePartGapForecast.fn.js"
     },
     {
       "api_name": "defectWorkOrderAdvice",
       "display_name": "缺陷是否开单建议",
       "object_type": "Defect",
-      "kind": "RULE",
-      "impl": "equipmentOps.defectAdvice",
       "description": "对一条缺陷给出处置建议：立即开单 / 建议开单 / 合并到在途工单 / 继续观察 / 无需处理。依据缺陷等级、挂起天数、设备关键等级与健康分、同设备在途工单与作业票查重；建议开单时附工单草稿。",
       "inputs": [
         {
@@ -1503,7 +1498,8 @@
       ],
       "output": {
         "description": "result.advice 建议、result.reasons 理由、result.suggested_order 工单草稿（设备号 / 工单类型 / 描述 / 优先级）、triggers 继续观察时的再评估触发条件"
-      }
+      },
+      "source_file": "functions/defectWorkOrderAdvice.fn.js"
     }
   ],
   "sample_questions": [
@@ -1511,5 +1507,6 @@
     "油浆泵A 那条「泵体振动上升」的缺陷要不要开检修单？",
     "未来三个月哪些备件会不够用？",
     "常压塔底泵A 现在的健康状况怎么样？"
-  ]
+  ],
+  "presentation_file": "presentation.json"
 }

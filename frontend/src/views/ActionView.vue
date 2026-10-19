@@ -84,7 +84,7 @@ function goObject(type, id) {
 
 <template>
   <div v-loading="loading" class="act-page">
-    <el-empty v-if="!loading && !actions.length" description="还没有动作。装入「炼化设备智能运维」场景包会带来两个（变更设备状态、按缺陷生成工单）。" />
+    <el-empty v-if="!loading && !actions.length" description="还没有动作。装入一个带动作声明的场景包，或在场景包 JSON 的 action_types 里声明。" />
 
     <div v-else class="layout">
       <aside class="side">

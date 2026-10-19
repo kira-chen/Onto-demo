@@ -10,7 +10,7 @@ assert(rk.output.rows[0].equipment === '常压塔底泵A' && rk.output.result.ev
 const sp = await call('POST', '/api/functions/sparePartGapForecast/execute', { input: { horizon_days: 90, as_of: AS_OF } })
 assert(sp.output.result.evaluated === 36 && sp.output.result.at_risk === 24, `36 种备件 24 种有风险（实际 ${sp.output.result.at_risk}）`)
 const d = await call('POST', '/api/functions/defectWorkOrderAdvice/execute', { input: { defect_id: '200034093', as_of: AS_OF } })
-assert(d.output.result.advice === '建议开单' && d.output.result.suggested_order?.order_type === 'PM02', `油浆泵A 缺陷建议开单 PM02`)
+assert(d.output.result.advice === '建议开单' && d.output.draft?.params?.order_type === 'PM02', `油浆泵A 缺陷建议开单 PM02`)
 await expectErr('缺必填', 'POST', '/api/functions/equipmentHealthScore/execute', { input: {} })
 await expectErr('对象集类型不符', 'POST', '/api/functions/maintenancePriorityRanking/execute', { input: { object_set: { type: 'Defect' } } })
 // 编辑链路
@@ -22,7 +22,7 @@ await expectErr('语法错误', 'POST', '/api/functions/equipmentHealthScore/tes
 await call('PUT', '/api/functions/equipmentHealthScore', { ...f, source: edited })
 assert((await call('GET', '/api/functions/equipmentHealthScore')).modified === true, '保存后标记已改')
 const r = await call('POST', '/api/functions/equipmentHealthScore/reset')
-assert(r.modified === false, '恢复内置')
+assert(r.modified === false && r.scenario_code === 'equipment-ops', '恢复场景包版本')
 const runs = await call('GET', '/api/function-runs?apiName=equipmentHealthScore&limit=3')
 assert(runs.some((x) => x.output != null), '顶层执行留痕带完整结果')
 await call('POST', '/api/scenarios/equipment-ops/uninstall')

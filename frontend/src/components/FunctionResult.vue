@@ -14,7 +14,7 @@ const props = defineProps({
   run: { type: Object, required: true },
   /** 紧凑模式（对象详情页内嵌） */
   compact: { type: Boolean, default: false },
-  /** 能承接 result.suggested_order 草稿的动作（父组件按动作声明的 params_from 匹配出来），有则显示「按这个草稿开单」 */
+  /** 能承接 draft.params 的动作（父组件按动作声明的 params_from 匹配出来），有则显示「按这个草稿…」按钮 */
   draftAction: { type: Object, default: null },
 })
 const emit = defineEmits(['use-draft'])
@@ -23,24 +23,21 @@ const router = useRouter()
 const out = computed(() => props.run?.output || {})
 const meta = computed(() => props.run?.meta || {})
 
-const GRADE_TYPE = { 健康: 'success', 关注: 'warning', 预警: 'danger', 危险: 'danger', 正常: 'success', 关注中: 'warning', 紧急: 'danger', 已低于安全库存: 'danger' }
-const ADVICE_TYPE = { 立即开单: 'danger', 建议开单: 'warning', 合并到在途工单: 'primary', 继续观察: 'info', 无需处理: 'success', 待归户: 'warning' }
+/** 函数声明的语气 → Element 标签类型；函数不给语气时不上色 */
+const TONE_TYPE = { good: 'success', warn: 'warning', bad: 'danger', info: 'info' }
+const tones = computed(() => out.value.tones || {})
+function toneOf(value) {
+  const t = tones.value[String(value)]
+  return t ? TONE_TYPE[t] || 'info' : null
+}
 
-/** 主结果里值得单独摆出来的标量（score / grade / advice …） */
-const headline = computed(() => {
-  const r = out.value.result || {}
-  const items = []
-  if (r.score != null) items.push({ label: '健康分', value: r.score, big: true })
-  if (r.grade) items.push({ label: '等级', value: r.grade, tag: GRADE_TYPE[r.grade] || 'info' })
-  if (r.advice) items.push({ label: '建议', value: r.advice, tag: ADVICE_TYPE[r.advice] || 'info' })
-  if (r.evaluated != null) items.push({ label: '参与评估', value: r.evaluated })
-  if (r.at_risk != null) items.push({ label: '有风险', value: r.at_risk, tag: r.at_risk > 0 ? 'danger' : 'success' })
-  if (r.health_score != null) items.push({ label: '设备健康分', value: r.health_score })
-  if (r.as_of) items.push({ label: '评估日期', value: r.as_of })
-  return items
-})
+/** 头部：由函数的 headline 声明 */
+const headline = computed(() =>
+  (out.value.headline || []).map((h) => ({ label: h.label, value: h.value, big: !!h.big, tag: h.tone ? TONE_TYPE[h.tone] || 'info' : null }))
+)
 
-const suggestedOrder = computed(() => out.value.result?.suggested_order || null)
+/** 可喂给动作的参数草稿（函数输出 draft） */
+const draft = computed(() => out.value.draft || null)
 
 function scoreType(s) {
   if (s == null) return 'info'
@@ -50,8 +47,7 @@ function scoreType(s) {
 }
 
 function rowTagType(col, v) {
-  if (col === 'grade' || col === 'risk') return GRADE_TYPE[v] || 'info'
-  return null
+  return typeof v === 'string' ? toneOf(v) : null
 }
 
 function goObject(type, id) {
@@ -115,17 +111,14 @@ const rowType = computed(() => {
       <div v-if="rowType" class="hint">点一行可跳到该对象的详情</div>
     </div>
 
-    <!-- 工单草稿 -->
-    <div v-if="suggestedOrder" class="block">
+    <!-- 参数草稿（可直接喂给动作） -->
+    <div v-if="draft" class="block">
       <div class="block-title">
-        工单草稿（建议开单时给出）
-        <el-button v-if="draftAction" size="small" type="primary" class="draft-btn" @click="emit('use-draft', suggestedOrder)">按这个草稿{{ draftAction.display_name }} →</el-button>
+        {{ draft.title || '建议的处置参数' }}
+        <el-button v-if="draftAction" size="small" type="primary" class="draft-btn" @click="emit('use-draft', draft.params)">按这个草稿{{ draftAction.display_name }} →</el-button>
       </div>
       <div class="kv">
-        <div><span class="k">设备</span>{{ suggestedOrder.equipment }}（{{ suggestedOrder.eq_no }}）</div>
-        <div><span class="k">工单类型</span>{{ suggestedOrder.order_type_label }}（{{ suggestedOrder.order_type }}）</div>
-        <div><span class="k">优先级</span>{{ suggestedOrder.priority }}</div>
-        <div><span class="k">描述</span>{{ suggestedOrder.fault_desc }}</div>
+        <div v-for="f in draft.fields || []" :key="f.label"><span class="k">{{ f.label }}</span>{{ f.value }}</div>
       </div>
     </div>
 

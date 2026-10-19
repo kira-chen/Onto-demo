@@ -87,6 +87,12 @@ function num(v) {
           .join('、')}${risky.length > 3 ? ' 等' : ''}`
       : `${rows.length} 种备件在未来 ${horizon} 天内库存都够用`,
     result: { evaluated: rows.length, at_risk: risky.length, horizon_days: horizon, as_of: asOf },
+    headline: [
+      { label: '评估备件', value: rows.length },
+      { label: '有风险', value: risky.length, tone: risky.length ? 'bad' : 'good' },
+      { label: '预测天数', value: horizon },
+    ],
+    tones: { 已低于安全库存: 'bad', 紧急: 'bad', 关注: 'warn', 正常: 'good' },
     columns: [
       { key: 'part', label: '备件' },
       { key: 'fit_model', label: '适配机型' },

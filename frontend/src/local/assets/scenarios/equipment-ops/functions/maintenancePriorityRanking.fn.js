@@ -62,6 +62,12 @@ const STATUS = { SCRAPPED: '90' }
       ? `${rows.length} 台设备参与排序，最该先修的是 ${top[0].equipment}（优先级 ${top[0].priority_score}，健康分 ${top[0].health_score}）`
       : '没有可排序的设备',
     result: { evaluated: rows.length, as_of: asOf, top: top.map((r) => r.equipment) },
+    headline: [
+      { label: '参与评估', value: rows.length },
+      { label: '第一位', value: top[0]?.equipment ?? '—', tone: top[0] ? (top[0].grade === '健康' ? 'good' : top[0].grade === '关注' ? 'warn' : 'bad') : 'info' },
+      { label: '评估日期', value: asOf },
+    ],
+    tones: { 健康: 'good', 关注: 'warn', 预警: 'bad', 危险: 'bad' },
     columns: [
       { key: 'rank', label: '#' },
       { key: 'equipment', label: '设备' },

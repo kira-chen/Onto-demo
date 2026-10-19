@@ -9,6 +9,8 @@ const RULES = {
 const STATUS = { REPAIR: '30' }
 const DEFECT_OPEN = 'OSNO'
 const WO_OPEN = new Set(['REL', 'WIP'])
+/** 建议 → 页面上色 */
+const ADVICE_TONE = { 立即开单: 'bad', 建议开单: 'warn', 合并到在途工单: 'info', 继续观察: 'info', 无需处理: 'good', 待归户: 'warn' }
 
   const asOf = input.as_of || ctx.today
   const defect = ctx.object('Defect', input.defect_id)
@@ -31,7 +33,8 @@ const WO_OPEN = new Set(['REL', 'WIP'])
   if (String(dp.defect_status) !== DEFECT_OPEN) {
     return {
       summary: `缺陷「${desc}」已关闭，无需开单`,
-      result: { advice: '无需处理', defect: brief, equipment: null, suggested_order: null },
+      result: { advice: '无需处理', defect: brief, equipment: null },
+      headline: [{ label: '建议', value: '无需处理', tone: 'good' }],
       evidence,
       triggers: [],
       recommendations: [],
@@ -41,7 +44,8 @@ const WO_OPEN = new Set(['REL', 'WIP'])
   if (!eq) {
     return {
       summary: `缺陷「${desc}」关联不到设备（设备号 ${dp.eq_no ?? '空'}），先到身份合并里把它认到设备上`,
-      result: { advice: '待归户', defect: brief, equipment: null, suggested_order: null },
+      result: { advice: '待归户', defect: brief, equipment: null },
+      headline: [{ label: '建议', value: '待归户', tone: 'warn' }],
       evidence,
       triggers: [],
       recommendations: ['到「身份合并」确认该缺陷的设备归属后再评估'],
@@ -131,25 +135,34 @@ const WO_OPEN = new Set(['REL', 'WIP'])
   }
   if (openPermit.length) notes.push('同设备有未关闭作业票，若开单可沿用其作业窗口')
 
-  const suggested =
+  // 可直接喂给动作的参数草稿：params 的键与动作参数名对齐，fields 给人看
+  const faultDesc = `[缺陷 ${defect.ontologyId}] ${desc}`
+  const draft =
     orderType == null
       ? null
       : {
-          eq_no: eq.ontologyId,
-          equipment: eqName,
-          order_type: orderType,
-          order_type_label: ctx.label('WorkOrder', 'order_type', orderType),
-          priority,
-          fault_desc: `[缺陷 ${defect.ontologyId}] ${desc}`,
+          title: '工单草稿',
+          fields: [
+            { label: '设备', value: `${eqName}（${eq.ontologyId}）` },
+            { label: '工单类型', value: `${ctx.label('WorkOrder', 'order_type', orderType)}（${orderType}）` },
+            { label: '优先级', value: priority },
+            { label: '描述', value: faultDesc },
+          ],
+          params: { order_type: orderType, fault_desc: faultDesc },
         }
   const recommendations = []
-  if (suggested) recommendations.push(`按「${suggested.order_type_label}」开单：${suggested.fault_desc}（扩展功能第 10 条落地后可由动作直接生成）`)
+  if (draft) recommendations.push(`按「${ctx.label('WorkOrder', 'order_type', orderType)}」开单：${faultDesc}`)
   if (advice === '合并到在途工单') recommendations.push(`联系 ${openWo[0].props?.responsible ? '负责人 ' + openWo[0].props.responsible : '工单负责人'}，把缺陷纳入检修范围`)
   if (advice === '继续观察') recommendations.push('加入下次点检关注项，触发条件满足时再评估')
 
   return {
     summary: `缺陷「${desc}」（${levelLabel}，${eqName}）：${advice}${orderType ? '，' + ctx.label('WorkOrder', 'order_type', orderType) : ''}。${reasons[0] || ''}`,
-    result: { advice, reasons, defect: brief, equipment: eqBrief, health_score: health.result.score, suggested_order: suggested },
+    result: { advice, reasons, defect: brief, equipment: eqBrief, health_score: health.result.score },
+    headline: [
+      { label: '建议', value: advice, tone: ADVICE_TONE[advice] || 'info' },
+      { label: '设备健康分', value: health.result.score == null ? '无数据' : `${health.result.score}（${health.result.grade}）` },
+    ],
+    draft,
     evidence,
     triggers,
     recommendations,
