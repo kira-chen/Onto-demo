@@ -39,6 +39,7 @@ function emptyForm() {
     deriveFormula: '',
     freshnessSlaS: null,
     isRequired: false,
+    sensitivity: 'PUBLIC',
     sortOrder: 0,
   }
 }
@@ -60,17 +61,39 @@ const unknownPolicy = ref('ALERT')
 const observedApi = ref([]) // 编辑已有属性时来自 observed-values 接口
 
 // ---- 虚拟：试跑一次 ----
-const sampleParamsText = ref('{"sku": "P-8801"}')
+const sampleParamsText = ref('{}')
+const sampleParamsTouched = ref(false)
 const resolverResult = ref(null)
 const resolverTesting = ref(false)
 
 // ---- 派生：试算 ----
-const deriveVarsText = ref('{"qty": 20}')
+const deriveVarsText = ref('{}')
+const deriveVarsTouched = ref(false)
 const deriveResult = ref(null)
 const deriveTesting = ref(false)
 
 const saving = ref(false)
 const isEdit = computed(() => !!props.property?.id)
+
+/** 试取参数：按取数地址里的 {占位符} 生成，用户改过就不再覆盖 */
+watch(
+  () => form.resolverConfig.call,
+  (call) => {
+    if (sampleParamsTouched.value) return
+    const names = [...String(call || '').matchAll(/\{([A-Za-z0-9_]+)\}/g)].map((m) => m[1]).filter((n) => n !== 'ontology_id')
+    sampleParamsText.value = JSON.stringify(Object.fromEntries(names.map((n) => [n, ''])))
+  }
+)
+/** 试算变量：按公式里出现的字段名生成（聚合函数名除外），默认值 1 */
+const FORMULA_KEYWORDS = new Set(['count', 'sum', 'avg', 'max', 'min', 'where'])
+watch(
+  () => form.deriveFormula,
+  (f) => {
+    if (deriveVarsTouched.value) return
+    const names = [...new Set([...String(f || '').matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)].map((m) => m[0]).filter((n) => !FORMULA_KEYWORDS.has(n)))]
+    deriveVarsText.value = JSON.stringify(Object.fromEntries(names.map((n) => [n, 1])))
+  }
+)
 
 watch(
   () => props.modelValue,
@@ -88,8 +111,10 @@ async function init() {
   unknownPolicy.value = 'ALERT'
   resolverResult.value = null
   deriveResult.value = null
-  sampleParamsText.value = '{"sku": "P-8801"}'
-  deriveVarsText.value = '{"qty": 20}'
+  sampleParamsText.value = '{}'
+  deriveVarsText.value = '{}'
+  sampleParamsTouched.value = false
+  deriveVarsTouched.value = false
 
   const p = props.property
   if (p) {
@@ -110,6 +135,7 @@ async function init() {
       deriveFormula: p.deriveFormula || '',
       freshnessSlaS: p.freshnessSlaS ?? null,
       isRequired: !!p.isRequired,
+      sensitivity: p.sensitivity || 'PUBLIC',
       sortOrder: p.sortOrder ?? 0,
     })
     unknownPolicy.value = p.transformConfig?.unknown_policy || 'ALERT'
@@ -266,6 +292,7 @@ async function save() {
     dataType: form.dataType,
     mode: form.mode,
     isRequired: form.isRequired,
+    sensitivity: form.sensitivity,
     sortOrder: form.sortOrder,
     freshnessSlaS: form.freshnessSlaS,
     sourceSystemId: null,
@@ -343,9 +370,7 @@ async function save() {
         <el-col :span="12">
           <el-form-item label="必填">
             <el-switch v-model="form.isRequired" />
-            <span class="inline-gap" />
-            排序
-            <el-input-number v-model="form.sortOrder" :min="0" size="small" class="inline-num" />
+            <div class="field-hint">必填字段同步时为空会记一条数据问题。</div>
           </el-form-item>
         </el-col>
       </el-row>
@@ -399,11 +424,6 @@ async function save() {
               <el-select v-model="form.sourceField" placeholder="选择表里的字段" filterable style="width: 100%">
                 <el-option v-for="f in fieldOptions" :key="f" :label="f" :value="f" />
               </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="新鲜度要求(秒)">
-              <el-input-number v-model="form.freshnessSlaS" :min="0" placeholder="最长隔多少秒要更新一次" style="width: 100%" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -468,7 +488,7 @@ async function save() {
         </el-row>
         <el-form-item label="试取一次">
           <div class="test-line">
-            <el-input v-model="sampleParamsText" placeholder='样例参数（JSON），如 {"sku": "P-8801"}' class="test-input" />
+            <el-input v-model="sampleParamsText" placeholder="样例参数（JSON），按取数地址里的占位符自动生成" class="test-input" @input="sampleParamsTouched = true" />
             <el-button type="primary" plain :loading="resolverTesting" @click="runResolverTest">试取一次</el-button>
           </div>
           <div v-if="resolverResult" class="test-result">
@@ -497,7 +517,7 @@ async function save() {
         </el-form-item>
         <el-form-item label="试算">
           <div class="test-line">
-            <el-input v-model="deriveVarsText" placeholder='样例数字（JSON），如 {"qty": 20}' class="test-input" />
+            <el-input v-model="deriveVarsText" placeholder="样例数字（JSON），按公式里的字段自动生成" class="test-input" @input="deriveVarsTouched = true" />
             <el-button type="primary" plain :loading="deriveTesting" @click="runDeriveTest">用样例数字算一下</el-button>
           </div>
           <div v-if="deriveResult" class="test-result">
@@ -566,6 +586,12 @@ async function save() {
   margin-top: var(--space-1);
   font-size: var(--fs-xs);
   color: var(--c-text-muted);
+}
+.field-hint {
+  margin-top: var(--space-1);
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
+  line-height: 1.5;
 }
 .sample-box {
   width: 100%;

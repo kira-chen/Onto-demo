@@ -419,12 +419,14 @@ async function publish() {
     const names = (r.object_types || []).join('、')
     const taskCount = Array.isArray(r.sync_tasks) ? r.sync_tasks.length : r.sync_tasks || 0
     ElMessageBox.confirm(
-      `已建好并启用：${names}（含 ${taskCount} 个同步任务）。去『数据同步』页把数据抓进来吧`,
+      `已建好并启用：${names}（含 ${taskCount} 个同步任务）。接下来到「数据接入」把数据抓进来，或先到「业务对象」看看生成的模型。`,
       '启用成功',
-      { type: 'success', confirmButtonText: '去数据同步', cancelButtonText: '留在这里' }
+      { type: 'success', confirmButtonText: '去数据接入', cancelButtonText: '去业务对象', distinguishCancelAndClose: true }
     )
       .then(() => router.push('/sync'))
-      .catch(() => {})
+      .catch((action) => {
+        if (action === 'cancel') router.push('/modeling')
+      })
   } catch (e) {
     /* 拦截器已提示（message 会说明缺什么） */
   } finally {
@@ -511,7 +513,7 @@ function applyRaw() {
               type="warning"
               :closable="false"
               show-icon
-              title="还没配置 AI，将用内置规则引擎生成初稿（只做机械推断）。配置方法见 backend/config/application-local.yml.example"
+              title="还没配置 AI，将用内置规则引擎生成初稿（只做机械推断）。配置方法：本地模式见 frontend/.env.local.example，后端模式见 backend/config/application-local.yml.example"
               class="status-tip"
             />
 
@@ -578,7 +580,7 @@ function applyRaw() {
                 type="info"
                 :closable="false"
                 show-icon
-                title="这个模型已经启用过。再次启用会因对象重名失败；要重来请先在顶栏『清空重来』"
+                title="这个模型已经启用过。再次启用会因对象重名失败；要重来，先到「业务对象」页删掉同名对象"
                 class="status-tip"
               />
 
@@ -601,7 +603,7 @@ function applyRaw() {
 
               <!-- 假设清单 -->
               <el-collapse v-if="assumptions.length" :model-value="['assumptions']" class="assume-collapse">
-                <el-collapse-item name="assumptions" title="AI 的假设，请逐条确认">
+                <el-collapse-item name="assumptions" title="AI 的假设（请人工核对，有出入的直接在下面的模型里改）">
                   <ul class="assume-list">
                     <li v-for="(a, i) in assumptions" :key="i">{{ a }}</li>
                   </ul>

@@ -1,11 +1,14 @@
 import http from './http'
 
-// ---------- 演示数据 / 场景包 ----------
-export const loadExample = () => http.post('/api/demo/load-example')
-export const resetDemo = () => http.post('/api/demo/reset')
+// ---------- 场景包 ----------
 export const listScenarios = () => http.get('/api/scenarios')
 export const importScenario = (code) => http.post(`/api/scenarios/${code}/import`)
-export const importScenarioJson = (def) => http.post('/api/scenarios/import-json', def)
+// 以下仅本地数据模式提供（后端冻结，无对应接口）
+export const getScenario = (code) => http.get(`/api/scenarios/${code}`)
+export const saveScenarioCollection = (code, sys, collection, records) =>
+  http.put(`/api/scenarios/${code}/collections/${sys}/${collection}`, { records })
+export const resetScenarioData = (code) => http.post(`/api/scenarios/${code}/reset-data`)
+export const uninstallScenario = (code) => http.post(`/api/scenarios/${code}/uninstall`)
 
 // ---------- 源系统 ----------
 export const listSourceSystems = () => http.get('/api/source-systems')
@@ -39,6 +42,9 @@ export const testDerive = (data) => http.post('/api/derive/test', data)
 export const identityStats = () => http.get('/api/identity/stats')
 export const identityCandidates = () => http.get('/api/identity/candidates')
 export const decideCandidate = (id, data) => http.post(`/api/identity/candidates/${id}/decide`, data)
+// 待确认卡片里按关键词找对象（仅本地数据模式）
+export const searchCandidateObjects = (id, q) =>
+  http.get(`/api/identity/candidates/${id}/search-objects`, { params: { q } })
 export const identityLedger = (objectTypeId) => http.get('/api/identity/ledger', { params: { objectTypeId } })
 export const addAlias = (data) => http.post('/api/identity/aliases', data)
 export const deleteAlias = (id) => http.delete(`/api/identity/aliases/${id}`)
@@ -50,6 +56,12 @@ export const getObject = (typeApiName, ontologyId) =>
 export const refreshObjectProp = (typeApiName, ontologyId, propApiName) =>
   http.post(`/api/objects/${typeApiName}/${encodeURIComponent(ontologyId)}/refresh/${propApiName}`)
 export const searchObjects = (q) => http.get('/api/search', { params: { q } })
+
+// ---------- 对象集（Object Set）----------
+export const resolveObjectSet = (definition, page = 1, size = 20) =>
+  http.post('/api/object-sets/resolve', { definition, page, size })
+
+// ---------- AI 取数视图 ----------
 export const agentView = (typeApiName, ontologyId) =>
   http.get(`/api/ontology/objects/${typeApiName}/${encodeURIComponent(ontologyId)}`)
 
@@ -68,7 +80,38 @@ export const listSyncTasks = () => http.get('/api/sync-tasks')
 export const createSyncTask = (data) => http.post('/api/sync-tasks', data)
 export const updateSyncTask = (id, data) => http.put(`/api/sync-tasks/${id}`, data)
 export const runSyncTask = (id) => http.post(`/api/sync-tasks/${id}/run`)
+// 清空增量水位：下一轮整表重拉（taskId 省略 = 所有任务）
+export const resetSyncWatermark = (taskId) => http.post('/api/sync-tasks/reset-watermark', { taskId })
 export const listSyncRuns = (taskId) => http.get('/api/sync-runs', { params: taskId ? { taskId } : {} })
 export const listDqAlerts = (status) => http.get('/api/dq-alerts', { params: status ? { status } : {} })
 export const replayDqAlert = (id) => http.post(`/api/dq-alerts/${id}/replay`)
 export const listVirtualFetchLogs = () => http.get('/api/virtual-fetch-logs')
+
+// ---------- AI 问答（playground） ----------
+export const playgroundStatus = () => http.get('/api/playground/status')
+export const playgroundQuery = (query) =>
+  http.post('/api/playground/query', { query }, { timeout: 300000 })
+
+// ---------- 函数层（仅本地数据模式提供，后端冻结无对应接口） ----------
+export const listFunctions = (objectType) => http.get('/api/functions', { params: objectType ? { objectType } : {} })
+export const getFunction = (apiName) => http.get(`/api/functions/${apiName}`)
+export const executeFunction = (apiName, input, performedBy = 'FDE') =>
+  http.post(`/api/functions/${apiName}/execute`, { input, performed_by: performedBy }, { timeout: 120000 })
+export const createFunction = (decl) => http.post('/api/functions', decl)
+export const updateFunction = (apiName, decl) => http.put(`/api/functions/${apiName}`, decl)
+export const deleteFunction = (apiName) => http.delete(`/api/functions/${apiName}`)
+export const resetFunction = (apiName) => http.post(`/api/functions/${apiName}/reset`)
+export const testFunction = (apiName, source, input) =>
+  http.post(`/api/functions/${apiName}/test`, { source, input }, { timeout: 120000 })
+export const checkFunctionSource = (apiName, source) => http.post(`/api/functions/${apiName}/check`, { source })
+export const listFunctionRuns = (apiName, limit = 30) =>
+  http.get('/api/function-runs', { params: { ...(apiName ? { apiName } : {}), limit } })
+
+// ---------- 动作层 ----------
+export const listActions = (objectType) => http.get('/api/action-types', { params: objectType ? { objectType } : {} })
+export const applyAction = (apiName, body) => http.post(`/api/actions/${apiName}/apply`, body, { timeout: 120000 })
+export const listObjectEdits = (typeApiName, ontologyId) =>
+  http.get(`/api/objects/${typeApiName}/${encodeURIComponent(ontologyId)}/edits`)
+// 仅本地数据模式：按动作查审计
+export const listActionEdits = (action, limit = 50) =>
+  http.get('/api/ontology-edits', { params: { ...(action ? { action } : {}), limit } })

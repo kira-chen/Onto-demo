@@ -2,122 +2,80 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import * as api from './api'
 import { useMetaStore } from './stores/meta'
 import ThemeToggle from './components/ThemeToggle.vue'
+import { USE_LOCAL } from './api/http'
+import { clearAllLocalState, exportAllLocalState } from './local/persist'
 
 const route = useRoute()
 const meta = useMetaStore()
 
-const navs = [
-  { path: '/sources', label: '数据来源', idx: '1' },
-  { path: '/modeling', label: '业务对象', idx: '2' },
-  { path: '/identity', label: '身份合并', idx: '3' },
-  { path: '/objects', label: '对象查询', idx: '4' },
-  { path: '/sync', label: '数据同步', idx: '5' },
+/**
+ * 侧边栏按本体分层组织（2026-10-19 重排）：
+ *   ① 数据接入（场景包 → 数据接入 → 身份合并）→ ② 本体模型（语义层）→ ③ 本体使用（动力层与消费）→ ④ 其他。
+ * item.path 走路由；item.action 触发本页动作（本地数据对话框）。
+ */
+const navSections = [
+  {
+    title: '① 数据接入',
+    items: [
+      { path: '/scenarios', label: '场景包', idx: '1' },
+      { path: '/sync', label: '数据接入', idx: '2' },
+      { path: '/identity', label: '身份合并', idx: '3' },
+    ],
+  },
+  {
+    title: '② 本体模型',
+    items: [
+      { path: '/modeling', label: '业务对象', idx: '4' },
+      { path: '/ai-modeling', label: 'AI 建模', idx: '✨' },
+    ],
+  },
+  {
+    title: '③ 本体使用',
+    items: [
+      { path: '/objects', label: '对象查询', idx: '5' },
+      { path: '/functions', label: '函数', idx: '6' },
+      { path: '/actions', label: '动作', idx: '7' },
+      { path: '/playground', label: 'AI 问答', idx: '💬' },
+    ],
+  },
+  {
+    title: '④ 其他',
+    items: [{ action: 'localData', label: '本地数据', idx: '⚙' }],
+  },
 ]
 
-const pageTitle = computed(() => route.meta.title || '')
-const pageSubtitle = computed(() => route.meta.subtitle || '')
-const loadingExample = ref(false)
-const resetting = ref(false)
+const localDataDialog = ref(false)
 
-// 演示场景（场景包）
-const scenarioDialog = ref(false)
-const scenarios = ref([])
-const scenariosLoading = ref(false)
-const importJsonText = ref('')
-const importingJson = ref(false)
-const importingCode = ref('')
-
-onMounted(() => {
-  meta.loadAll().catch(() => {})
-})
-
-async function loadExample() {
-  loadingExample.value = true
-  try {
-    await api.loadExample()
-    ElMessage.success('演示场景已装入，可以开始体验了')
-    await meta.loadAll()
-    meta.bump()
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    loadingExample.value = false
-  }
+function onNavAction(action) {
+  if (action === 'localData') localDataDialog.value = true
 }
 
-async function resetDemo() {
+function exportLocalData() {
+  exportAllLocalState()
+  ElMessage.success('已导出当前浏览器里的全部数据')
+}
+
+async function resetLocalData() {
   try {
     await ElMessageBox.confirm(
-      '清空后，所有业务对象、数据和处理记录都会被删掉，回到刚安装完的状态。这一步没法撤销，确定要清空吗？',
-      '清空所有数据',
-      { type: 'warning', confirmButtonText: '确定清空', cancelButtonText: '先不了' }
+      '会清空本机浏览器里保存的全部数据（业务对象、同步数据、导入的场景包等），回到出厂状态并刷新页面。',
+      '复位本地数据',
+      { type: 'warning', confirmButtonText: '清空并刷新', cancelButtonText: '取消' }
     )
   } catch {
     return
   }
-  resetting.value = true
-  try {
-    await api.resetDemo()
-    ElMessage.success('已清空，回到初始状态')
-    await meta.loadAll()
-    meta.bump()
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    resetting.value = false
-  }
+  clearAllLocalState()
+  window.location.reload()
 }
 
-async function openScenarios() {
-  scenarioDialog.value = true
-  scenariosLoading.value = true
-  try {
-    scenarios.value = await api.listScenarios()
-  } finally {
-    scenariosLoading.value = false
-  }
-}
-
-async function doImportScenario(row) {
-  importingCode.value = row.code
-  try {
-    const r = await api.importScenario(row.code)
-    ElMessage.success(`场景「${row.name}」已装入：${(r.object_types || []).join('、')}`)
-    scenarios.value = await api.listScenarios()
-    await meta.loadAll()
-    meta.bump()
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    importingCode.value = ''
-  }
-}
-
-async function doImportJson() {
-  let def
-  try {
-    def = JSON.parse(importJsonText.value)
-  } catch {
-    ElMessage.error('内容不是合法的 JSON，检查一下复制是否完整')
-    return
-  }
-  importingJson.value = true
-  try {
-    const r = await api.importScenarioJson(def)
-    ElMessage.success(`场景已装入：${(r.object_types || []).join('、')}`)
-    importJsonText.value = ''
-    scenarios.value = await api.listScenarios()
-    await meta.loadAll()
-    meta.bump()
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    importingJson.value = false
-  }
-}
+const pageTitle = computed(() => route.meta.title || '')
+const pageSubtitle = computed(() => route.meta.subtitle || '')
+onMounted(() => {
+  meta.loadAll().catch(() => {})
+})
 </script>
 
 <template>
@@ -128,28 +86,27 @@ async function doImportJson() {
         <div class="logo-sub">把散在各系统的数据管起来</div>
       </div>
       <nav class="nav">
-        <router-link
-          v-for="n in navs"
-          :key="n.path"
-          :to="n.path"
-          class="nav-item"
-          :class="{ active: route.path === n.path || route.path.startsWith(n.path + '/') }"
-        >
-          <span class="nav-idx">{{ n.idx }}</span>
-          <span>{{ n.label }}</span>
-        </router-link>
-        <div class="nav-divider"></div>
-        <div class="nav-section-title">智能工具</div>
-        <router-link
-          to="/ai-modeling"
-          class="nav-item"
-          :class="{ active: route.path === '/ai-modeling' || route.path.startsWith('/ai-modeling/') }"
-        >
-          <span class="nav-idx">✨</span>
-          <span>AI 建模</span>
-        </router-link>
+        <template v-for="(sec, si) in navSections" :key="sec.title">
+          <div v-if="si > 0" class="nav-divider"></div>
+          <div class="nav-section-title">{{ sec.title }}</div>
+          <template v-for="n in sec.items" :key="n.path || n.action">
+            <router-link
+              v-if="n.path"
+              :to="n.path"
+              class="nav-item"
+              :class="{ active: route.path === n.path || route.path.startsWith(n.path + '/') }"
+            >
+              <span class="nav-idx">{{ n.idx }}</span>
+              <span>{{ n.label }}</span>
+            </router-link>
+            <a v-else class="nav-item" href="#" @click.prevent="onNavAction(n.action)">
+              <span class="nav-idx">{{ n.idx }}</span>
+              <span>{{ n.label }}</span>
+            </a>
+          </template>
+        </template>
       </nav>
-      <div class="nav-hint">按 1→5 的顺序用，就是一条完整的建设路径</div>
+      <div class="nav-hint">装入场景包 → 数据自动接入 → 处理待确认 → 查对象、算函数、做动作，或直接问 AI</div>
     </el-aside>
     <el-container>
       <el-header class="topbar" height="60px">
@@ -158,9 +115,6 @@ async function doImportJson() {
           <div v-if="pageSubtitle" class="page-subtitle">{{ pageSubtitle }}</div>
         </div>
         <div class="topbar-actions">
-          <el-button text @click="openScenarios">演示场景</el-button>
-          <el-button :loading="loadingExample" @click="loadExample">装入示例场景</el-button>
-          <el-button type="danger" plain :loading="resetting" @click="resetDemo">清空重来</el-button>
           <ThemeToggle />
         </div>
       </el-header>
@@ -169,46 +123,19 @@ async function doImportJson() {
       </el-main>
     </el-container>
 
-    <el-dialog v-model="scenarioDialog" title="演示场景" width="720px">
-      <p class="scenario-tip">
-        一个「场景」就是一整套打包好的演示数据：有哪些业务系统、里面有什么数据、要建哪些业务对象，全都写在一个 JSON 文件里。
-        装入即用，不用改任何代码。也可以把 AI 生成的场景 JSON 粘贴到下面直接装入。
-      </p>
-      <el-table :data="scenarios" v-loading="scenariosLoading" size="small">
-        <el-table-column prop="name" label="场景" min-width="140">
-          <template #default="{ row }">
-            <div>{{ row.name }}</div>
-            <div class="scenario-code">{{ row.code }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column prop="description" label="里面有什么" min-width="220" show-overflow-tooltip />
-        <el-table-column label="来源" width="80">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.origin === 'BUILTIN' ? 'info' : 'success'">
-              {{ row.origin === 'BUILTIN' ? '自带' : '导入的' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="规模" width="110">
-          <template #default="{ row }">{{ row.source_systems }} 个系统 / {{ row.object_types }} 类对象</template>
-        </el-table-column>
-        <el-table-column label="操作" width="100">
-          <template #default="{ row }">
-            <el-tag v-if="row.imported" size="small">已装入</el-tag>
-            <el-button v-else size="small" type="primary" :loading="importingCode === row.code"
-                       @click="doImportScenario(row)">装入</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-      <el-divider content-position="left">粘贴场景 JSON 直接装入</el-divider>
-      <el-input v-model="importJsonText" type="textarea" :rows="6"
-                placeholder="把 AI 生成的场景 JSON 整段粘贴到这里" />
-      <template #footer>
-        <el-button @click="scenarioDialog = false">关闭</el-button>
-        <el-button type="primary" :disabled="!importJsonText.trim()" :loading="importingJson"
-                   @click="doImportJson">装入</el-button>
+    <el-dialog v-model="localDataDialog" title="本地数据" width="520px">
+      <template v-if="USE_LOCAL">
+        <p class="local-data-desc">
+          当前为本地数据模式：全部数据只保存在这台电脑的浏览器里（按域名 + 端口隔离），不经过任何服务器。
+        </p>
+        <div class="local-data-actions">
+          <el-button @click="exportLocalData">导出为 JSON</el-button>
+          <el-button type="danger" plain @click="resetLocalData">复位到出厂状态</el-button>
+        </div>
       </template>
+      <p v-else class="local-data-desc">当前连接的是后端服务，数据保存在数据库里；本页功能仅本地数据模式可用。</p>
     </el-dialog>
+
   </el-container>
 </template>
 
@@ -289,6 +216,15 @@ async function doImportJson() {
   font-size: var(--fs-xs);
   color: var(--c-text-faint);
 }
+.local-data-desc {
+  margin: 0 0 var(--space-4);
+  color: var(--c-text-muted);
+  line-height: 1.6;
+}
+.local-data-actions {
+  display: flex;
+  gap: var(--space-2);
+}
 .nav-hint {
   padding: var(--space-3) var(--space-4);
   font-size: var(--fs-xs);
@@ -325,19 +261,11 @@ async function doImportJson() {
   gap: var(--space-2);
   flex-shrink: 0;
 }
+
+
+
 .main-area {
   padding: var(--space-4) var(--space-5);
   overflow: auto;
-}
-.scenario-tip {
-  margin: 0 0 var(--space-3);
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-  line-height: var(--lh-base);
-}
-.scenario-code {
-  font-size: 11px;
-  color: var(--c-text-faint);
-  font-family: var(--font-mono);
 }
 </style>

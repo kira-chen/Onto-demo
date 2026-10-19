@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as api from '../api'
@@ -69,6 +69,12 @@ async function doSearch() {
   }
 }
 
+/** 搜索框提示随当前对象类型，不写死某个场景的例子 */
+const searchPlaceholder = computed(() => {
+  const t = meta.objectTypes.find((x) => x.apiName === activeType.value)
+  return t ? `输入你平时的叫法，比如某个${t.displayName}的名字、简称或编号` : '输入你平时的叫法'
+})
+
 function goDetail(type, ontologyId) {
   router.push(`/objects/${type}/${encodeURIComponent(ontologyId)}`)
 }
@@ -85,7 +91,7 @@ function onRowClick(row) {
       <el-input
         v-model="q"
         size="large"
-        placeholder="输入你平时的叫法，比如：华东精密"
+        :placeholder="searchPlaceholder"
         clearable
         @keyup.enter="doSearch"
       >
@@ -107,7 +113,7 @@ function onRowClick(row) {
             <el-tag size="small" type="warning">{{ h.object_type_display || h.object_type }}</el-tag>
             <span class="hit-display">{{ h.display }}</span>
             <span class="hit-meta">
-              按叫法「{{ h.matched_alias }}」（来自 {{ h.matched_alias_system }}）对上的，相似度
+              按叫法「{{ h.matched_alias }}」（来自 {{ h.matched_alias_system_name || h.matched_alias_system }}）对上的，相似度
               {{ Math.round((h.match_score || 0) * 100) }}%
             </span>
             <code class="hit-id">{{ h.ontology_id }}</code>
@@ -118,10 +124,14 @@ function onRowClick(row) {
           type="info"
           :closable="true"
           :title="`没找到「${searchResult.query}」`"
-          :description="searchResult.hint || '可以到「身份合并」页把这个叫法登记上，之后就搜得到了'"
           show-icon
           @close="searchResult = null"
-        />
+        >
+          <template #default>
+            {{ searchResult.hint || '登记过的编号、简称、别名才搜得到。' }}
+            系统拿不准的叫法会进<router-link to="/identity">身份合并</router-link>的待确认队列，确认一次以后就能直达。
+          </template>
+        </el-alert>
       </div>
     </div>
 
@@ -168,7 +178,7 @@ function onRowClick(row) {
         </el-table-column>
       </el-table>
       <div v-if="!tableLoading && !rows.length" class="empty-hint">
-        还没有数据——可以到「数据同步」页点「现在同步一次」抓一批过来
+        还没有数据——到<router-link to="/sync">数据接入</router-link>点「立即全部同步」抓一批过来
       </div>
     </el-card>
   </div>
