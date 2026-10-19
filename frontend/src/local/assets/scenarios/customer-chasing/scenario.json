@@ -1,0 +1,512 @@
+{
+  "code": "customer-chasing",
+  "name": "制造业客户催货",
+  "description": "CRM/ERP/OMS/WMS 四个 mock 源 + 客户/销售订单/订单行三个对象类型。预埋三个剧情：税号强证据自动归户、名称相似度候选、未知码值 DQ 告警。",
+  "value_types": [
+    {
+      "api_name": "SocialCreditCode",
+      "display_name": "统一社会信用代码",
+      "base_type": "STRING",
+      "constraint": {
+        "regex": "^[0-9A-HJ-NPQRTUWXY]{2}\\d{6}[0-9A-HJ-NPQRTUWXY]{10}$",
+        "length": 18
+      },
+      "description": "中国大陆法人 18 位统一社会信用代码。本轮仅登记约束结构，不对数据强校验。"
+    }
+  ],
+  "shared_property_types": [
+    {
+      "api_name": "partyName",
+      "display_name": "主体名称",
+      "data_type": "STRING",
+      "description": "法人主体的名称"
+    },
+    {
+      "api_name": "taxNo",
+      "display_name": "统一社会信用代码",
+      "data_type": "STRING",
+      "value_type": "SocialCreditCode"
+    }
+  ],
+  "interfaces": [
+    {
+      "api_name": "Party",
+      "display_name": "法人主体",
+      "description": "凡有名称 + 统一社会信用代码的法人实体都可实现它，用于跨类型（客户/供应商/…）多态检索。",
+      "properties": [
+        {
+          "shared_property_type": "partyName",
+          "required": true
+        },
+        {
+          "shared_property_type": "taxNo",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "source_systems": [
+    {
+      "code": "crm",
+      "name": "销售易CRM",
+      "collections": [
+        {
+          "name": "customers",
+          "key_field": "crm_id",
+          "data_file": "data/crm_customers.json"
+        }
+      ]
+    },
+    {
+      "code": "erp",
+      "name": "用友ERP",
+      "collections": [
+        {
+          "name": "customers",
+          "key_field": "erp_id",
+          "data_file": "data/erp_customers.json"
+        }
+      ]
+    },
+    {
+      "code": "oms",
+      "name": "订单中心OMS",
+      "collections": [
+        {
+          "name": "orders",
+          "key_field": "order_no",
+          "data_file": "data/oms_orders.json"
+        },
+        {
+          "name": "order_lines",
+          "key_field": "line_id",
+          "data_file": "data/oms_order_lines.json"
+        }
+      ]
+    },
+    {
+      "code": "wms",
+      "name": "仓储WMS",
+      "collections": [
+        {
+          "name": "stock",
+          "key_field": "sku",
+          "data_file": "data/wms_stock.json"
+        }
+      ]
+    }
+  ],
+  "object_types": [
+    {
+      "api_name": "Customer",
+      "display_name": "客户",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "crm",
+      "pk_source_field": "crm_id",
+      "display_prop": "name",
+      "description": "企业客户主数据。本体主键借用 CRM 的 crm_id（CRM 是客户的出生地/权威源）。",
+      "implements": [
+        "Party"
+      ],
+      "identity": {
+        "strong": [
+          {
+            "prop": "tax_no",
+            "field": "tax_no"
+          }
+        ],
+        "fuzzy": {
+          "prop": "name",
+          "field": "name",
+          "threshold": 0.6
+        }
+      },
+      "properties": [
+        {
+          "api_name": "name",
+          "display_name": "客户名称",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "crm",
+          "source_field": "name",
+          "shared_property_type": "partyName",
+          "is_required": true,
+          "sort_order": 1
+        },
+        {
+          "api_name": "short_name",
+          "display_name": "客户简称",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "crm",
+          "source_field": "short_name",
+          "sort_order": 2
+        },
+        {
+          "api_name": "tax_no",
+          "display_name": "统一社会信用代码",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "crm",
+          "source_field": "tax_no",
+          "shared_property_type": "taxNo",
+          "value_type": "SocialCreditCode",
+          "sensitivity": "INTERNAL",
+          "sort_order": 3
+        },
+        {
+          "api_name": "contact",
+          "display_name": "主要联系人",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "crm",
+          "source_field": "contact",
+          "sensitivity": "INTERNAL",
+          "sort_order": 4
+        },
+        {
+          "api_name": "level",
+          "display_name": "客户分级",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "crm",
+          "source_field": "level",
+          "sort_order": 5
+        },
+        {
+          "api_name": "credit_hold",
+          "display_name": "信用冻结",
+          "data_type": "BOOL",
+          "mode": "MATERIALIZED",
+          "source_system": "crm",
+          "source_field": "credit_hold",
+          "sensitivity": "INTERNAL",
+          "sort_order": 6
+        },
+        {
+          "api_name": "payment_terms",
+          "display_name": "付款条件",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "erp",
+          "source_field": "payment_terms",
+          "sensitivity": "INTERNAL",
+          "sort_order": 7
+        },
+        {
+          "api_name": "credit_limit",
+          "display_name": "信用额度",
+          "data_type": "MONEY",
+          "mode": "MATERIALIZED",
+          "source_system": "erp",
+          "source_field": "credit_limit",
+          "sensitivity": "CONFIDENTIAL",
+          "sort_order": 8
+        },
+        {
+          "api_name": "balance",
+          "display_name": "应收余额",
+          "data_type": "MONEY",
+          "mode": "MATERIALIZED",
+          "source_system": "erp",
+          "source_field": "balance",
+          "sensitivity": "CONFIDENTIAL",
+          "sort_order": 9
+        }
+      ],
+      "links": []
+    },
+    {
+      "api_name": "SalesOrder",
+      "display_name": "销售订单",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "oms",
+      "pk_source_field": "order_no",
+      "display_prop": "order_no",
+      "description": "客户销售订单，主键借用 OMS 订单号。",
+      "properties": [
+        {
+          "api_name": "order_no",
+          "display_name": "订单号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "order_no",
+          "is_required": true,
+          "sort_order": 1
+        },
+        {
+          "api_name": "cust_code",
+          "display_name": "客户编码(ERP)",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "cust_code",
+          "is_required": true,
+          "sort_order": 2
+        },
+        {
+          "api_name": "status",
+          "display_name": "订单状态",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "status",
+          "is_required": true,
+          "sort_order": 3,
+          "transform_config": {
+            "code_map": {
+              "10": "已创建",
+              "20": "已确认",
+              "30": "拣货中",
+              "40": "已发货",
+              "50": "已签收"
+            },
+            "unknown_policy": "ALERT"
+          }
+        },
+        {
+          "api_name": "amount",
+          "display_name": "订单金额",
+          "data_type": "MONEY",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "amount",
+          "sort_order": 4
+        },
+        {
+          "api_name": "order_date",
+          "display_name": "下单日期",
+          "data_type": "DATE",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "order_date",
+          "sort_order": 5
+        },
+        {
+          "api_name": "promised_date",
+          "display_name": "承诺交期",
+          "data_type": "DATE",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "promised_date",
+          "write_class": "oms.orders.promised_date",
+          "sort_order": 6
+        }
+      ],
+      "links": [
+        {
+          "api_name": "customer",
+          "display_name": "所属客户",
+          "to": "Customer",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "cust_code",
+            "via": "alias",
+            "alias_system": "erp"
+          }
+        }
+      ]
+    },
+    {
+      "api_name": "OrderLine",
+      "display_name": "订单行",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "oms",
+      "pk_source_field": "line_id",
+      "display_prop": "product_name",
+      "description": "订单行。含派生金额与 WMS 实时可用库存（虚拟穿透，不落库）。",
+      "properties": [
+        {
+          "api_name": "order_no",
+          "display_name": "订单号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "order_no",
+          "is_required": true,
+          "sort_order": 1
+        },
+        {
+          "api_name": "sku",
+          "display_name": "物料编码",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "sku",
+          "is_required": true,
+          "sort_order": 2
+        },
+        {
+          "api_name": "product_name",
+          "display_name": "品名",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "product_name",
+          "sort_order": 3
+        },
+        {
+          "api_name": "qty",
+          "display_name": "数量",
+          "data_type": "INT",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "qty",
+          "is_required": true,
+          "sort_order": 4
+        },
+        {
+          "api_name": "unit_price",
+          "display_name": "单价",
+          "data_type": "MONEY",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "source_field": "unit_price",
+          "sort_order": 5
+        },
+        {
+          "api_name": "line_amount",
+          "display_name": "行金额",
+          "data_type": "DECIMAL",
+          "mode": "DERIVED",
+          "derive_formula": "qty * unit_price",
+          "sort_order": 6
+        },
+        {
+          "api_name": "available_stock",
+          "display_name": "可用库存(实时)",
+          "data_type": "INT",
+          "mode": "VIRTUAL",
+          "source_system": "wms",
+          "freshness_sla_s": 30,
+          "sort_order": 7,
+          "resolver_config": {
+            "call": "/stock/{sku}",
+            "extract": "$.available",
+            "cache_ttl_s": 30,
+            "on_error": "LAST_KNOWN"
+          }
+        },
+        {
+          "api_name": "stock_gap",
+          "display_name": "库存缺口",
+          "data_type": "DECIMAL",
+          "mode": "DERIVED",
+          "derive_formula": "available_stock - qty",
+          "sort_order": 8
+        }
+      ],
+      "links": [
+        {
+          "api_name": "order",
+          "display_name": "所属订单",
+          "to": "SalesOrder",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "order_no",
+            "via": "direct"
+          }
+        }
+      ]
+    }
+  ],
+  "sync_tasks": [
+    {
+      "object_type": "Customer",
+      "source_system": "crm",
+      "config": {
+        "collection": "customers",
+        "record_key_field": "crm_id",
+        "alias_fields": [
+          {
+            "field": "short_name",
+            "alias_system": "shortname",
+            "alias_system_name": "客户简称"
+          },
+          {
+            "field": "name",
+            "alias_system": "fullname",
+            "alias_system_name": "客户全名"
+          }
+        ]
+      }
+    },
+    {
+      "object_type": "Customer",
+      "source_system": "erp",
+      "config": {
+        "collection": "customers",
+        "record_key_field": "erp_id"
+      }
+    },
+    {
+      "object_type": "SalesOrder",
+      "source_system": "oms",
+      "config": {
+        "collection": "orders",
+        "record_key_field": "order_no"
+      }
+    },
+    {
+      "object_type": "OrderLine",
+      "source_system": "oms",
+      "config": {
+        "collection": "order_lines",
+        "record_key_field": "line_id"
+      }
+    }
+  ],
+  "action_types": [
+    {
+      "api_name": "adjustPromisedDate",
+      "display_name": "调整订单交期",
+      "object_type": "SalesOrder",
+      "description": "催货处置：为一个或一批订单改承诺交期。改动落本体编辑审计，并按 write_class 触发回源意图。",
+      "params": [
+        {
+          "name": "new_date",
+          "label": "新承诺交期",
+          "data_type": "DATE",
+          "required": true
+        },
+        {
+          "name": "reason",
+          "label": "调整原因",
+          "data_type": "STRING",
+          "required": true
+        }
+      ],
+      "rules": [
+        {
+          "left": "param:new_date",
+          "op": "gte",
+          "right": "prop:order_date",
+          "message": "新交期不能早于下单日期"
+        },
+        {
+          "left": "prop:status",
+          "op": "lt",
+          "right": "40",
+          "message": "订单已发货/签收，交期不可再改"
+        }
+      ],
+      "effect": {
+        "type": "SET_PROPERTY",
+        "assignments": [
+          {
+            "prop": "promised_date",
+            "from_param": "new_date"
+          }
+        ],
+        "writeback": true
+      }
+    }
+  ],
+  "auto_publish": true,
+  "sample_questions": [
+    "华东精密的王工又来催货了，帮我看下他们家还没发出去的订单，是不是有货不够？",
+    "南通重工现在是什么情况？能继续给他们接单吗？",
+    "苏州光电最近的订单到哪一步了，什么时候能交？"
+  ]
+}

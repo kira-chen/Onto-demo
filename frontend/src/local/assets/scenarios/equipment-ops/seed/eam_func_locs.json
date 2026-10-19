@@ -1,0 +1,44 @@
+[
+  {
+    "TPLNR": "RF01-CDU",
+    "PLTXT": "常减压装置",
+    "SWERK": "RF01",
+    "TPLMA": null,
+    "FLTYP": "U"
+  },
+  {
+    "TPLNR": "RF01-CDU-01",
+    "PLTXT": "常压塔单元",
+    "SWERK": "RF01",
+    "TPLMA": "RF01-CDU",
+    "FLTYP": "S"
+  },
+  {
+    "TPLNR": "RF01-CDU-02",
+    "PLTXT": "减压塔单元",
+    "SWERK": "RF01",
+    "TPLMA": "RF01-CDU",
+    "FLTYP": "S"
+  },
+  {
+    "TPLNR": "RF01-FCC",
+    "PLTXT": "催化裂化装置",
+    "SWERK": "RF01",
+    "TPLMA": null,
+    "FLTYP": "U"
+  },
+  {
+    "TPLNR": "RF01-FCC-01",
+    "PLTXT": "反应再生单元",
+    "SWERK": "RF01",
+    "TPLMA": "RF01-FCC",
+    "FLTYP": "S"
+  },
+  {
+    "TPLNR": "RF01-FCC-02",
+    "PLTXT": "分馏稳定单元",
+    "SWERK": "RF01",
+    "TPLMA": "RF01-FCC",
+    "FLTYP": "S"
+  }
+]

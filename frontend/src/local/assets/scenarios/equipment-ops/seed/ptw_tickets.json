@@ -1,0 +1,74 @@
+[
+  {
+    "ticket_no": "JX-2026-0914-002",
+    "work_type": "检修作业",
+    "device_code": "P-301A",
+    "area_code": "RF01-CDU-01",
+    "work_content": "常底泵A 解体检修，更换驱动端轴承",
+    "ticket_status": "审批中",
+    "plan_begin": "2026-09-18 08:00",
+    "plan_finish": "2026-09-19 18:00",
+    "applicant": "李卫东",
+    "guardian": "张磊"
+  },
+  {
+    "ticket_no": "DH-2026-0908-011",
+    "work_type": "动火作业",
+    "device_code": "K-202",
+    "area_code": "RF01-CDU-02",
+    "work_content": "减压炉引风机轴承座补焊",
+    "ticket_status": "作业中",
+    "plan_begin": "2026-09-17 09:00",
+    "plan_finish": "2026-09-18 17:00",
+    "applicant": "孙立新",
+    "guardian": "刘洋"
+  },
+  {
+    "ticket_no": "GC-2026-0908-004",
+    "work_type": "高处作业",
+    "device_code": "K-202",
+    "area_code": "RF01-CDU-02",
+    "work_content": "引风机出口烟道平台搭设脚手架",
+    "ticket_status": "已关闭",
+    "plan_begin": "2026-09-09 08:00",
+    "plan_finish": "2026-09-10 17:00",
+    "applicant": "孙立新",
+    "guardian": "刘洋"
+  },
+  {
+    "ticket_no": "SX-2026-0916-001",
+    "work_type": "受限空间",
+    "device_code": "E-503",
+    "area_code": "RF01-FCC-01",
+    "work_content": "外取热器人孔内部检查",
+    "ticket_status": "已批准",
+    "plan_begin": "2026-09-20 08:00",
+    "plan_finish": "2026-09-20 16:00",
+    "applicant": "周明",
+    "guardian": "马晓东"
+  },
+  {
+    "ticket_no": "JX-2026-0916-005",
+    "work_type": "检修作业",
+    "device_code": "P-701A",
+    "area_code": "RF01-FCC-02",
+    "work_content": "油浆泵A 叶轮清焦及动平衡",
+    "ticket_status": "审批中",
+    "plan_begin": "2026-09-19 08:00",
+    "plan_finish": "2026-09-20 18:00",
+    "applicant": "赵海峰",
+    "guardian": "马晓东"
+  },
+  {
+    "ticket_no": "DH-2026-0901-007",
+    "work_type": "动火作业",
+    "device_code": null,
+    "area_code": "RF01-FCC-02",
+    "work_content": "分馏单元管廊支架加固焊接",
+    "ticket_status": "已关闭",
+    "plan_begin": "2026-09-02 08:00",
+    "plan_finish": "2026-09-02 17:00",
+    "applicant": "周明",
+    "guardian": "马晓东"
+  }
+]

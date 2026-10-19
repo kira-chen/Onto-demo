@@ -1,0 +1,510 @@
+/**
+ * 对象浏览器（对应 ObjectQueryService + ObjectController + AgentApiController）：
+ * 实例列表、对象 360°（来源徽章 + 别名 + 关系导航）、检索、agent 只读视图、对象集渲染。
+ *
+ * 查看角色由请求头 X-Onto-Role 传入（demo 无登录），缺省回落配置的 default-role；
+ * 属性级脱敏统一由 accessPolicy 判定，各入口不自行放行。
+ */
+import { BizError, db } from '../db'
+import { route } from '../router'
+import { canSee, describeAccess, MASK, resolveRole } from '../shared/accessPolicy'
+import { dependencies, evaluate } from '../shared/derive'
+import { targetOf } from '../shared/linkResolver'
+import { resolveVirtual } from '../shared/virtual'
+
+import { display as transformDisplay } from '../shared/propertyTransforms'
+import { similarity as nameSimilarity } from '../shared/nameSimilarity'
+import { aliasSystemName, asType, isMap, objectOf, objectsOfType, propByApiName, propsOfType, sensitivityMap, typeByApiName } from '../shared/repo'
+
+function viewerOf(role) {
+  return { role: role.code, role_name: role.name, clearance: role.clearance }
+}
+
+/* ---------------- 公共方法 ---------------- */
+
+/** 实例列表：物化/落库派生属性 + 行级新鲜度（按角色许可级脱敏） */
+export function list(typeApiName, roleCode) {
+  const role = resolveRole(roleCode)
+  const type = typeByApiName(typeApiName)
+  const props = propsOfType(type.id)
+  const rows = []
+  for (const o of objectsOfType(type.id)) {
+    const row = { ontology_id: o.ontologyId, synced_at: o.syncedAt ?? null }
+    const display = {}
+    for (const p of props) {
+      if (p.mode === 'VIRTUAL') continue
+      if (!canSee(role, p.sensitivity)) {
+        display[p.apiName] = MASK
+        continue
+      }
+      const raw = (o.props || {})[p.apiName]
+      display[p.apiName] = db.clone(transformDisplay(p, raw).display) ?? null
+    }
+    row.props = display
+    rows.push(row)
+  }
+  return {
+    object_type: typeBrief(type),
+    columns: props
+      .filter((p) => p.mode !== 'VIRTUAL')
+      .map((p) => ({
+        api_name: p.apiName,
+        display_name: p.displayName,
+        mode: p.mode,
+        data_type: p.dataType,
+        sensitivity: p.sensitivity,
+        masked: !canSee(role, p.sensitivity),
+      })),
+    rows,
+    viewer: viewerOf(role),
+  }
+}
+
+/** 对象 360° 详情（按角色许可级脱敏） */
+export async function detail(typeApiName, ontologyId, roleCode) {
+  const role = resolveRole(roleCode)
+  const type = typeByApiName(typeApiName)
+  const obj = objectOf(type.id, ontologyId)
+  if (!obj) throw new BizError('对象不存在: ' + ontologyId)
+  const props = propsOfType(type.id)
+
+  // 各属性的取值互不依赖（虚拟属性缓存按 prop:ontologyId 分键），并行解析
+  const properties = await Promise.all(props.map((p) => propertyView(p, obj, false, role)))
+
+  return {
+    object_type: typeBrief(type),
+    ontology_id: ontologyId,
+    synced_at: obj.syncedAt ?? null,
+    display: displayOf(type, obj, maskProps(type, obj, role)),
+    properties,
+    viewer: viewerOf(role),
+    aliases: db
+      .find('entityAlias', (a) => a.objectTypeId === type.id && a.ontologyId === ontologyId)
+      .map((a) => ({
+        id: a.id,
+        alias_system: a.aliasSystem,
+        alias_system_name: aliasSystemName(a.aliasSystem),
+        alias_value: a.aliasValue,
+        confidence: a.confidence,
+        confirmed_by: a.confirmedBy,
+      })),
+    links: resolveLinks(type, obj, role),
+  }
+}
+
+/** 单属性强制刷新（虚拟属性「刷新」按钮） */
+export async function refreshProperty(typeApiName, ontologyId, propApiName, roleCode) {
+  const role = resolveRole(roleCode)
+  const type = typeByApiName(typeApiName)
+  const obj = objectOf(type.id, ontologyId)
+  if (!obj) throw new BizError('对象不存在: ' + ontologyId)
+  const prop = propByApiName(type.id, propApiName)
+  if (!prop) throw new BizError('属性不存在: ' + propApiName)
+  return propertyView(prop, obj, true, role)
+}
+
+/** 属性卡片视图：值 + 来源徽章（血缘元数据）；超出角色许可级则脱敏 */
+async function propertyView(p, obj, forceRefresh, role) {
+  const v = {
+    api_name: p.apiName,
+    display_name: p.displayName,
+    mode: p.mode,
+    data_type: p.dataType,
+    sensitivity: p.sensitivity,
+  }
+  const badge = { mode: p.mode, sensitivity: p.sensitivity }
+  const objProps = obj.props || {}
+
+  // 脱敏在取值之前：虚拟属性不发起穿透，派生属性不参与计算，避免敏感值经日志/缓存外泄
+  if (!canSee(role, p.sensitivity)) {
+    v.value = MASK
+    v.status = 'MASKED'
+    v.masked = true
+    badge.masked_reason =
+      '属性敏感级 ' + p.sensitivity + ' 高于当前角色「' + role.name + '」的许可级 ' + role.clearance
+    v.badge = badge
+    return v
+  }
+
+  if (p.sourceSystemId != null) {
+    const s = db.get('sourceSystem', p.sourceSystemId)
+    if (s) {
+      badge.source_code = s.code
+      badge.source_name = s.name
+    }
+  }
+  if (p.freshnessSlaS != null) badge.freshness_sla_s = p.freshnessSlaS
+
+  switch (p.mode) {
+    case 'MATERIALIZED': {
+      const raw = objProps[p.apiName]
+      const tr = transformDisplay(p, raw)
+      v.value = db.clone(tr.display) ?? null
+      v.raw_value = db.clone(raw) ?? null
+      v.status = tr.unknownCode ? 'UNKNOWN_CODE' : 'OK'
+      badge.synced_at = obj.syncedAt ?? null
+      break
+    }
+    case 'VIRTUAL': {
+      const res = await resolveVirtual(p, obj.ontologyId, objProps, forceRefresh)
+      v.value = res.value ?? null
+      v.status = res.status
+      badge.fetched_at = res.fetched_at ?? null
+      badge.cache_hit = res.cache_hit ?? null
+      if (res.error != null) v.error = res.error
+      break
+    }
+    case 'DERIVED': {
+      badge.formula = p.deriveFormula
+      const stored = objProps[p.apiName]
+      if (stored != null) {
+        v.value = db.clone(stored)
+        v.status = 'OK'
+        badge.synced_at = obj.syncedAt ?? null
+      } else {
+        // 依赖含虚拟属性的派生：读取时现算
+        try {
+          const vars = { ...objProps }
+          for (const dep of dependencies(p.deriveFormula)) {
+            if (!(dep in vars)) {
+              const d = propByApiName(p.objectTypeId, dep)
+              if (d && d.mode === 'VIRTUAL') {
+                vars[dep] = (await resolveVirtual(d, obj.ontologyId, objProps, forceRefresh)).value
+              }
+            }
+          }
+          const computed = evaluate(
+            p.deriveFormula,
+            vars,
+            makeAggregateResolver(db.get('objectTypeDef', p.objectTypeId), obj)
+          )
+          if (!Number.isFinite(computed)) {
+            throw new Error('公式算出的不是有效数值（检查是否除以 0，或聚合范围内没有数据）')
+          }
+          v.value = computed
+          v.status = 'OK'
+          badge.computed_at_read = true
+        } catch (e) {
+          v.value = null
+          v.status = 'UNAVAILABLE'
+          v.error = e.message
+        }
+      }
+      break
+    }
+    default:
+      v.status = 'UNKNOWN_MODE'
+  }
+  v.badge = badge
+  return v
+}
+
+/** 关系区：出边按 join_rule 解析目标；入边反向扫描（demo 数据量小，直接遍历） */
+/**
+ * 沿关系聚合求值器（派生属性的 count/sum/avg/max/min）。
+ *
+ * link 既可以是本对象的出边（N:1，最多一个目标），也可以是别的对象指向本对象的入边
+ * （1:N，如设备下挂的全部工单）—— 后者才是聚合的主要用法。
+ * 注意：聚合读的是**原始值**，不走脱敏；脱敏在属性层面按敏感级单独判定，
+ * 否则低许可角色会看到 NaN 而不是一个数。计数也不受关系卡片 50 条展示上限影响。
+ */
+function makeAggregateResolver(type, obj) {
+  return (agg) => {
+    if (!type) throw new Error('聚合求值缺少对象类型')
+    const byName = (x) => x.apiName === agg.link
+    const matchType = (id) => {
+      if (agg.fromType == null) return true
+      const t = db.get('objectTypeDef', id)
+      return t != null && t.apiName === agg.fromType
+    }
+    const outs = db.find('linkDef', (x) => x.fromObjectTypeId === type.id && byName(x) && matchType(x.toObjectTypeId))
+    const ins = db.find('linkDef', (x) => x.toObjectTypeId === type.id && byName(x) && matchType(x.fromObjectTypeId))
+    // 自引用关系（from === to）会同时命中 outs 与 ins，按 id 去重后只算一条
+    const all = [...new Map([...outs, ...ins].map((l) => [l.id, l])).values()]
+    if (!all.length) throw new Error(`聚合引用了不存在的关系: ${agg.fromType ? agg.fromType + '.' : ''}${agg.link}`)
+    if (all.length > 1) {
+      const names = all
+        .map((l) => db.get('objectTypeDef', l.toObjectTypeId === type.id ? l.fromObjectTypeId : l.toObjectTypeId))
+        .filter(Boolean)
+        .map((t) => `${t.apiName}.${agg.link}`)
+      throw new Error(`关系名「${agg.link}」有多个同名关系，请写成其中之一：${names.join('、')}`)
+    }
+    const link = all[0]
+    // 自引用关系默认按出边走
+    const outLink = link.fromObjectTypeId === type.id ? link : null
+
+    let related = []
+    if (outLink) {
+      const toType = db.get('objectTypeDef', link.toObjectTypeId)
+      const targetId = toType ? targetOf(link, toType, obj.props || {}) : null
+      const t = targetId == null ? null : objectOf(toType.id, targetId)
+      if (t) related = [t]
+    } else {
+      const fromType = db.get('objectTypeDef', link.fromObjectTypeId)
+      if (fromType) {
+        related = objectsOfType(fromType.id).filter(
+          (o) => obj.ontologyId === targetOf(link, type, o.props || {})
+        )
+      }
+    }
+
+    if (agg.filter) {
+      const { prop, op, value } = agg.filter
+      related = related.filter((o) => compareValue((o.props || {})[prop], op, value))
+    }
+    if (agg.func === 'count') return related.length
+
+    const nums = []
+    for (const o of related) {
+      const raw = (o.props || {})[agg.prop]
+      if (raw == null || raw === '') continue
+      const n = Number(raw)
+      if (Number.isFinite(n)) nums.push(n)
+    }
+    // 没有可算的值时：sum 返 0 语义自然；avg/max/min 返 null（"从没有过"不等于"值是 0"），
+    // 由 evaluate 的有限性检查转成 UNAVAILABLE
+    if (!nums.length) return agg.func === 'sum' ? 0 : null
+    switch (agg.func) {
+      case 'sum':
+        return nums.reduce((a, b) => a + b, 0)
+      case 'avg':
+        return nums.reduce((a, b) => a + b, 0) / nums.length
+      case 'max':
+        return Math.max(...nums)
+      case 'min':
+        return Math.min(...nums)
+      default:
+        throw new Error('不支持的聚合函数: ' + agg.func)
+    }
+  }
+}
+
+/** where 条件比较：数字按数值比，其余按字符串比 */
+function compareValue(left, op, right) {
+  const ln = Number(left)
+  const rn = Number(right)
+  const bothNum = left != null && left !== '' && Number.isFinite(ln) && Number.isFinite(rn)
+  const a = bothNum ? ln : left == null ? '' : String(left)
+  const b = bothNum ? rn : String(right)
+  switch (op) {
+    case '=':
+      return a === b
+    case '!=':
+      return a !== b
+    case '>':
+      return a > b
+    case '>=':
+      return a >= b
+    case '<':
+      return a < b
+    case '<=':
+      return a <= b
+    default:
+      throw new Error('不支持的比较符: ' + op)
+  }
+}
+
+function resolveLinks(type, obj, role) {
+  const links = []
+  for (const l of db.find('linkDef', (x) => x.fromObjectTypeId === type.id)) {
+    const toType = db.get('objectTypeDef', l.toObjectTypeId)
+    if (!toType) continue
+    const targetId = targetOf(l, toType, obj.props || {})
+    let targets = []
+    if (targetId != null) {
+      const t = objectOf(toType.id, targetId)
+      if (t) targets = [objectBrief(toType, t, role)]
+    }
+    links.push({
+      api_name: l.apiName,
+      display_name: l.displayName,
+      direction: 'OUT',
+      cardinality: l.cardinality,
+      target_type: toType.apiName,
+      targets,
+    })
+  }
+  for (const l of db.find('linkDef', (x) => x.toObjectTypeId === type.id)) {
+    const fromType = db.get('objectTypeDef', l.fromObjectTypeId)
+    if (!fromType) continue
+    const targets = []
+    for (const candidate of objectsOfType(fromType.id)) {
+      if (obj.ontologyId === targetOf(l, type, candidate.props || {})) {
+        targets.push(objectBrief(fromType, candidate, role))
+        if (targets.length >= 50) break
+      }
+    }
+    links.push({
+      api_name: l.apiName,
+      display_name: l.displayName,
+      direction: 'IN',
+      cardinality: l.cardinality,
+      target_type: fromType.apiName,
+      targets,
+    })
+  }
+  return links
+}
+
+/** 检索框：任意叫法 → 别名精确命中直达，其次模糊，未命中提示 */
+export function search(q, roleCode) {
+  const role = resolveRole(roleCode)
+  const r = { query: q }
+  const hits = []
+  const seen = new Set()
+  const trimmed = String(q).trim()
+  for (const a of db.find('entityAlias', (x) => x.aliasValue === trimmed)) {
+    addHit(hits, seen, a, 1.0, role)
+  }
+  if (hits.length) {
+    r.mode = hits.length === 1 ? 'DIRECT' : 'CANDIDATES'
+    r.hits = hits
+    return r
+  }
+  // 模糊：包含 或 归一化相似度
+  for (const a of db.find('entityAlias', (x) => x.aliasValue != null && String(x.aliasValue).includes(trimmed))) {
+    addHit(hits, seen, a, 0.9, role)
+  }
+  if (!hits.length) {
+    for (const a of db.all('entityAlias')) {
+      const sim = nameSimilarity(q, a.aliasValue)
+      if (sim >= 0.6) addHit(hits, seen, a, sim, role)
+    }
+  }
+  hits.sort((x, y) => y.match_score - x.match_score)
+  r.mode = !hits.length ? 'MISS' : hits.length === 1 ? 'DIRECT' : 'CANDIDATES'
+  r.hits = hits
+  if (!hits.length) {
+    r.hint = '没找到叫「' + q + '」的对象。如果它确实存在，可以到「身份合并 · 叫法对照表」把这个叫法登记上，下次就能搜到了。'
+  }
+  return r
+}
+
+function addHit(hits, seen, a, score, role) {
+  const key = a.objectTypeId + ':' + a.ontologyId
+  if (seen.has(key)) return
+  seen.add(key)
+  const type = db.get('objectTypeDef', a.objectTypeId)
+  if (!type) return
+  const hit = {
+    object_type: type.apiName,
+    object_type_display: type.displayName,
+    ontology_id: a.ontologyId,
+  }
+  const o = objectOf(a.objectTypeId, a.ontologyId)
+  if (o) hit.display = displayOf(type, o, maskProps(type, o, role))
+  hit.matched_alias = a.aliasValue
+  hit.matched_alias_system = a.aliasSystem
+  hit.matched_alias_system_name = aliasSystemName(a.aliasSystem)
+  hit.match_score = Math.round(score * 100) / 100.0
+  hits.push(hit)
+}
+
+/** agent 只读视图：对象 JSON + 每个属性的血缘元数据（本体是 agent 的取数面） */
+export async function agentView(typeApiName, ontologyId, roleCode) {
+  const d = await detail(typeApiName, ontologyId, roleCode)
+  const values = {}
+  const lineage = {}
+  for (const p of d.properties) {
+    values[String(p.api_name)] = p.value ?? null
+    const meta = { ...(p.badge || {}) }
+    meta.status = p.status
+    lineage[String(p.api_name)] = meta
+  }
+  return {
+    object_type: d.object_type,
+    ontology_id: ontologyId,
+    properties: values,
+    lineage,
+    aliases: d.aliases,
+    links: d.links,
+  }
+}
+
+function objectBrief(type, o, role, sensByProp) {
+  const props = maskProps(type, o, role, sensByProp)
+  return {
+    ontology_id: o.ontologyId,
+    display: displayOf(type, o, props),
+    props,
+  }
+}
+
+/**
+ * 渲染一个已求解的对象集为分页列表。集合代数在 objectSet 模块里做，
+ * 取值与脱敏在这里做——集合结果和对象浏览走同一条脱敏路径。
+ * @param type ObjectTypeDef 行（或 api_name）
+ */
+export function renderSet(type, ontologyIds, page, size, roleCode) {
+  const role = resolveRole(roleCode)
+  const t = asType(type)
+  const ids = Array.isArray(ontologyIds) ? ontologyIds : [...ontologyIds]
+  const from = Math.max(0, (page - 1) * size)
+  const pageIds = from >= ids.length ? [] : ids.slice(from, Math.min(from + size, ids.length))
+
+  const sensByProp = sensitivityMap(t.id)
+  const rows = []
+  for (const id of pageIds) {
+    const o = objectOf(t.id, id)
+    if (o) rows.push(objectBrief(t, o, role, sensByProp))
+  }
+  return {
+    object_type: typeBrief(t),
+    count: ids.length,
+    page,
+    size,
+    ontology_ids: [...ids],
+    rows,
+    viewer: viewerOf(role),
+  }
+}
+
+/**
+ * 对象属性的脱敏投影。关系卡片、检索结果摘要都走这里——脱敏链路上任何一处漏掉，
+ * 整个属性级权限就等于没做。
+ */
+function maskProps(type, o, role, sensByProp = sensitivityMap(type.id)) {
+  const visible = {}
+  for (const [k, v] of Object.entries(o.props || {})) {
+    visible[k] = canSee(role, sensByProp[k]) ? (typeof v === 'object' ? db.clone(v) : v) ?? null : MASK
+  }
+  return visible
+}
+
+/** 展示名：优先对象类型配置的 display_prop（场景包声明），否则首个有值属性，最后 ontology_id。props 为已脱敏投影 */
+function displayOf(type, o, props) {
+  if (type && type.displayProp != null) {
+    const v = props[type.displayProp]
+    if (v != null) return v
+  }
+  const first = Object.values(props).find((v) => v != null)
+  return first !== undefined ? first : o.ontologyId
+}
+
+function typeBrief(t) {
+  return { id: t.id, api_name: t.apiName, display_name: t.displayName, status: t.status }
+}
+
+/* ---------------- 路由（对应 ObjectController / AgentApiController） ---------------- */
+
+route('GET', '/api/access/roles', () => describeAccess())
+
+route('GET', '/api/objects/:type', ({ params, role }) => list(params.type, role))
+
+route('GET', '/api/objects/:type/:ontologyId', ({ params, role }) => detail(params.type, params.ontologyId, role))
+
+route('POST', '/api/objects/:type/:ontologyId/refresh/:prop', ({ params, role }) =>
+  refreshProperty(params.type, params.ontologyId, params.prop, role)
+)
+
+route('GET', '/api/search', ({ query, role }) => {
+  if (query.q == null) {
+    // Spring 缺少必填 @RequestParam 走通用异常处理 → 500
+    throw new BizError("服务内部错误: Required request parameter 'q' for method parameter type String is not present", 500)
+  }
+  return search(String(query.q), role)
+})
+
+route('GET', '/api/ontology/objects/:type/:ontologyId', ({ params, role }) =>
+  agentView(params.type, params.ontologyId, role)
+)

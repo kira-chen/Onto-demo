@@ -1,0 +1,50 @@
+[
+  {
+    "crm_id": "AC-3301",
+    "name": "华东精密机械有限公司",
+    "short_name": "华东精密",
+    "tax_no": "91320500MA1WEXA10X",
+    "contact": "王工",
+    "phone": "13912345678",
+    "level": "A",
+    "credit_hold": false,
+    "owner": "销售-李莉",
+    "updated_at": "2026-07-15T09:30:00+08:00"
+  },
+  {
+    "crm_id": "AC-3302",
+    "name": "苏州光电仪器有限公司",
+    "short_name": "苏州光电",
+    "tax_no": "91320594MA1N9FQ22K",
+    "contact": "陈经理",
+    "phone": "13805123456",
+    "level": "B",
+    "credit_hold": false,
+    "owner": "销售-李莉",
+    "updated_at": "2026-07-14T14:00:00+08:00"
+  },
+  {
+    "crm_id": "AC-3303",
+    "name": "南通重工装备股份有限公司",
+    "short_name": "南通重工",
+    "tax_no": "91320600753839427D",
+    "contact": "刘总",
+    "phone": "13701234567",
+    "level": "A",
+    "credit_hold": true,
+    "owner": "销售-赵强",
+    "updated_at": "2026-07-16T10:20:00+08:00"
+  },
+  {
+    "crm_id": "AC-3304",
+    "name": "杭州智控科技有限公司",
+    "short_name": "杭州智控",
+    "tax_no": "91330100MA27Y3K21B",
+    "contact": "周博士",
+    "phone": "13611112222",
+    "level": "C",
+    "credit_hold": false,
+    "owner": "销售-赵强",
+    "updated_at": "2026-07-10T16:45:00+08:00"
+  }
+]

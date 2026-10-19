@@ -1,0 +1,1493 @@
+{
+  "code": "equipment-ops",
+  "name": "炼化设备智能运维",
+  "description": "EAM / DCS / 点检 App / 作业票 / 备件 MRO 五个源、九张表，各用各的字段命名与设备编码。对象：装置单元、设备、工单、缺陷、位号、点检记录、作业票、备件。预埋剧情：位号强证据自动归户、口语设备名进待确认队列、近名不同机、码表外枚举告警、带单位与货币符号的数值归一、实时位号穿透与降级。",
+  "auto_publish": true,
+  "value_types": [
+    {
+      "api_name": "EquipTagNo",
+      "display_name": "设备位号",
+      "base_type": "STRING",
+      "constraint": {
+        "regex": "^[A-Z]{1,2}-?[0-9]{3,4}[A-Z]?$"
+      },
+      "description": "炼化设备位号：1-2 位字母 + 3-4 位数字 + 可选尾字母，如 P-301A、K-601、E-503。"
+    },
+    {
+      "api_name": "AssetNo",
+      "display_name": "资产编号",
+      "base_type": "STRING",
+      "constraint": {
+        "regex": "^ZC-[0-9]{4}-[0-9]{5}$"
+      },
+      "description": "固定资产编号：ZC-年份-5位流水，如 ZC-2019-00431。"
+    },
+    {
+      "api_name": "Criticality",
+      "display_name": "设备关键等级",
+      "base_type": "ENUM",
+      "constraint": {
+        "enum": [
+          "A",
+          "B",
+          "C"
+        ]
+      },
+      "description": "A 关键 / B 重要 / C 一般。"
+    }
+  ],
+  "shared_property_types": [
+    {
+      "api_name": "equipTagNo",
+      "display_name": "设备位号",
+      "data_type": "STRING",
+      "value_type": "EquipTagNo",
+      "description": "设备在 DCS / 作业票 / 台账里通用的位号，跨对象类型复用。"
+    },
+    {
+      "api_name": "equipName",
+      "display_name": "设备名称",
+      "data_type": "STRING",
+      "description": "设备的正式名称。"
+    },
+    {
+      "api_name": "assetNo",
+      "display_name": "资产编号",
+      "data_type": "STRING",
+      "value_type": "AssetNo"
+    }
+  ],
+  "interfaces": [
+    {
+      "api_name": "Maintainable",
+      "display_name": "可维护资产",
+      "description": "凡是有位号和名称、需要挂工单与缺陷的实物资产都实现它，用于跨类型（设备 / 未来的管线、仪表…）多态检索。",
+      "properties": [
+        {
+          "shared_property_type": "equipTagNo",
+          "required": true
+        },
+        {
+          "shared_property_type": "equipName",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "source_systems": [
+    {
+      "code": "eam",
+      "name": "设备资产管理 EAM",
+      "collections": [
+        {
+          "name": "func_locs",
+          "key_field": "TPLNR",
+          "change_field": "AEDAT",
+          "data_file": "data/eam_func_locs.json"
+        },
+        {
+          "name": "equipments",
+          "key_field": "EQUNR",
+          "change_field": "AEDAT",
+          "data_file": "data/eam_equipments.json"
+        },
+        {
+          "name": "work_orders",
+          "key_field": "AUFNR",
+          "change_field": "AEDAT",
+          "data_file": "data/eam_work_orders.json"
+        },
+        {
+          "name": "notifications",
+          "key_field": "QMNUM",
+          "change_field": "AEDAT",
+          "data_file": "data/eam_notifications.json"
+        }
+      ]
+    },
+    {
+      "code": "dcs",
+      "name": "DCS 位号系统",
+      "collections": [
+        {
+          "name": "tags",
+          "key_field": "TagName",
+          "change_field": "LastUpdate",
+          "data_file": "data/dcs_tags.json"
+        },
+        {
+          "name": "tag_values",
+          "key_field": "TagName",
+          "change_field": "TimeStamp",
+          "data_file": "data/dcs_tag_values.json"
+        }
+      ]
+    },
+    {
+      "code": "insp",
+      "name": "点检巡检 App",
+      "collections": [
+        {
+          "name": "records",
+          "key_field": "recordId",
+          "change_field": "updatedAt",
+          "data_file": "data/insp_records.json"
+        }
+      ]
+    },
+    {
+      "code": "ptw",
+      "name": "作业票系统",
+      "collections": [
+        {
+          "name": "tickets",
+          "key_field": "ticket_no",
+          "change_field": "update_time",
+          "data_file": "data/ptw_tickets.json"
+        }
+      ]
+    },
+    {
+      "code": "mro",
+      "name": "备件库存 MRO",
+      "collections": [
+        {
+          "name": "spare_stock",
+          "key_field": "mat_code",
+          "change_field": "chg_date",
+          "data_file": "data/mro_spare_stock.json"
+        }
+      ]
+    }
+  ],
+  "object_types": [
+    {
+      "api_name": "Unit",
+      "display_name": "装置单元",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "eam",
+      "pk_source_field": "TPLNR",
+      "display_prop": "name",
+      "description": "EAM 的功能位置：装置级与单元级两层。设备挂在单元下，单元挂在装置下。",
+      "properties": [
+        {
+          "api_name": "name",
+          "display_name": "名称",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "PLTXT",
+          "is_required": true
+        },
+        {
+          "api_name": "plant",
+          "display_name": "工厂",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "SWERK"
+        },
+        {
+          "api_name": "parent_loc",
+          "display_name": "上级功能位置",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "TPLMA"
+        },
+        {
+          "api_name": "loc_type",
+          "display_name": "层级",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "FLTYP",
+          "transform_config": {
+            "code_map": {
+              "U": "装置",
+              "S": "单元"
+            },
+            "unknown_policy": "ALERT"
+          }
+        }
+      ],
+      "links": [
+        {
+          "api_name": "parent",
+          "display_name": "上级装置",
+          "to": "Unit",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "parent_loc",
+            "via": "direct"
+          }
+        }
+      ]
+    },
+    {
+      "api_name": "Equipment",
+      "display_name": "设备",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "eam",
+      "pk_source_field": "EQUNR",
+      "display_prop": "name",
+      "description": "本场景的中心对象。统一编号借用 EAM 设备号；位号是跨系统认出同一台设备的强证据；DCS 的设备简称与点检 App 的手写设备名经归户后成为它的叫法。",
+      "implements": [
+        "Maintainable"
+      ],
+      "identity": {
+        "strong": [
+          {
+            "prop": "tech_id",
+            "field": "EquipTag"
+          },
+          {
+            "prop": "tech_id",
+            "field": "deviceName"
+          },
+          {
+            "prop": "name",
+            "field": "deviceName"
+          }
+        ],
+        "fuzzy": {
+          "prop": "name",
+          "field": "deviceName, EquipDesc",
+          "threshold": 0.6
+        }
+      },
+      "properties": [
+        {
+          "api_name": "name",
+          "display_name": "设备名称",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "EQKTX",
+          "is_required": true,
+          "shared_property_type": "equipName"
+        },
+        {
+          "api_name": "tech_id",
+          "display_name": "位号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "TECH_ID",
+          "is_required": true,
+          "shared_property_type": "equipTagNo",
+          "value_type": "EquipTagNo"
+        },
+        {
+          "api_name": "asset_no",
+          "display_name": "资产编号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "ANLNR",
+          "shared_property_type": "assetNo",
+          "value_type": "AssetNo"
+        },
+        {
+          "api_name": "model",
+          "display_name": "型号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "TYPBZ"
+        },
+        {
+          "api_name": "manufacturer",
+          "display_name": "制造厂",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "HERST"
+        },
+        {
+          "api_name": "func_loc",
+          "display_name": "所在单元编码",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "TPLNR"
+        },
+        {
+          "api_name": "criticality",
+          "display_name": "关键等级",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "ABCKZ",
+          "value_type": "Criticality",
+          "transform_config": {
+            "code_map": {
+              "A": "关键",
+              "B": "重要",
+              "C": "一般"
+            },
+            "unknown_policy": "ALERT"
+          }
+        },
+        {
+          "api_name": "status",
+          "display_name": "设备状态",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "STAT",
+          "write_class": "eam.equipment.status",
+          "transform_config": {
+            "code_map": {
+              "10": "运行",
+              "20": "备用停机",
+              "30": "检修中",
+              "90": "报废"
+            },
+            "unknown_policy": "ALERT"
+          }
+        },
+        {
+          "api_name": "install_date",
+          "display_name": "投用日期",
+          "data_type": "DATE",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "INBDT"
+        },
+        {
+          "api_name": "mtbf_days",
+          "display_name": "平均无故障天数",
+          "data_type": "INT",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "MTBF_D"
+        },
+        {
+          "api_name": "vibration",
+          "display_name": "振动(实时)",
+          "data_type": "DECIMAL",
+          "mode": "VIRTUAL",
+          "source_system": "dcs",
+          "resolver_config": {
+            "call": "/tag_values?EquipTag={tech_id}&ParamType=VIB",
+            "extract": "$[0].PV",
+            "cache_ttl_s": 30,
+            "on_error": "LAST_KNOWN"
+          }
+        },
+        {
+          "api_name": "bearing_temp",
+          "display_name": "轴承温度(实时)",
+          "data_type": "DECIMAL",
+          "mode": "VIRTUAL",
+          "source_system": "dcs",
+          "resolver_config": {
+            "call": "/tag_values?EquipTag={tech_id}&ParamType=TEMP",
+            "extract": "$[0].PV",
+            "cache_ttl_s": 30,
+            "on_error": "LAST_KNOWN"
+          }
+        },
+        {
+          "api_name": "motor_current",
+          "display_name": "电机电流(实时)",
+          "data_type": "DECIMAL",
+          "mode": "VIRTUAL",
+          "source_system": "dcs",
+          "resolver_config": {
+            "call": "/tag_values?EquipTag={tech_id}&ParamType=CUR",
+            "extract": "$[0].PV",
+            "cache_ttl_s": 30,
+            "on_error": "LAST_KNOWN"
+          }
+        },
+        {
+          "api_name": "key_spare_avail",
+          "display_name": "首项适配备件可用量(实时)",
+          "data_type": "INT",
+          "mode": "VIRTUAL",
+          "source_system": "mro",
+          "resolver_config": {
+            "call": "/spare_stock?fit_model={model}",
+            "extract": "$[0].avail_qty",
+            "cache_ttl_s": 60,
+            "on_error": "LAST_KNOWN"
+          }
+        },
+        {
+          "api_name": "wo_count",
+          "display_name": "累计工单数",
+          "data_type": "INT",
+          "mode": "DERIVED",
+          "derive_formula": "count(WorkOrder.equipment)"
+        },
+        {
+          "api_name": "repair_cost_total",
+          "display_name": "累计维修成本(元)",
+          "data_type": "MONEY",
+          "mode": "DERIVED",
+          "derive_formula": "sum(WorkOrder.equipment.cost)",
+          "sensitivity": "CONFIDENTIAL"
+        },
+        {
+          "api_name": "repair_hours_avg",
+          "display_name": "平均单次维修工时",
+          "data_type": "DECIMAL",
+          "mode": "DERIVED",
+          "derive_formula": "avg(WorkOrder.equipment.hours)"
+        },
+        {
+          "api_name": "open_defects",
+          "display_name": "未关闭缺陷数",
+          "data_type": "INT",
+          "mode": "DERIVED",
+          "derive_formula": "count(Defect.equipment where defect_status = \"OSNO\")"
+        }
+      ],
+      "links": [
+        {
+          "api_name": "unit",
+          "display_name": "所在单元",
+          "to": "Unit",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "func_loc",
+            "via": "direct"
+          }
+        }
+      ]
+    },
+    {
+      "api_name": "WorkOrder",
+      "display_name": "维修工单",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "eam",
+      "pk_source_field": "AUFNR",
+      "display_prop": "fault_desc",
+      "description": "设备的维修历史。成本 = 工时 × 费率，由派生属性算出；费率、成本、负责人为敏感字段。",
+      "properties": [
+        {
+          "api_name": "eq_no",
+          "display_name": "设备号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "EQUNR",
+          "is_required": true
+        },
+        {
+          "api_name": "order_type",
+          "display_name": "工单类型",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "AUART",
+          "transform_config": {
+            "code_map": {
+              "PM01": "预防性",
+              "PM02": "纠正性",
+              "PM03": "紧急抢修"
+            },
+            "unknown_policy": "ALERT"
+          }
+        },
+        {
+          "api_name": "fault_desc",
+          "display_name": "故障与工作描述",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "KTEXT"
+        },
+        {
+          "api_name": "order_status",
+          "display_name": "工单状态",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "ISTAT",
+          "transform_config": {
+            "code_map": {
+              "REL": "已下达",
+              "WIP": "执行中",
+              "TECO": "技术完成"
+            },
+            "unknown_policy": "ALERT"
+          }
+        },
+        {
+          "api_name": "start_date",
+          "display_name": "开始日期",
+          "data_type": "DATE",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "GSTRP"
+        },
+        {
+          "api_name": "end_date",
+          "display_name": "结束日期",
+          "data_type": "DATE",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "GLTRP"
+        },
+        {
+          "api_name": "hours",
+          "display_name": "实际工时",
+          "data_type": "DECIMAL",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "ISMNW",
+          "transform_config": {
+            "unit_strip": [
+              "小时",
+              "h"
+            ]
+          }
+        },
+        {
+          "api_name": "rate",
+          "display_name": "工时费率(元/时)",
+          "data_type": "MONEY",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "RATE",
+          "sensitivity": "CONFIDENTIAL",
+          "transform_config": {
+            "unit_strip": [
+              "元"
+            ]
+          }
+        },
+        {
+          "api_name": "responsible",
+          "display_name": "负责人",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "VERANTW",
+          "sensitivity": "INTERNAL"
+        },
+        {
+          "api_name": "cost",
+          "display_name": "维修成本(元)",
+          "data_type": "MONEY",
+          "mode": "DERIVED",
+          "derive_formula": "hours * rate",
+          "sensitivity": "CONFIDENTIAL"
+        }
+      ],
+      "links": [
+        {
+          "api_name": "equipment",
+          "display_name": "所属设备",
+          "to": "Equipment",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "eq_no",
+            "via": "direct"
+          }
+        }
+      ]
+    },
+    {
+      "api_name": "Defect",
+      "display_name": "缺陷",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "eam",
+      "pk_source_field": "QMNUM",
+      "display_prop": "defect_desc",
+      "description": "一线发现的设备缺陷（EAM 通知单）。缺陷等级是枚举字段，码表外的值会变成数据质量工单。",
+      "properties": [
+        {
+          "api_name": "eq_no",
+          "display_name": "设备号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "EQUNR",
+          "is_required": true
+        },
+        {
+          "api_name": "level",
+          "display_name": "缺陷等级",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "PRIOK",
+          "transform_config": {
+            "code_map": {
+              "1": "紧急",
+              "2": "重要",
+              "3": "一般"
+            },
+            "unknown_policy": "ALERT"
+          }
+        },
+        {
+          "api_name": "defect_desc",
+          "display_name": "缺陷描述",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "QMTXT"
+        },
+        {
+          "api_name": "found_by",
+          "display_name": "发现人",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "QMNAM",
+          "sensitivity": "INTERNAL"
+        },
+        {
+          "api_name": "found_date",
+          "display_name": "发现日期",
+          "data_type": "DATE",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "ERDAT"
+        },
+        {
+          "api_name": "defect_status",
+          "display_name": "处理状态",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "QMST",
+          "transform_config": {
+            "code_map": {
+              "OSNO": "未处理",
+              "NOCO": "已关闭"
+            },
+            "unknown_policy": "ALERT"
+          }
+        }
+      ],
+      "links": [
+        {
+          "api_name": "equipment",
+          "display_name": "所属设备",
+          "to": "Equipment",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "eq_no",
+            "via": "direct"
+          }
+        }
+      ]
+    },
+    {
+      "api_name": "Tag",
+      "display_name": "位号",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "dcs",
+      "pk_source_field": "TagName",
+      "display_prop": "descriptor",
+      "description": "DCS 测点。主数据物化入库；当前值不落库，查询时实时穿透。靠 DCS 里的设备简称经叫法对照表连到设备。",
+      "properties": [
+        {
+          "api_name": "descriptor",
+          "display_name": "测点描述",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "dcs",
+          "source_field": "Descriptor"
+        },
+        {
+          "api_name": "equip_tag",
+          "display_name": "DCS 登记的设备位号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "dcs",
+          "source_field": "EquipTag",
+          "shared_property_type": "equipTagNo"
+        },
+        {
+          "api_name": "equip_desc",
+          "display_name": "DCS 里的设备简称",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "dcs",
+          "source_field": "EquipDesc"
+        },
+        {
+          "api_name": "param_type",
+          "display_name": "测点类型",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "dcs",
+          "source_field": "ParamType",
+          "transform_config": {
+            "code_map": {
+              "VIB": "振动",
+              "TEMP": "温度",
+              "CUR": "电流",
+              "PRES": "压力",
+              "POS": "位置开度",
+              "SPD": "转速",
+              "LVL": "液位"
+            },
+            "unknown_policy": "ALERT"
+          }
+        },
+        {
+          "api_name": "eng_units",
+          "display_name": "工程单位",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "dcs",
+          "source_field": "EngUnits"
+        },
+        {
+          "api_name": "hi_limit",
+          "display_name": "高报值",
+          "data_type": "DECIMAL",
+          "mode": "MATERIALIZED",
+          "source_system": "dcs",
+          "source_field": "HiLimit"
+        },
+        {
+          "api_name": "lo_limit",
+          "display_name": "低报值",
+          "data_type": "DECIMAL",
+          "mode": "MATERIALIZED",
+          "source_system": "dcs",
+          "source_field": "LoLimit"
+        },
+        {
+          "api_name": "area",
+          "display_name": "DCS 区",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "dcs",
+          "source_field": "AreaCode",
+          "transform_config": {
+            "code_map": {
+              "11": "常压区",
+              "12": "减压区",
+              "21": "反再区",
+              "22": "分馏区"
+            },
+            "unknown_policy": "PASS"
+          }
+        },
+        {
+          "api_name": "pv",
+          "display_name": "当前值(实时)",
+          "data_type": "DECIMAL",
+          "mode": "VIRTUAL",
+          "source_system": "dcs",
+          "resolver_config": {
+            "call": "/tag_values/{ontology_id}",
+            "extract": "$.PV",
+            "cache_ttl_s": 30,
+            "on_error": "LAST_KNOWN"
+          }
+        },
+        {
+          "api_name": "avg_1h",
+          "display_name": "近 1 小时均值(实时)",
+          "data_type": "DECIMAL",
+          "mode": "VIRTUAL",
+          "source_system": "dcs",
+          "resolver_config": {
+            "call": "/tag_values/{ontology_id}",
+            "extract": "$.Avg1h",
+            "cache_ttl_s": 30,
+            "on_error": "LAST_KNOWN"
+          }
+        },
+        {
+          "api_name": "quality",
+          "display_name": "信号质量码(实时)",
+          "data_type": "INT",
+          "mode": "VIRTUAL",
+          "source_system": "dcs",
+          "resolver_config": {
+            "call": "/tag_values/{ontology_id}",
+            "extract": "$.Quality",
+            "cache_ttl_s": 30,
+            "on_error": "LAST_KNOWN"
+          }
+        }
+      ],
+      "links": [
+        {
+          "api_name": "equipment",
+          "display_name": "所属设备",
+          "to": "Equipment",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "equip_desc",
+            "via": "alias",
+            "alias_system": "dcs"
+          }
+        }
+      ]
+    },
+    {
+      "api_name": "Inspection",
+      "display_name": "点检记录",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "insp",
+      "pk_source_field": "recordId",
+      "display_prop": "check_item",
+      "description": "巡检工在手机上填的记录。设备名是手写的口语叫法，经叫法对照表才能连到设备。",
+      "properties": [
+        {
+          "api_name": "route",
+          "display_name": "巡检路线",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "insp",
+          "source_field": "routeName"
+        },
+        {
+          "api_name": "device_name",
+          "display_name": "设备名(手写)",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "insp",
+          "source_field": "deviceName",
+          "is_required": true
+        },
+        {
+          "api_name": "check_item",
+          "display_name": "点检项",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "insp",
+          "source_field": "checkItem"
+        },
+        {
+          "api_name": "check_result",
+          "display_name": "点检结果",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "insp",
+          "source_field": "checkResult",
+          "transform_config": {
+            "code_map": {
+              "正常": "正常",
+              "异常": "异常"
+            },
+            "unknown_policy": "ALERT"
+          }
+        },
+        {
+          "api_name": "measured_value",
+          "display_name": "实测值",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "insp",
+          "source_field": "measuredValue"
+        },
+        {
+          "api_name": "remark",
+          "display_name": "备注",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "insp",
+          "source_field": "remark"
+        },
+        {
+          "api_name": "inspector",
+          "display_name": "巡检人",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "insp",
+          "source_field": "inspectorName",
+          "sensitivity": "INTERNAL"
+        },
+        {
+          "api_name": "check_time",
+          "display_name": "点检时间",
+          "data_type": "DATE",
+          "mode": "MATERIALIZED",
+          "source_system": "insp",
+          "source_field": "checkTime"
+        }
+      ],
+      "links": [
+        {
+          "api_name": "equipment",
+          "display_name": "所属设备",
+          "to": "Equipment",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "device_name",
+            "via": "alias",
+            "alias_system": "insp"
+          }
+        }
+      ]
+    },
+    {
+      "api_name": "Permit",
+      "display_name": "作业票",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "ptw",
+      "pk_source_field": "ticket_no",
+      "display_prop": "work_content",
+      "description": "检修类作业票。设备字段是位号（经叫法对照表翻译成设备），区域字段直接是 EAM 的功能位置编码。",
+      "properties": [
+        {
+          "api_name": "work_type",
+          "display_name": "作业类型",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "ptw",
+          "source_field": "work_type"
+        },
+        {
+          "api_name": "device_code",
+          "display_name": "设备位号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "ptw",
+          "source_field": "device_code"
+        },
+        {
+          "api_name": "area_code",
+          "display_name": "作业区域",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "ptw",
+          "source_field": "area_code"
+        },
+        {
+          "api_name": "work_content",
+          "display_name": "作业内容",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "ptw",
+          "source_field": "work_content"
+        },
+        {
+          "api_name": "ticket_status",
+          "display_name": "票状态",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "ptw",
+          "source_field": "ticket_status"
+        },
+        {
+          "api_name": "plan_begin",
+          "display_name": "计划开始",
+          "data_type": "DATE",
+          "mode": "MATERIALIZED",
+          "source_system": "ptw",
+          "source_field": "plan_begin"
+        },
+        {
+          "api_name": "plan_finish",
+          "display_name": "计划结束",
+          "data_type": "DATE",
+          "mode": "MATERIALIZED",
+          "source_system": "ptw",
+          "source_field": "plan_finish"
+        },
+        {
+          "api_name": "applicant",
+          "display_name": "申请人",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "ptw",
+          "source_field": "applicant",
+          "sensitivity": "INTERNAL"
+        },
+        {
+          "api_name": "guardian",
+          "display_name": "监护人",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "ptw",
+          "source_field": "guardian",
+          "sensitivity": "INTERNAL"
+        }
+      ],
+      "links": [
+        {
+          "api_name": "equipment",
+          "display_name": "作业设备",
+          "to": "Equipment",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "device_code",
+            "via": "alias",
+            "alias_system": "tagno"
+          }
+        },
+        {
+          "api_name": "unit",
+          "display_name": "作业单元",
+          "to": "Unit",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "area_code",
+            "via": "direct"
+          }
+        }
+      ]
+    },
+    {
+      "api_name": "SparePart",
+      "display_name": "备件",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "mro",
+      "pk_source_field": "mat_code",
+      "display_prop": "mat_desc",
+      "description": "备件库存。备件系统不认设备号，只认适配机型；与设备的关系靠「适配机型 = 设备型号」这个属性值，用对象集按 fit_model 过滤即可找到。",
+      "properties": [
+        {
+          "api_name": "mat_desc",
+          "display_name": "物料描述",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "mro",
+          "source_field": "mat_desc"
+        },
+        {
+          "api_name": "fit_model",
+          "display_name": "适配机型",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "mro",
+          "source_field": "fit_model"
+        },
+        {
+          "api_name": "avail_qty",
+          "display_name": "可用量",
+          "data_type": "INT",
+          "mode": "MATERIALIZED",
+          "source_system": "mro",
+          "source_field": "avail_qty"
+        },
+        {
+          "api_name": "safety_qty",
+          "display_name": "安全库存",
+          "data_type": "INT",
+          "mode": "MATERIALIZED",
+          "source_system": "mro",
+          "source_field": "safety_qty"
+        },
+        {
+          "api_name": "shortage",
+          "display_name": "库存缺口",
+          "data_type": "INT",
+          "mode": "DERIVED",
+          "derive_formula": "safety_qty - avail_qty"
+        },
+        {
+          "api_name": "uom",
+          "display_name": "单位",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "mro",
+          "source_field": "uom"
+        },
+        {
+          "api_name": "warehouse",
+          "display_name": "仓库",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "mro",
+          "source_field": "wh_code"
+        },
+        {
+          "api_name": "last_in_date",
+          "display_name": "最近入库",
+          "data_type": "DATE",
+          "mode": "MATERIALIZED",
+          "source_system": "mro",
+          "source_field": "last_in_date"
+        }
+      ]
+    }
+  ],
+  "sync_tasks": [
+    {
+      "object_type": "Unit",
+      "source_system": "eam",
+      "config": {
+        "collection": "func_locs",
+        "record_key_field": "TPLNR",
+        "alias_fields": [
+          {
+            "field": "PLTXT",
+            "alias_system": "unitname",
+            "alias_system_name": "装置名称"
+          }
+        ]
+      }
+    },
+    {
+      "object_type": "Equipment",
+      "source_system": "eam",
+      "config": {
+        "collection": "equipments",
+        "record_key_field": "EQUNR",
+        "alias_fields": [
+          {
+            "field": "EQKTX",
+            "alias_system": "eqname",
+            "alias_system_name": "台账设备名称"
+          },
+          {
+            "field": "TECH_ID",
+            "alias_system": "tagno",
+            "alias_system_name": "设备位号"
+          },
+          {
+            "field": "ANLNR",
+            "alias_system": "assetno",
+            "alias_system_name": "资产编号"
+          }
+        ]
+      }
+    },
+    {
+      "object_type": "Equipment",
+      "source_system": "dcs",
+      "config": {
+        "collection": "tags",
+        "record_key_field": "EquipDesc"
+      }
+    },
+    {
+      "object_type": "Equipment",
+      "source_system": "insp",
+      "config": {
+        "collection": "records",
+        "record_key_field": "deviceName"
+      }
+    },
+    {
+      "object_type": "Tag",
+      "source_system": "dcs",
+      "config": {
+        "collection": "tags",
+        "record_key_field": "TagName"
+      }
+    },
+    {
+      "object_type": "WorkOrder",
+      "source_system": "eam",
+      "config": {
+        "collection": "work_orders",
+        "record_key_field": "AUFNR"
+      }
+    },
+    {
+      "object_type": "Defect",
+      "source_system": "eam",
+      "config": {
+        "collection": "notifications",
+        "record_key_field": "QMNUM"
+      }
+    },
+    {
+      "object_type": "Inspection",
+      "source_system": "insp",
+      "config": {
+        "collection": "records",
+        "record_key_field": "recordId"
+      }
+    },
+    {
+      "object_type": "Permit",
+      "source_system": "ptw",
+      "config": {
+        "collection": "tickets",
+        "record_key_field": "ticket_no"
+      }
+    },
+    {
+      "object_type": "SparePart",
+      "source_system": "mro",
+      "config": {
+        "collection": "spare_stock",
+        "record_key_field": "mat_code"
+      }
+    }
+  ],
+  "action_types": [
+    {
+      "api_name": "changeEquipmentStatus",
+      "display_name": "变更设备状态",
+      "object_type": "Equipment",
+      "description": "运维处置：把一台或一批设备切换到新状态（如转检修、恢复运行）。改动落本体编辑审计，并按 write_class 记录回写 EAM 的意图。",
+      "params": [
+        {
+          "name": "new_status",
+          "label": "新状态",
+          "data_type": "STRING",
+          "required": true,
+          "options": [
+            {
+              "value": "10",
+              "label": "运行"
+            },
+            {
+              "value": "20",
+              "label": "备用停机"
+            },
+            {
+              "value": "30",
+              "label": "检修中"
+            }
+          ]
+        },
+        {
+          "name": "reason",
+          "label": "变更原因",
+          "data_type": "STRING",
+          "required": true
+        }
+      ],
+      "rules": [
+        {
+          "left": "prop:status",
+          "op": "ne",
+          "right": "90",
+          "message": "设备已报废，不能再变更状态"
+        },
+        {
+          "left": "param:new_status",
+          "op": "ne",
+          "right": "prop:status",
+          "message": "新状态与当前状态相同"
+        }
+      ],
+      "effect": {
+        "type": "SET_PROPERTY",
+        "assignments": [
+          {
+            "prop": "status",
+            "from_param": "new_status"
+          }
+        ],
+        "writeback": true
+      }
+    },
+    {
+      "api_name": "createWorkOrderFromDefect",
+      "display_name": "按缺陷生成工单",
+      "object_type": "Defect",
+      "description": "对一条未处理的缺陷开检修工单：在本体里新建一张维修工单（挂到缺陷所属设备），工单类型 / 描述 / 负责人可直接取「缺陷是否开单建议」函数给出的草稿。",
+      "params": [
+        {
+          "name": "order_type",
+          "label": "工单类型",
+          "data_type": "STRING",
+          "required": true,
+          "options": [
+            {
+              "value": "PM02",
+              "label": "纠正性"
+            },
+            {
+              "value": "PM03",
+              "label": "紧急抢修"
+            },
+            {
+              "value": "PM01",
+              "label": "预防性"
+            }
+          ]
+        },
+        {
+          "name": "fault_desc",
+          "label": "故障与工作描述",
+          "data_type": "STRING",
+          "required": true
+        },
+        {
+          "name": "responsible",
+          "label": "负责人",
+          "data_type": "STRING",
+          "required": false
+        }
+      ],
+      "rules": [
+        {
+          "left": "prop:defect_status",
+          "op": "eq",
+          "right": "OSNO",
+          "message": "缺陷已关闭，不需要再开单"
+        }
+      ],
+      "params_from": {
+        "function": "defectWorkOrderAdvice",
+        "map": {
+          "order_type": "result.suggested_order.order_type",
+          "fault_desc": "result.suggested_order.fault_desc"
+        }
+      },
+      "effect": {
+        "type": "CREATE_OBJECT",
+        "target_type": "WorkOrder",
+        "id_prefix": "WO-",
+        "assignments": [
+          {
+            "prop": "eq_no",
+            "from_prop": "eq_no"
+          },
+          {
+            "prop": "order_type",
+            "from_param": "order_type"
+          },
+          {
+            "prop": "fault_desc",
+            "from_param": "fault_desc"
+          },
+          {
+            "prop": "order_status",
+            "value": "REL"
+          },
+          {
+            "prop": "start_date",
+            "value": "$today"
+          },
+          {
+            "prop": "responsible",
+            "from_param": "responsible"
+          }
+        ],
+        "writeback": true
+      }
+    }
+  ],
+  "functions": [
+    {
+      "api_name": "equipmentHealthScore",
+      "display_name": "设备健康评分",
+      "object_type": "Equipment",
+      "kind": "RULE",
+      "impl": "equipmentOps.healthScore",
+      "description": "综合实时振动 / 轴承温度 / 未关闭缺陷 / 近 90 天工单 / 近 30 天点检异常五项，加权算出 0~100 的健康分与等级（健康 / 关注 / 预警 / 危险），每项都附依据。",
+      "inputs": [
+        {
+          "name": "equipment_id",
+          "label": "设备",
+          "type": "OBJECT_ID",
+          "object_type": "Equipment",
+          "required": true
+        },
+        {
+          "name": "as_of",
+          "label": "评估日期",
+          "type": "DATE",
+          "required": false,
+          "description": "缺省为今天；用于「近 N 天」窗口"
+        }
+      ],
+      "output": {
+        "description": "result.score 健康分、result.grade 等级、components 五项分项得分与依据、recommendations 处置建议"
+      }
+    },
+    {
+      "api_name": "maintenancePriorityRanking",
+      "display_name": "检修优先级排序",
+      "object_type": "Equipment",
+      "kind": "RULE",
+      "impl": "equipmentOps.priorityRanking",
+      "description": "对一批设备逐台算健康分，再按关键等级加权成优先级，回答「先修哪台」。不传对象集就是全部设备。",
+      "inputs": [
+        {
+          "name": "object_set",
+          "label": "设备范围（对象集）",
+          "type": "OBJECT_SET",
+          "object_type": "Equipment",
+          "required": false,
+          "description": "不传 = 全部设备"
+        },
+        {
+          "name": "top_n",
+          "label": "取前几名",
+          "type": "INT",
+          "required": false,
+          "default": 10
+        },
+        {
+          "name": "as_of",
+          "label": "评估日期",
+          "type": "DATE",
+          "required": false
+        }
+      ],
+      "output": {
+        "description": "rows 按优先级排序的设备清单（健康分、等级、优先级、主要原因），result.top 前几名设备名"
+      }
+    },
+    {
+      "api_name": "sparePartGapForecast",
+      "display_name": "备件缺口预测",
+      "object_type": "SparePart",
+      "kind": "RULE",
+      "impl": "equipmentOps.sparePartGap",
+      "description": "按适配机型把备件对到在用设备，用近一年纠正性 / 抢修工单频次估算消耗率，推算未来 N 天的需求与缺口、可支撑天数和风险等级。",
+      "inputs": [
+        {
+          "name": "horizon_days",
+          "label": "预测天数",
+          "type": "INT",
+          "required": false,
+          "default": 90
+        },
+        {
+          "name": "object_set",
+          "label": "只看这些设备（对象集）",
+          "type": "OBJECT_SET",
+          "object_type": "Equipment",
+          "required": false,
+          "description": "不传 = 全部设备"
+        },
+        {
+          "name": "as_of",
+          "label": "评估日期",
+          "type": "DATE",
+          "required": false
+        }
+      ],
+      "output": {
+        "description": "rows 每种备件的可用 / 安全库存 / 预计需求 / 缺口 / 可支撑天数 / 风险，result.at_risk 有风险的种数"
+      }
+    },
+    {
+      "api_name": "defectWorkOrderAdvice",
+      "display_name": "缺陷是否开单建议",
+      "object_type": "Defect",
+      "kind": "RULE",
+      "impl": "equipmentOps.defectAdvice",
+      "description": "对一条缺陷给出处置建议：立即开单 / 建议开单 / 合并到在途工单 / 继续观察 / 无需处理。依据缺陷等级、挂起天数、设备关键等级与健康分、同设备在途工单与作业票查重；建议开单时附工单草稿。",
+      "inputs": [
+        {
+          "name": "defect_id",
+          "label": "缺陷",
+          "type": "OBJECT_ID",
+          "object_type": "Defect",
+          "required": true
+        },
+        {
+          "name": "as_of",
+          "label": "评估日期",
+          "type": "DATE",
+          "required": false
+        }
+      ],
+      "output": {
+        "description": "result.advice 建议、result.reasons 理由、result.suggested_order 工单草稿（设备号 / 工单类型 / 描述 / 优先级）、triggers 继续观察时的再评估触发条件"
+      }
+    }
+  ],
+  "sample_questions": [
+    "现在最该先修的是哪几台设备？为什么？",
+    "油浆泵A 那条「泵体振动上升」的缺陷要不要开检修单？",
+    "未来三个月哪些备件会不够用？",
+    "常压塔底泵A 现在的健康状况怎么样？"
+  ]
+}

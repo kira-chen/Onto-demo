@@ -1,0 +1,775 @@
+/**
+ * 同步引擎 + 数据质量告警（对应 SyncService / DqService / SyncController / DqController）：
+ * 拉取 mock 源 → 身份归户 → 物化落库 → 未归户转候选 → DQ 告警。run.stats 五计数与设计文档 D9 对应。
+ *
+ * 浏览器形态无后台 cron：cron_expr 字段照常存取，但不做定时触发（后端 @Scheduled schedule() 省略）。
+ */
+import { BizError, db, now } from '../db'
+import { route } from '../router'
+import { aggregates, dependencies, evaluate } from '../shared/derive'
+import { checkValueType } from '../shared/valueType'
+import { normalize as normalizeValue, javaString } from '../shared/valueNormalizer'
+import { display as displayEnum, alertOnUnknown } from '../shared/propertyTransforms'
+import * as NameSimilarity from '../shared/nameSimilarity'
+
+const MINT_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789'
+
+const sv = javaString
+const isMap = (v) => v != null && typeof v === 'object' && !Array.isArray(v)
+const isBlank = (s) => s == null || String(s).trim() === ''
+const numOrNull = (v) => (v == null ? null : Number(v))
+/** Double.parseDouble：非法字面量抛 NumberFormatException（→ 本次运行 FAILED） */
+function parseDouble(s) {
+  const t = String(s).trim()
+  if (t === '' || Number.isNaN(Number(t))) throw new Error(`For input string: "${s}"`)
+  return Number(t)
+}
+/** Long.equals 语义：两边都非空且数值相等 */
+const idEq = (a, b) => a != null && b != null && Number(a) === Number(b)
+
+/** 按 ISO 时间字段倒序（并列时 id 倒序，保证稳定） */
+function sortDesc(rows, field) {
+  return [...rows].sort((a, b) => {
+    const x = a[field] == null ? '' : String(a[field])
+    const y = b[field] == null ? '' : String(b[field])
+    if (x !== y) return x < y ? 1 : -1
+    return b.id - a.id
+  })
+}
+
+/* ---------------- 仓储查询（对应 Repository 方法） ---------------- */
+
+const propsOfType = (objectTypeId) =>
+  db
+    .find('propertyDef', (p) => idEq(p.objectTypeId, objectTypeId))
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id)
+
+const objectsOfType = (objectTypeId) =>
+  db
+    .find('ontObject', (o) => idEq(o.objectTypeId, objectTypeId))
+    .sort((a, b) => (a.ontologyId === b.ontologyId ? 0 : a.ontologyId < b.ontologyId ? -1 : 1))
+
+const findObject = (objectTypeId, ontologyId) =>
+  db.findOne('ontObject', (o) => idEq(o.objectTypeId, objectTypeId) && o.ontologyId === ontologyId)
+
+const findAlias = (objectTypeId, aliasSystem, aliasValue) =>
+  db.findOne(
+    'entityAlias',
+    (a) => idEq(a.objectTypeId, objectTypeId) && a.aliasSystem === aliasSystem && a.aliasValue === aliasValue
+  )
+
+const openAlertsOf = (propId, ontologyId) =>
+  db.find(
+    'dqAlert',
+    (a) => idEq(a.propertyDefId, propId) && a.ontologyId === ontologyId && a.status === 'OPEN'
+  )
+
+const runsOfTask = (taskId) =>
+  sortDesc(
+    db.find('syncRun', (r) => idEq(r.taskId, taskId)),
+    'startedAt'
+  ).slice(0, 20)
+
+/* ---------------- 同步执行 ---------------- */
+
+function newCounters() {
+  return { scanned: 0, fetched: 0, matched: 0, upserted: 0, unmatchedToCandidates: 0, dqAlerts: 0 }
+}
+
+function countersToMap(c) {
+  return {
+    // scanned = 源表总行数；fetched = 其中本轮真正拉取的（增量过滤后）
+    scanned: c.scanned,
+    fetched: c.fetched,
+    matched: c.matched,
+    upserted: c.upserted,
+    unmatched_to_candidates: c.unmatchedToCandidates,
+    dq_alerts: c.dqAlerts,
+  }
+}
+
+/* ---------------- 增量水位 ---------------- */
+
+/**
+ * 把各系统五花八门的变更时间解析成毫秒时间戳，用于和水位比较。
+ * 支持：毫秒时间戳（数字或纯数字串）、SAP 连写 yyyymmdd[HHMMSS]、ISO、yyyy/M/d H:mm、yyyy-MM-dd HH:mm:ss。
+ * 解析不了返回 null —— 调用方按「无法判断新旧」处理，保守地拉取这条。
+ */
+export function parseChangeTime(v) {
+  if (v == null || v === '') return null
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  const str = String(v).trim()
+  // 纯数字：13 位以上当毫秒时间戳；8 或 14 位当 SAP 连写日期
+  if (/^\d+$/.test(str)) {
+    // 8 位 yyyymmdd / 14 位 yyyymmddHHMMSS（SAP 连写）优先按日期解析：
+    // 14 位数字同时也落在毫秒时间戳的位数范围内，必须先判形态再判位数
+    if (str.length === 8 || str.length === 14) {
+      const y = +str.slice(0, 4)
+      const mo = +str.slice(4, 6)
+      const da = +str.slice(6, 8)
+      if (y >= 1970 && y <= 2999 && mo >= 1 && mo <= 12 && da >= 1 && da <= 31) {
+        const t = Date.UTC(y, mo - 1, da, +(str.slice(8, 10) || 0), +(str.slice(10, 12) || 0), +(str.slice(12, 14) || 0))
+        return Number.isNaN(t) ? null : t
+      }
+    }
+    if (str.length >= 12) return Number(str)
+    return null
+  }
+  // yyyy/M/d 或 yyyy-M-d，可带 H:mm[:ss]
+  const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(str)
+  if (m) {
+    const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0))
+    return Number.isNaN(t) ? null : t
+  }
+  const t = Date.parse(str)
+  return Number.isNaN(t) ? null : t
+}
+
+/** 这张表声明的增量字段（场景包 collections[].change_field；任务 config.change_field 可覆盖） */
+function changeFieldOf(source, collection, cfg) {
+  if (cfg && cfg.change_field != null) return sv(cfg.change_field)
+  return db.mock.changeField(source.code, collection)
+}
+
+/** 立即执行一次同步任务，返回 SyncRun 行 */
+export function runTask(taskId) {
+  const task = db.mustGet('syncTask', taskId, '同步任务不存在: ' + taskId)
+  const type = db.mustGet('objectTypeDef', task.objectTypeId, '对象类型不存在')
+  const source = db.mustGet('sourceSystem', task.sourceSystemId, '源系统不存在')
+  if (type.status !== 'ACTIVE') {
+    throw new BizError('业务对象「' + type.displayName + '」还是草稿，先到「业务对象」页启用它再同步')
+  }
+  if (source.status === 'DISABLED') {
+    throw new BizError('数据来源「' + source.name + '」已停用，恢复后才能同步')
+  }
+
+  const run = db.insert('syncRun', {
+    taskId: task.id,
+    startedAt: now(),
+    finishedAt: null,
+    status: 'RUNNING',
+    stats: null,
+    errorMsg: null,
+  })
+  const c = newCounters()
+  try {
+    doRun(task, type, source, c)
+    run.status = 'SUCCESS'
+    // 水位推进到「本轮见到的最大变更时间」；本轮没有新记录时保持原水位不动
+    const advanced = c.watermarkTo == null ? null : new Date(c.watermarkTo).toISOString()
+    if (advanced != null && (task.lastWatermark == null || advanced > task.lastWatermark)) {
+      db.update('syncTask', task.id, { lastWatermark: advanced })
+    }
+  } catch (e) {
+    console.error(`同步任务 ${taskId} 失败`, e)
+    run.status = 'FAILED'
+    run.errorMsg = e && e.message != null ? e.message : String(e)
+  }
+  run.stats = countersToMap(c)
+  run.finishedAt = now()
+  return db.clone(run)
+}
+
+function doRun(task, type, source, c) {
+  const cfg = task.config
+  if (cfg == null || cfg.collection == null || cfg.record_key_field == null) {
+    throw new BizError('同步任务缺少 config.collection / config.record_key_field')
+  }
+  const collection = sv(cfg.collection)
+  const recordKeyField = sv(cfg.record_key_field)
+  const authority = type.pkStrategy === 'BORROW' && idEq(source.id, type.pkSourceSystemId)
+  const identity = identityConfigOf(type, cfg)
+
+  const allProps = propsOfType(type.id)
+  const allRecords = db.mock.records(source.code, collection)
+  c.scanned = allRecords.length
+
+  // 增量：源表声明了变更字段时，只拉水位之后变过的记录；没声明则退回全量
+  const changeField = changeFieldOf(source, collection, cfg)
+  const watermark = changeField == null ? null : parseChangeTime(task.lastWatermark)
+  const records =
+    changeField == null || watermark == null
+      ? allRecords
+      : allRecords.filter((r) => {
+          const t = parseChangeTime(r[changeField])
+          // 解析不出变更时间的记录一律拉取，宁可多做不可漏
+          return t == null || t > watermark
+        })
+  // 本轮见到的最大变更时间，作为下一轮的水位（不用当前时钟，避免源系统与本机时钟不一致时漏数据）
+  let maxSeen = null
+  if (changeField != null) {
+    for (const r of records) {
+      const t = parseChangeTime(r[changeField])
+      if (t != null && (maxSeen == null || t > maxSeen)) maxSeen = t
+    }
+  }
+  c.watermarkTo = maxSeen
+
+  for (const record of records) {
+    c.fetched++
+    const recordKey = sv(record[recordKeyField])
+
+    // 1. 身份归户
+    const hit = findAlias(type.id, source.code, recordKey)
+    let ontologyId = hit ? hit.ontologyId : null
+    if (ontologyId != null) {
+      c.matched++
+    } else if (authority) {
+      ontologyId = sv(record[type.pkSourceField])
+      upsertAlias(type.id, ontologyId, source.code, recordKey, 1, 'AUTO:pk')
+      c.matched++
+    } else if (type.pkStrategy === 'MINT' && cfg.is_creator === true) {
+      ontologyId = mint(type.pkPrefix)
+      upsertAlias(type.id, ontologyId, source.code, recordKey, 1, 'AUTO:mint')
+      c.matched++
+    } else {
+      ontologyId = tryStrongMatch(type, source, identity, record, recordKey)
+      if (ontologyId != null) {
+        c.matched++
+      } else {
+        enqueueCandidate(type, source, identity, record, recordKey)
+        c.unmatchedToCandidates++
+        continue
+      }
+    }
+
+    // 2. 物化落库 + DQ
+    c.dqAlerts += applyRecordToObject(type, source, allProps, ontologyId, record)
+    c.upserted++
+
+    // 3. 附加别名（如 CRM 简称/全名也进户口本）
+    if (Array.isArray(cfg.alias_fields)) {
+      for (const af of cfg.alias_fields) {
+        const v = record[sv(af.field)]
+        if (v != null && !isBlank(sv(v))) {
+          upsertAlias(type.id, ontologyId, sv(af.alias_system), sv(v), 1, 'AUTO:' + af.field)
+        }
+      }
+    }
+  }
+}
+
+/**
+ * 归户策略取数：语义层（object_type_def.identity_config）优先，
+ * 回落 sync_task.config.match 兼容 V5 之前的存量场景包。
+ */
+function identityConfigOf(type, cfg) {
+  if (isMap(type.identityConfig) && Object.keys(type.identityConfig).length > 0) {
+    return type.identityConfig
+  }
+  if (isMap(cfg.match)) {
+    console.warn(
+      `对象类型 ${type.apiName} 的归户策略仍声明在同步任务 config.match 上（语义层旧位置）。` +
+        '请迁移到 object_type_def.identity_config —— 同一类型接多个源时任务级声明可能互相矛盾。'
+    )
+    return cfg.match
+  }
+  return {}
+}
+
+/** 强证据匹配（如税号相等且唯一命中）→ 自动归户 */
+function tryStrongMatch(type, source, match, record, recordKey) {
+  if (!Array.isArray(match.strong)) {
+    return null
+  }
+  const objects = objectsOfType(type.id)
+  for (const rule of match.strong) {
+    const prop = sv(rule.prop)
+    const recordVal = record[sv(rule.field)]
+    if (recordVal == null || isBlank(sv(recordVal))) {
+      continue
+    }
+    const hits = objects.filter((o) => sv(recordVal) === sv((o.props || {})[prop]))
+    if (hits.length === 1) {
+      const ontologyId = hits[0].ontologyId
+      upsertAlias(type.id, ontologyId, source.code, recordKey, 1, 'AUTO:' + rule.field)
+      return ontologyId
+    }
+  }
+  return null
+}
+
+/** fuzzy.field 的多候选解析：'a, b' → 记录里第一个非空的字段名；都没有则回落第一个 */
+function pickFuzzyField(spec, record) {
+  const names = spec.split(',').map((x) => x.trim()).filter(Boolean)
+  if (names.length <= 1) return spec
+  return names.find((n) => record[n] != null && !isBlank(sv(record[n]))) || names[0]
+}
+
+/** 模糊匹配出候选（或无候选）进待确认队列 */
+function enqueueCandidate(type, source, match, record, recordKey) {
+  // 同一外部叫法已有 PENDING 候选则不重复入队
+  const dup = db.findOne(
+    'aliasCandidate',
+    (x) =>
+      idEq(x.objectTypeId, type.id) &&
+      x.aliasSystem === source.code &&
+      x.aliasValue === recordKey &&
+      x.status === 'PENDING'
+  )
+  if (dup) {
+    return
+  }
+  const fuzzy = isMap(match.fuzzy) ? match.fuzzy : null
+
+  const cand = {
+    objectTypeId: type.id,
+    aliasSystem: source.code,
+    aliasValue: recordKey,
+    candidateOntologyId: null,
+    score: null,
+    evidence: null,
+    rawRecord: db.clone(record),
+    status: 'PENDING',
+    decidedBy: null,
+    decidedAt: null,
+  }
+  const evidence = {}
+
+  if (fuzzy != null) {
+    const prop = sv(fuzzy.prop)
+    // 同一对象类型接多个源时，各源的名称字段叫法不同（DCS 叫 EquipDesc、点检叫 deviceName）：
+    // field 允许逗号分隔多个候选字段名，取本条记录里第一个有值的（单个字段名时行为与后端一致）
+    const field = pickFuzzyField(sv(fuzzy.field), record)
+    const threshold = fuzzy.threshold == null ? 0.6 : parseDouble(sv(fuzzy.threshold))
+    // Map.getOrDefault：键存在（即使值为 null）时取原值
+    const recordVal = Object.prototype.hasOwnProperty.call(record, field) ? sv(record[field]) : ''
+    let best = null
+    let bestSim = 0
+    for (const o of objectsOfType(type.id)) {
+      const sim = NameSimilarity.similarity(recordVal, sv((o.props || {})[prop]))
+      if (sim > bestSim) {
+        bestSim = sim
+        best = o
+      }
+    }
+    evidence.match_field = field
+    evidence.record_value = recordVal
+    evidence.normalized = NameSimilarity.normalize(recordVal)
+    if (best != null && bestSim >= threshold) {
+      cand.candidateOntologyId = best.ontologyId
+      cand.score = Math.round(bestSim * 100) / 100.0
+      evidence.name_sim = Math.round(bestSim * 100) / 100.0
+      evidence.candidate_value = (best.props || {})[prop] ?? null
+    } else {
+      evidence.name_sim = Math.round(bestSim * 100) / 100.0
+      evidence.note = '无达到阈值的候选，需人工指定归属或新建对象'
+    }
+    // 强证据未命中的原因也写进证据，工作台好解释"为什么没自动归户"
+    if (Array.isArray(match.strong)) {
+      const missed = []
+      for (const rule of match.strong) {
+        const v = record[sv(rule.field)]
+        missed.push(rule.field + (v == null || isBlank(sv(v)) ? '为空' : '未命中'))
+      }
+      evidence.strong_missed = missed
+    }
+  }
+  cand.evidence = evidence
+  db.insert('aliasCandidate', cand)
+}
+
+/**
+ * 把一条源记录的物化属性合并进对象（含派生落库属性计算与 DQ 检查）。
+ * 身份对齐裁决通过后也复用此方法立即补数。
+ *
+ * @returns {number} 本次新增 DQ 告警数
+ */
+export function applyRecordToObject(type, source, allProps, ontologyId, record) {
+  let dqCount = 0
+  let obj = findObject(type.id, ontologyId)
+  const props = { ...((obj && obj.props) || {}) }
+
+  for (const p of allProps) {
+    if (p.mode !== 'MATERIALIZED' || !idEq(source.id, p.sourceSystemId)) {
+      continue
+    }
+    const raw = p.sourceField == null ? undefined : record[p.sourceField]
+    if (raw == null) {
+      if (p.isRequired === true && openAlert(p.id, ontologyId, null, 'REQUIRED_MISSING')) {
+        dqCount++
+      }
+      continue
+    }
+    // 按声明类型校验与格式归一：解析不了的不落库、转 TYPE_ERROR 工单
+    const nr = normalizeValue(p, raw)
+    if (nr.error != null) {
+      if (openAlert(p.id, ontologyId, sv(raw), 'TYPE_ERROR')) {
+        dqCount++
+      }
+      continue
+    }
+    // 值类型约束（如统一社会信用代码 18 位正则）：不合规不落库，转工单
+    // 值类型可以直接声明在属性上，也可以由它引用的共享属性带来——
+    // 「定义一次处处一致」要求后者同样生效，否则共享属性退化成纯标注
+    const vtId =
+      p.valueTypeId ?? (p.sharedPropertyTypeId == null ? null : db.get('sharedPropertyType', p.sharedPropertyTypeId)?.valueTypeId)
+    const vt = vtId == null ? null : db.get('valueType', vtId)
+    const vtErr = checkValueType(vt, nr.value)
+    if (vtErr != null) {
+      if (openAlert(p.id, ontologyId, sv(raw), 'CONSTRAINT_VIOLATION')) {
+        dqCount++
+      }
+      continue
+    }
+    props[p.apiName] = nr.value
+    // 值已合格：此前同字段同对象的类型/必填/约束工单自动核销
+    autoResolve(p.id, ontologyId)
+    // 未知码值：不静默放行，在边界上变工单（翻译仍在读取层，补码表即时生效）
+    if (p.dataType === 'ENUM') {
+      const tr = displayEnum(p, nr.value)
+      if (tr.unknownCode && alertOnUnknown(p) && openAlert(p.id, ontologyId, sv(nr.value), 'UNKNOWN_ENUM')) {
+        dqCount++
+      }
+    }
+  }
+
+  // 依赖全为已落库数值的派生属性，同步时算好落库
+  for (const p of allProps) {
+    if (p.mode !== 'DERIVED' || p.deriveFormula == null) {
+      continue
+    }
+    // 含沿关系聚合的公式不落库：关联对象可能还没同步进来，只能读取时算
+    if (aggregates(p.deriveFormula).length) {
+      continue
+    }
+    const depsReady = dependencies(p.deriveFormula).every((k) => Object.prototype.hasOwnProperty.call(props, k))
+    if (depsReady) {
+      try {
+        props[p.apiName] = evaluate(p.deriveFormula, props)
+      } catch (e) {
+        console.warn(`派生属性 ${p.apiName} 计算失败: ${e.message}`)
+      }
+    }
+  }
+
+  if (obj) {
+    db.update('ontObject', obj.id, { props, syncedAt: now() })
+  } else {
+    db.insert('ontObject', { objectTypeId: type.id, ontologyId, props, syncedAt: now() })
+  }
+  return dqCount
+}
+
+/** @returns true=新开告警；同一属性+对象+规则+原始值已有 OPEN 告警则不重复 */
+function openAlert(propId, ontologyId, rawValue, rule) {
+  const exists = openAlertsOf(propId, ontologyId).some(
+    (a) => rule === a.rule && (a.rawValue == null ? rawValue == null : a.rawValue === rawValue)
+  )
+  if (exists) {
+    return false
+  }
+  db.insert('dqAlert', {
+    propertyDefId: propId,
+    ontologyId,
+    rawValue,
+    rule,
+    status: 'OPEN',
+    resolvedAt: null,
+  })
+  return true
+}
+
+/** 同步拿到合格值后，自动核销该字段该对象此前的类型/必填工单（未知码值仍走人工核销通道） */
+function autoResolve(propId, ontologyId) {
+  for (const a of openAlertsOf(propId, ontologyId)) {
+    if (a.rule === 'TYPE_ERROR' || a.rule === 'REQUIRED_MISSING' || a.rule === 'CONSTRAINT_VIOLATION') {
+      db.update('dqAlert', a.id, { status: 'RESOLVED', resolvedAt: now() })
+    }
+  }
+}
+
+function upsertAlias(objectTypeId, ontologyId, aliasSystem, aliasValue, confidence, confirmedBy) {
+  if (findAlias(objectTypeId, aliasSystem, aliasValue)) {
+    return
+  }
+  db.insert('entityAlias', {
+    objectTypeId,
+    ontologyId,
+    aliasSystem,
+    aliasValue,
+    confidence,
+    confirmedBy,
+  })
+}
+
+function randomInt(n) {
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const buf = new Uint32Array(1)
+    crypto.getRandomValues(buf)
+    return buf[0] % n
+  }
+  return Math.floor(Math.random() * n)
+}
+
+function mint(prefix) {
+  let sb = prefix == null ? 'x_' : prefix
+  for (let i = 0; i < 5; i++) {
+    sb += MINT_CHARS.charAt(randomInt(MINT_CHARS.length))
+  }
+  return sb
+}
+
+/* ---------------- 任务管理 ---------------- */
+
+/**
+ * 任务执行顺序：权威源任务必须先跑，否则后面的归户没有对象可认。
+ * 排序口径（小的先跑）：
+ *   0 = 权威源（对象类型 pk_strategy=BORROW 且本任务的源就是它的主键源）或 MINT 的建对象任务；
+ *   1 = 其余任务。
+ * 同档内按对象类型 id、再按任务 id，保证顺序稳定可复现。
+ */
+function taskOrder(t) {
+  const type = db.get('objectTypeDef', t.objectTypeId)
+  if (!type) return 1
+  const authority = type.pkStrategy === 'BORROW' && idEq(t.sourceSystemId, type.pkSourceSystemId)
+  const creator = type.pkStrategy === 'MINT' && t.config?.is_creator === true
+  return authority || creator ? 0 : 1
+}
+
+/** 按正确顺序排好的启用任务（全局同步与自动同步共用） */
+export function orderedTasks() {
+  return db
+    .all('syncTask')
+    .filter((t) => t.enabled !== false)
+    .slice()
+    .sort((a, b) => taskOrder(a) - taskOrder(b) || a.objectTypeId - b.objectTypeId || a.id - b.id)
+}
+
+/**
+ * 全局同步：把所有启用的任务按正确顺序跑一遍。
+ * 单个任务失败不中断整体（失败原因记在它自己的运行记录里），最后汇总返回。
+ */
+export function runAll() {
+  const tasks = orderedTasks()
+  const results = []
+  const totals = newCounters()
+  let succeeded = 0
+  let failed = 0
+  let skipped = 0
+  for (const t of tasks) {
+    const type = db.get('objectTypeDef', t.objectTypeId)
+    const source = db.get('sourceSystem', t.sourceSystemId)
+    // 业务对象还是草稿、数据来源已停用：跳过而不是报错，避免一条挡住整批
+    if (!type || type.status !== 'ACTIVE' || !source || source.status === 'DISABLED') {
+      skipped++
+      results.push({
+        task_id: t.id,
+        object_type: type?.apiName ?? null,
+        source_system: source?.code ?? null,
+        status: 'SKIPPED',
+        reason: !type
+          ? '业务对象不存在'
+          : type.status !== 'ACTIVE'
+            ? `业务对象「${type.displayName}」还是草稿，启用后才会同步`
+            : !source
+              ? '数据来源不存在'
+              : `数据来源「${source.name}」已停用`,
+      })
+      continue
+    }
+    const run = runTask(t.id)
+    if (run.status === 'SUCCESS') {
+      succeeded++
+      // run.stats 是对外的 snake_case 形态，累加时映射回内部计数器字段
+      totals.scanned += run.stats?.scanned ?? 0
+      totals.fetched += run.stats?.fetched ?? 0
+      totals.matched += run.stats?.matched ?? 0
+      totals.upserted += run.stats?.upserted ?? 0
+      totals.unmatchedToCandidates += run.stats?.unmatched_to_candidates ?? 0
+      totals.dqAlerts += run.stats?.dq_alerts ?? 0
+    } else {
+      failed++
+    }
+    results.push({
+      task_id: t.id,
+      object_type: type.apiName,
+      source_system: source.code,
+      status: run.status,
+      stats: run.stats,
+      error_msg: run.errorMsg ?? null,
+    })
+  }
+  return {
+    total: tasks.length,
+    succeeded,
+    failed,
+    skipped,
+    stats: countersToMap(totals),
+    results,
+    finished_at: now(),
+  }
+}
+
+/** 任务列表（带对象类型/源系统显示名与最近一次运行摘要） */
+export function listTasks() {
+  const result = []
+  for (const t of db.all('syncTask')) {
+    const row = {}
+    row.id = t.id
+    row.object_type_id = t.objectTypeId
+    const ot = db.get('objectTypeDef', t.objectTypeId)
+    if (ot) row.object_type = { api_name: ot.apiName, display_name: ot.displayName, status: ot.status }
+    row.source_system_id = t.sourceSystemId
+    const s = db.get('sourceSystem', t.sourceSystemId)
+    if (s) row.source_system = { code: s.code, name: s.name, status: s.status }
+    row.cron_expr = t.cronExpr ?? null
+    row.config = db.clone(t.config ?? null)
+    row.last_watermark = t.lastWatermark ?? null
+    row.enabled = t.enabled ?? null
+    const runs = runsOfTask(t.id)
+    if (runs.length > 0) {
+      const last = runs[0]
+      row.last_run = {
+        id: last.id,
+        status: last.status,
+        started_at: last.startedAt,
+        stats: last.stats == null ? {} : db.clone(last.stats),
+      }
+    }
+    result.push(row)
+  }
+  return result
+}
+
+export function createTask(body) {
+  const t = body || {}
+  const objectTypeId = numOrNull(t.objectTypeId)
+  const sourceSystemId = numOrNull(t.sourceSystemId)
+  const dup = db.findOne(
+    'syncTask',
+    (x) => idEq(x.objectTypeId, objectTypeId) && idEq(x.sourceSystemId, sourceSystemId)
+  )
+  if (dup) {
+    throw new BizError('该对象类型 × 源系统的同步任务已存在')
+  }
+  const saved = db.insert('syncTask', {
+    objectTypeId,
+    sourceSystemId,
+    cronExpr: t.cronExpr ?? null,
+    config: t.config == null ? null : db.clone(t.config),
+    lastWatermark: t.lastWatermark ?? null,
+    // 实体默认 true；请求显式给 null 时 Jackson 会覆盖为 null
+    enabled: 'enabled' in t ? t.enabled : true,
+  })
+  return db.clone(saved)
+}
+
+export function updateTask(id, patch) {
+  const t = db.mustGet('syncTask', id, '同步任务不存在: ' + id)
+  const p = patch || {}
+  const upd = {}
+  if (p.cronExpr != null) {
+    upd.cronExpr = isBlank(p.cronExpr) ? null : p.cronExpr
+  }
+  if (p.config != null) {
+    upd.config = db.clone(p.config)
+  }
+  if (p.enabled != null) {
+    upd.enabled = p.enabled
+  }
+  return db.clone(db.update('syncTask', t.id, upd))
+}
+
+/**
+ * 清空水位 → 下一轮变成整表重拉。taskId 为空表示所有任务。
+ * 用于「源数据结构或映射改了，需要把历史记录重新过一遍」的场景。
+ */
+export function resetWatermark(taskId) {
+  const tasks = taskId == null ? db.all('syncTask').slice() : [db.mustGet('syncTask', taskId, '同步任务不存在: ' + taskId)]
+  for (const t of tasks) db.update('syncTask', t.id, { lastWatermark: null })
+  return { reset: tasks.length }
+}
+
+export function listRuns(taskId) {
+  const rows = taskId == null ? sortDesc(db.all('syncRun'), 'startedAt').slice(0, 50) : runsOfTask(taskId)
+  return rows.map((r) => db.clone(r))
+}
+
+/** 穿透日志（对象浏览器「x秒前实时」徽章的数据来源） */
+export function listFetchLogs() {
+  return sortDesc(db.all('virtualFetchLog'), 'fetchedAt')
+    .slice(0, 50)
+    .map((r) => db.clone(r))
+}
+
+/* ---------------- 数据质量告警（对应 DqService） ---------------- */
+
+export function listDqAlerts(status) {
+  const alerts = sortDesc(
+    isBlank(status) ? db.all('dqAlert') : db.find('dqAlert', (a) => a.status === status),
+    'createdAt'
+  )
+  const result = []
+  for (const a of alerts) {
+    const row = {}
+    row.id = a.id
+    row.property_def_id = a.propertyDefId
+    const p = db.get('propertyDef', a.propertyDefId)
+    if (p) {
+      row.property = { api_name: p.apiName, display_name: p.displayName }
+      row.object_type_id = p.objectTypeId
+      const t = db.get('objectTypeDef', p.objectTypeId)
+      if (t) row.object_type = { api_name: t.apiName, display_name: t.displayName }
+    }
+    row.ontology_id = a.ontologyId
+    row.raw_value = a.rawValue ?? null
+    row.rule = a.rule
+    row.status = a.status
+    row.created_at = a.createdAt
+    row.resolved_at = a.resolvedAt ?? null
+    result.push(row)
+  }
+  return result
+}
+
+/**
+ * 重放：用当前码表重新校验告警涉及的原始值。补完码表后码值可识别 → 告警关闭。
+ * 同属性同原始值的其他 OPEN 告警一并处理。
+ */
+export function replayDqAlert(alertId) {
+  const alert = db.mustGet('dqAlert', alertId, '告警不存在: ' + alertId)
+  const prop = db.mustGet('propertyDef', alert.propertyDefId, '告警关联属性已删除')
+  const r = {}
+  if (alert.rule === 'TYPE_ERROR' || alert.rule === 'REQUIRED_MISSING' || alert.rule === 'CONSTRAINT_VIOLATION') {
+    r.resolved = false
+    r.message =
+      '这类问题不用手动核销：修好源数据、或在字段上配好归一规则（剥单位/换算/日期格式）后，' +
+      '重新同步一次，值合格了会自动核销。'
+    return r
+  }
+  if (alert.rule !== 'UNKNOWN_ENUM') {
+    throw new BizError('未知的问题类型: ' + alert.rule)
+  }
+  const tr = displayEnum(prop, alert.rawValue)
+  if (tr.unknownCode) {
+    r.resolved = false
+    r.message = '代码 ' + alert.rawValue + ' 还没翻译。先到「业务对象」页把它加进这个字段的代码翻译表，再回来核销。'
+    return r
+  }
+  let closed = 0
+  for (const same of db.find('dqAlert', (x) => idEq(x.propertyDefId, prop.id) && x.status === 'OPEN')) {
+    if (sv(alert.rawValue) === sv(same.rawValue)) {
+      db.update('dqAlert', same.id, { status: 'RESOLVED', resolvedAt: now() })
+      closed++
+    }
+  }
+  r.resolved = true
+  r.mapped_value = db.clone(tr.display)
+  r.closed_alerts = closed
+  return r
+}
+
+/* ---------------- 路由登记 ---------------- */
+
+route('GET', '/api/sync-tasks', () => listTasks())
+route('POST', '/api/sync-tasks', ({ body }) => createTask(body))
+route('PUT', '/api/sync-tasks/:id', ({ params, body }) => updateTask(params.id, body))
+// 注意：run-all 必须登记在 :id/run 之前，否则会被当成 id=run-all 命中
+route('POST', '/api/sync-tasks/run-all', () => runAll())
+route('POST', '/api/sync-tasks/reset-watermark', ({ body }) => resetWatermark(body?.taskId ?? null))
+route('POST', '/api/sync-tasks/:id/run', ({ params }) => runTask(params.id))
+route('GET', '/api/sync-runs', ({ query }) => listRuns(isBlank(query.taskId) ? null : Number(query.taskId)))
+route('GET', '/api/virtual-fetch-logs', () => listFetchLogs())
+route('GET', '/api/dq-alerts', ({ query }) => listDqAlerts(query.status == null ? null : String(query.status)))
+route('POST', '/api/dq-alerts/:id/replay', ({ params }) => replayDqAlert(params.id))

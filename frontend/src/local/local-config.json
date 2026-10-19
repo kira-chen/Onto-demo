@@ -1,0 +1,62 @@
+{
+  "_comment": "本地数据模式的运行配置，对应后端 application.yml 的 app.access / app.ai.models；改这里不用改代码。",
+  "access": {
+    "default_role": "fde",
+    "roles": [
+      {
+        "code": "fde",
+        "name": "FDE（平台管理员）",
+        "clearance": "CONFIDENTIAL"
+      },
+      {
+        "code": "sales",
+        "name": "业务员",
+        "clearance": "INTERNAL"
+      },
+      {
+        "code": "guest",
+        "name": "外部访客",
+        "clearance": "PUBLIC"
+      }
+    ]
+  },
+  "ai": {
+    "models": [
+      {
+        "id": "xopdeepseekv4flash0731",
+        "name": "Deepseek-V4-Flash",
+        "default": true,
+        "supports-tools": true
+      },
+      {
+        "id": "xopglm52",
+        "name": "GLM-5.2",
+        "default": false,
+        "supports-tools": true
+      },
+      {
+        "id": "xopqwen36v35b",
+        "name": "Qwen3.6-35B",
+        "default": false,
+        "supports-tools": true
+      },
+      {
+        "id": "spark-x2.6-preview",
+        "name": "Spark X2.6 Preview",
+        "default": false,
+        "supports-tools": true
+      },
+      {
+        "id": "xophunyuan7bmt",
+        "name": "Hunyuan-7B-MT",
+        "default": false,
+        "supports-tools": false
+      }
+    ]
+  },
+  "identity": {
+    "_comment": "身份合并待确认卡片的「推荐区」口径：最多推荐几个、相似度至少多高。叫法完全对得上的不受门槛限制。",
+    "recommend_limit": 3,
+    "recommend_min_score": 0.6
+  }
+}

@@ -1,0 +1,10 @@
+[
+  { "line_id": "SO-20260701-001-1", "order_no": "SO-20260701-001", "sku": "P-8801", "product_name": "高精度伺服电机 SM-750", "qty": 20, "unit_price": 12000 },
+  { "line_id": "SO-20260701-001-2", "order_no": "SO-20260701-001", "sku": "P-8802", "product_name": "精密行星减速器 PR-90", "qty": 30, "unit_price": 8000 },
+  { "line_id": "SO-20260703-007-1", "order_no": "SO-20260703-007", "sku": "P-8803", "product_name": "闭环步进驱动器 CD-56", "qty": 60, "unit_price": 2100 },
+  { "line_id": "SO-20260705-012-1", "order_no": "SO-20260705-012", "sku": "P-9901", "product_name": "激光位移传感器 LD-30", "qty": 12, "unit_price": 8000 },
+  { "line_id": "SO-20260706-002-1", "order_no": "SO-20260706-002", "sku": "P-7701", "product_name": "重型龙门加工中心主轴组件", "qty": 5, "unit_price": 250000 },
+  { "line_id": "SO-20260710-005-1", "order_no": "SO-20260710-005", "sku": "P-8802", "product_name": "精密行星减速器 PR-90", "qty": 5, "unit_price": 8000 },
+  { "line_id": "SO-20260710-005-2", "order_no": "SO-20260710-005", "sku": "P-8804", "product_name": "多圈绝对值编码器 AE-23", "qty": 10, "unit_price": 1800 },
+  { "line_id": "SO-20260711-009-1", "order_no": "SO-20260711-009", "sku": "P-7702", "product_name": "数控转台 NC-320", "qty": 4, "unit_price": 85000 }
+]

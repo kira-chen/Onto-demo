@@ -1,0 +1,170 @@
+[
+  {
+    "TagName": "11P301A_VI01",
+    "PV": 8.6,
+    "Quality": 192,
+    "TimeStamp": 1789684197000,
+    "Avg1h": 8.2
+  },
+  {
+    "TagName": "11P301A_TI01",
+    "PV": 78.4,
+    "Quality": 192,
+    "TimeStamp": 1789684197000,
+    "Avg1h": 77.1
+  },
+  {
+    "TagName": "11P301A_II01",
+    "PV": 262.0,
+    "Quality": 192,
+    "TimeStamp": 1789684197000,
+    "Avg1h": 259.5
+  },
+  {
+    "TagName": "11P301B_VI01",
+    "PV": 0.0,
+    "Quality": 192,
+    "TimeStamp": 1789684195000,
+    "Avg1h": 0.0
+  },
+  {
+    "TagName": "11P301B_TI01",
+    "PV": 31.2,
+    "Quality": 192,
+    "TimeStamp": 1789684195000,
+    "Avg1h": 31.0
+  },
+  {
+    "TagName": "11P101A_VI01",
+    "PV": 3.2,
+    "Quality": 192,
+    "TimeStamp": 1789684198000,
+    "Avg1h": 3.1
+  },
+  {
+    "TagName": "11P101A_II01",
+    "PV": 388.5,
+    "Quality": 192,
+    "TimeStamp": 1789684198000,
+    "Avg1h": 386.0
+  },
+  {
+    "TagName": "11P101A_PI02",
+    "PV": 2.35,
+    "Quality": 192,
+    "TimeStamp": 1789684198000,
+    "Avg1h": 2.34
+  },
+  {
+    "TagName": "12P402_PI01",
+    "PV": 5.6,
+    "Quality": 192,
+    "TimeStamp": 1789684196000,
+    "Avg1h": 5.5
+  },
+  {
+    "TagName": "12P402_II01",
+    "PV": 118.0,
+    "Quality": 192,
+    "TimeStamp": 1789684196000,
+    "Avg1h": 117.2
+  },
+  {
+    "TagName": "11K201_VI01",
+    "PV": 2.8,
+    "Quality": 192,
+    "TimeStamp": 1789684194000,
+    "Avg1h": 2.9
+  },
+  {
+    "TagName": "11K201_II01",
+    "PV": 176.3,
+    "Quality": 192,
+    "TimeStamp": 1789684194000,
+    "Avg1h": 175.0
+  },
+  {
+    "TagName": "12K202_TI01",
+    "PV": 0.0,
+    "Quality": 0,
+    "TimeStamp": 1789677000000,
+    "Avg1h": 0.0
+  },
+  {
+    "TagName": "12K202_VI01",
+    "PV": 0.0,
+    "Quality": 0,
+    "TimeStamp": 1789677000000,
+    "Avg1h": 0.0
+  },
+  {
+    "TagName": "21K501_VI01",
+    "PV": 38.0,
+    "Quality": 192,
+    "TimeStamp": 1789684199000,
+    "Avg1h": 37.5
+  },
+  {
+    "TagName": "21K501_TI03",
+    "PV": 81.6,
+    "Quality": 192,
+    "TimeStamp": 1789684199000,
+    "Avg1h": 81.0
+  },
+  {
+    "TagName": "21K501_PI05",
+    "PV": 0.21,
+    "Quality": 192,
+    "TimeStamp": 1789684199000,
+    "Avg1h": 0.21
+  },
+  {
+    "TagName": "22K601_VI01",
+    "PV": 41.5,
+    "Quality": 192,
+    "TimeStamp": 1789684199000,
+    "Avg1h": 40.8
+  },
+  {
+    "TagName": "22K601_FI08",
+    "PV": 1.62,
+    "Quality": 192,
+    "TimeStamp": 1789684199000,
+    "Avg1h": 1.58
+  },
+  {
+    "TagName": "22P701A_VI01",
+    "PV": 6.4,
+    "Quality": 192,
+    "TimeStamp": 1789684197000,
+    "Avg1h": 5.9
+  },
+  {
+    "TagName": "22P701A_TI01",
+    "PV": 74.0,
+    "Quality": 192,
+    "TimeStamp": 1789684197000,
+    "Avg1h": 73.2
+  },
+  {
+    "TagName": "22P701B_VI01",
+    "PV": 0.0,
+    "Quality": 192,
+    "TimeStamp": 1789684195000,
+    "Avg1h": 0.0
+  },
+  {
+    "TagName": "21E503_TI01",
+    "PV": 248.0,
+    "Quality": 192,
+    "TimeStamp": 1789684192000,
+    "Avg1h": 247.5
+  },
+  {
+    "TagName": "21E503_PI01",
+    "PV": 3.85,
+    "Quality": 192,
+    "TimeStamp": 1789684192000,
+    "Avg1h": 3.84
+  }
+]

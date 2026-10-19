@@ -1,0 +1,9 @@
+[
+  { "sku": "P-8801", "warehouse": "WH-SZ01", "available": 35, "allocated": 20, "safety_stock": 10 },
+  { "sku": "P-8802", "warehouse": "WH-SZ01", "available": 18, "allocated": 35, "safety_stock": 15 },
+  { "sku": "P-8803", "warehouse": "WH-SZ01", "available": 210, "allocated": 60, "safety_stock": 50 },
+  { "sku": "P-8804", "warehouse": "WH-SZ01", "available": 44, "allocated": 10, "safety_stock": 20 },
+  { "sku": "P-9901", "warehouse": "WH-SH02", "available": 6, "allocated": 12, "safety_stock": 5 },
+  { "sku": "P-7701", "warehouse": "WH-NT01", "available": 2, "allocated": 5, "safety_stock": 1 },
+  { "sku": "P-7702", "warehouse": "WH-NT01", "available": 1, "allocated": 4, "safety_stock": 1 }
+]

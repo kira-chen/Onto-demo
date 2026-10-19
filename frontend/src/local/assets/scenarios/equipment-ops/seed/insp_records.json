@@ -1,0 +1,167 @@
+[
+  {
+    "recordId": "XJ20260915-001",
+    "routeName": "常减压外操A线",
+    "deviceName": "常底泵A",
+    "checkItem": "振动",
+    "checkResult": "异常",
+    "measuredValue": "8.1mm/s",
+    "remark": "手感振动明显偏大，已报缺陷",
+    "inspectorName": "张磊",
+    "checkTime": "2026/9/15 08:30"
+  },
+  {
+    "recordId": "XJ20260915-002",
+    "routeName": "常减压外操A线",
+    "deviceName": "P-301A",
+    "checkItem": "轴承温度",
+    "checkResult": "正常",
+    "measuredValue": "76℃",
+    "remark": "",
+    "inspectorName": "张磊",
+    "checkTime": "2026/9/15 08:32"
+  },
+  {
+    "recordId": "XJ20260915-003",
+    "routeName": "常减压外操A线",
+    "deviceName": "P301B",
+    "checkItem": "盘车",
+    "checkResult": "正常",
+    "measuredValue": "",
+    "remark": "备用泵盘车 180°",
+    "inspectorName": "张磊",
+    "checkTime": "2026/9/15 08:40"
+  },
+  {
+    "recordId": "XJ20260915-004",
+    "routeName": "常减压外操A线",
+    "deviceName": "原油泵",
+    "checkItem": "润滑油位",
+    "checkResult": "正常",
+    "measuredValue": "1/2",
+    "remark": "",
+    "inspectorName": "张磊",
+    "checkTime": "2026/9/15 08:55"
+  },
+  {
+    "recordId": "XJ20260915-005",
+    "routeName": "常减压外操B线",
+    "deviceName": "减顶真空泵",
+    "checkItem": "泄漏",
+    "checkResult": "正常",
+    "measuredValue": "",
+    "remark": "",
+    "inspectorName": "刘洋",
+    "checkTime": "2026/9/15 09:10"
+  },
+  {
+    "recordId": "XJ20260915-006",
+    "routeName": "常减压外操B线",
+    "deviceName": "减压炉引风机",
+    "checkItem": "轴承温度",
+    "checkResult": "异常",
+    "measuredValue": "91℃",
+    "remark": "检修中，现场已挂牌",
+    "inspectorName": "刘洋",
+    "checkTime": "2026/9/15 09:25"
+  },
+  {
+    "recordId": "XJ20260915-007",
+    "routeName": "常减压外操B线",
+    "deviceName": "K201风机",
+    "checkItem": "异响",
+    "checkResult": "正常",
+    "measuredValue": "",
+    "remark": "",
+    "inspectorName": "刘洋",
+    "checkTime": "2026/9/15 09:40"
+  },
+  {
+    "recordId": "XJ20260916-001",
+    "routeName": "催化外操线",
+    "deviceName": "主风机",
+    "checkItem": "润滑油压",
+    "checkResult": "正常",
+    "measuredValue": "0.21MPa",
+    "remark": "",
+    "inspectorName": "马晓东",
+    "checkTime": "2026/9/16 08:20"
+  },
+  {
+    "recordId": "XJ20260916-002",
+    "routeName": "催化外操线",
+    "deviceName": "主风机油站",
+    "checkItem": "油箱液位",
+    "checkResult": "待复查",
+    "measuredValue": "",
+    "remark": "液位计与现场玻璃板不一致",
+    "inspectorName": "马晓东",
+    "checkTime": "2026/9/16 08:26"
+  },
+  {
+    "recordId": "XJ20260916-003",
+    "routeName": "催化外操线",
+    "deviceName": "富气机",
+    "checkItem": "干气密封泄漏量",
+    "checkResult": "正常",
+    "measuredValue": "1.6Nm3/h",
+    "remark": "",
+    "inspectorName": "马晓东",
+    "checkTime": "2026/9/16 08:45"
+  },
+  {
+    "recordId": "XJ20260916-004",
+    "routeName": "催化外操线",
+    "deviceName": "油浆泵a",
+    "checkItem": "振动",
+    "checkResult": "异常",
+    "measuredValue": "6.2mm/s",
+    "remark": "较上周明显上升",
+    "inspectorName": "马晓东",
+    "checkTime": "2026/9/16 09:05"
+  },
+  {
+    "recordId": "XJ20260916-005",
+    "routeName": "催化外操线",
+    "deviceName": "油浆泵B",
+    "checkItem": "盘车",
+    "checkResult": "正常",
+    "measuredValue": "",
+    "remark": "",
+    "inspectorName": "马晓东",
+    "checkTime": "2026/9/16 09:12"
+  },
+  {
+    "recordId": "XJ20260916-006",
+    "routeName": "催化外操线",
+    "deviceName": "外取热器",
+    "checkItem": "保温",
+    "checkResult": "异常",
+    "measuredValue": "",
+    "remark": "东侧保温层破损约 0.5㎡",
+    "inspectorName": "周明",
+    "checkTime": "2026/9/16 09:40"
+  },
+  {
+    "recordId": "XJ20260917-001",
+    "routeName": "常减压外操A线",
+    "deviceName": "301A泵",
+    "checkItem": "振动",
+    "checkResult": "异常",
+    "measuredValue": "8.4mm/s",
+    "remark": "继续上升，建议停泵切换",
+    "inspectorName": "张磊",
+    "checkTime": "2026/9/17 08:31"
+  },
+  {
+    "recordId": "XJ20260917-002",
+    "routeName": "常减压外操A线",
+    "deviceName": "常压塔底泵B",
+    "checkItem": "启动前检查",
+    "checkResult": "正常",
+    "measuredValue": "",
+    "remark": "准备切换至 B 泵运行",
+    "inspectorName": "张磊",
+    "checkTime": "2026/9/17 08:50"
+  }
+]

@@ -1,0 +1,435 @@
+/**
+ * 查询体验（playground，对应 playground/QueryAgentService + QueryPlaygroundController）：
+ * 模拟「用户端」收到业务语言 query 后的执行环节——大模型 tool-use 循环调用本体检索/取数接口，
+ * 多跳取数后作答，并记录链路上每一步的输入/输出。仅做体验演示，不属于产品主流程模块。
+ *
+ * OpenAiCompatClient / Anthropic SDK → llm.js（chat，统一 OpenAI 格式，provider 差异在 llm.js 内部转换）。
+ */
+import { db, BizError } from '../db'
+import { route } from '../router'
+import { sv } from '../shared/repo'
+import { llmReady, llmProvider, llmModel, chat } from '../llm'
+import { aiConfig } from '../config'
+import { search, agentView } from './objectQuery'
+import { toolDefinitions as functionTools, isToolName as isFunctionTool, executeByToolName as executeFunctionTool, functionSummary } from './functionLayer'
+import { list as listActions, apply as applyAction } from './action'
+import promptTemplate from '../assets/prompts/query-agent-prompt.md?raw'
+
+export function ready() {
+  return llmReady()
+}
+
+export function status() {
+  const s = {}
+  s.provider = llmProvider()
+  s.model = llmModel()
+  s.ai_ready = ready()
+  s.max_rounds = aiConfig.queryMaxRounds
+  // 与后端 status().models 同形（local-config.json 已按 yml 键名保存，含 supports-tools）
+  s.models = aiConfig.models.map((m) => ({ ...m }))
+  // 示例问题随已装入的场景包（scenario.json 的 sample_questions）
+  s.sample_questions = db.scenarios
+    .list()
+    .filter((item) => {
+      const def = db.scenarios.get(item.code)
+      return (def?.object_types || []).some((ot) => db.findOne('objectTypeDef', (x) => x.apiName === ot?.api_name))
+    })
+    .flatMap((item) => (Array.isArray(db.scenarios.get(item.code)?.sample_questions) ? db.scenarios.get(item.code).sample_questions : []))
+  return s
+}
+
+/** 跑完整执行链路，返回最终答案 + 每个环节的输入/输出 */
+export async function run(query, roleCode) {
+  if (query == null || String(query).trim() === '') {
+    throw new BizError('请输入要体验的业务问题')
+  }
+  if (!ready()) {
+    throw new BizError(
+      'AI 服务未配置：请在 frontend/.env.local 配置 LLM_PROVIDER / LLM_API_KEY' +
+        '（参考同目录 .env.local.example），配置后重启 npm run dev 即可体验真实执行链路'
+    )
+  }
+  const systemPrompt = buildSystemPrompt()
+  return runLoop(query, systemPrompt, roleCode)
+}
+
+/**
+ * tool-use 循环（OpenAI 格式，llm.js 内部按 provider 转换 wire 格式）。
+ * 链路步骤的 input 形态按 provider 与后端保持一致：
+ * iflytek → 完整 prompt 快照 {request, messages, tools}；anthropic → {messages_appended}。
+ */
+async function runLoop(query, systemPrompt, roleCode) {
+  const provider = llmProvider()
+  const model = llmModel()
+  const maxRounds = aiConfig.queryMaxRounds
+  const anthropic = provider === 'anthropic'
+  const steps = []
+  const begin = Date.now()
+  let totalIn = 0
+  let totalOut = 0
+  let llmCalls = 0
+  let toolCalls = 0
+  let answer = null
+
+  const messages = []
+  messages.push({ role: 'system', content: systemPrompt })
+  messages.push({ role: 'user', content: query })
+  const tools = openAiTools()
+  let nextLlmInput = [{ role: 'user', content: query }]
+
+  for (let round = 1; round <= maxRounds; round++) {
+    let llmInput
+    if (anthropic) {
+      llmInput = { messages_appended: nextLlmInput }
+    } else {
+      // 完整 prompt 快照：本轮实际发送给模型的整个请求（消息全量 + 工具定义），供链路展示
+      llmInput = {}
+      llmInput.request = { model, max_tokens: aiConfig.maxTokens, tool_choice: 'auto' }
+      llmInput.messages = db.clone(messages)
+      llmInput.tools = tools
+    }
+
+    const t0 = Date.now()
+    const r = await chat(model, messages, tools)
+    const message = r.message
+    if (message == null) {
+      throw new BizError('AI 响应缺少 message')
+    }
+    const usage = r.usage || {}
+    llmCalls++
+    totalIn += longOf(usage.prompt_tokens)
+    totalOut += longOf(usage.completion_tokens)
+
+    const text = message.content == null ? '' : String(message.content)
+    const modelToolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+
+    const llmOut = {}
+    if (message.reasoning_content != null && String(message.reasoning_content).trim() !== '') {
+      llmOut.thinking_excerpt = excerpt(String(message.reasoning_content))
+    }
+    if (text.trim() !== '') {
+      llmOut.text = text
+    }
+    const parsedCalls = []
+    for (const tc of modelToolCalls) {
+      const fn = tc.function
+      parsedCalls.push({
+        id: sv(tc.id),
+        tool: sv(fn.name),
+        input: parseArgs(fn.arguments),
+      })
+    }
+    if (parsedCalls.length > 0) {
+      llmOut.tool_calls = parsedCalls
+    }
+    const llmMeta = {}
+    llmMeta.model = model
+    llmMeta.latency_ms = anthropic ? Date.now() - t0 : r.latency_ms
+    llmMeta.input_tokens = usage.prompt_tokens
+    llmMeta.output_tokens = usage.completion_tokens
+    llmMeta.stop_reason = sv(r.finish_reason)
+    steps.push(step(steps.length + 1, 'llm', '大模型决策 · 第 ' + round + ' 轮', llmInput, llmOut, llmMeta))
+
+    messages.push(message)
+
+    if (parsedCalls.length === 0) {
+      answer = text
+      break
+    }
+
+    // 执行工具，tool 结果回填为下一轮输入
+    const appended = []
+    for (const call of parsedCalls) {
+      toolCalls++
+      const t1 = Date.now()
+      const toolName = sv(call.tool)
+      const args = call.input
+      const out = await execTool(toolName, args, roleCode)
+      steps.push(
+        step(steps.length + 1, 'tool', '工具执行 · ' + toolName, { http: httpEquiv(toolName, args), args }, out, {
+          latency_ms: Date.now() - t1,
+        })
+      )
+      messages.push({ role: 'tool', tool_call_id: sv(call.id), content: toJson(out) })
+      appended.push({
+        role: 'user',
+        tool_result_for: toolName,
+        content: '见上一步「工具执行 · ' + toolName + '」的输出',
+      })
+    }
+    nextLlmInput = appended
+  }
+  return assembleResult(query, answer, systemPrompt, steps, provider, llmCalls, toolCalls, totalIn, totalOut, begin)
+}
+
+function assembleResult(query, answer, systemPrompt, steps, vendor, llmCalls, toolCalls, totalIn, totalOut, begin) {
+  if (answer == null) {
+    answer = '（已达到最大执行轮数 ' + aiConfig.queryMaxRounds + '，未能收敛出最终回答；链路细节见下方步骤）'
+  }
+  const result = {}
+  result.query = query
+  result.answer = answer
+  result.system_prompt = systemPrompt
+  result.steps = steps
+  const meta = {}
+  meta.provider = vendor
+  meta.model = llmModel()
+  meta.llm_calls = llmCalls
+  meta.tool_calls = toolCalls
+  meta.total_input_tokens = totalIn
+  meta.total_output_tokens = totalOut
+  meta.total_latency_ms = Date.now() - begin
+  result.meta = meta
+  console.info(
+    `查询体验完成 vendor=${vendor} llm_calls=${llmCalls} tool_calls=${toolCalls} in=${totalIn} out=${totalOut} latency=${meta.total_latency_ms}ms`
+  )
+  return result
+}
+
+/** OpenAI 格式工具定义：两个取数工具 + 函数层自动暴露的函数（fn_ 前缀） */
+function openAiTools() {
+  return [...baseTools(), ...functionTools(), ...actionTools()]
+}
+
+const ACTION_PREFIX = 'act_'
+
+/** 动作暴露为工具：参数 schema 由动作声明生成；只有用户明确要求处置时才调用（见 prompt） */
+function actionTools() {
+  return listActions(null)
+    .filter((a) => a.status === 'ACTIVE')
+    .map((a) => {
+      const properties = {
+        targets: { type: 'array', items: { type: 'string' }, description: `要处置的 ${a.object_type} 的 ontology_id 列表` },
+      }
+      const required = ['targets']
+      for (const p of a.params || []) {
+        const prop = { type: 'string', description: p.label || p.name }
+        if (Array.isArray(p.options) && p.options.length) prop.enum = p.options.map((o) => String(o.value))
+        properties[p.name] = prop
+        if (p.required && !a.params_from?.map?.[p.name]) required.push(p.name)
+      }
+      return {
+        type: 'function',
+        function: {
+          name: ACTION_PREFIX + a.api_name,
+          description:
+            `【动作·会改数据】${a.display_name}（作用于 ${a.object_type}）` +
+            (a.description ? '：' + a.description : '') +
+            (a.params_from ? ` 不传的参数会按函数 ${a.params_from.function} 的建议自动补齐。` : '') +
+            ' 只在用户明确要求执行处置时调用，先确认对象再调用。',
+          parameters: { type: 'object', properties, required },
+        },
+      }
+    })
+}
+
+function actionSummary() {
+  const defs = listActions(null).filter((a) => a.status === 'ACTIVE')
+  if (!defs.length) return ''
+  return defs.map((a) => `- ${ACTION_PREFIX}${a.api_name}（${a.display_name}，作用于 ${a.object_type}）${a.description ? '：' + a.description : ''}`).join('\n') + '\n'
+}
+
+function baseTools() {
+  return [
+    {
+      type: 'function',
+      function: {
+        name: 'search_object',
+        description:
+          '按业务叫法检索本体对象。任何简称、全名、行话都可以；返回 mode=' +
+          'DIRECT(唯一命中)/CANDIDATES(多候选)/MISS(未命中) 和命中列表。',
+        parameters: {
+          type: 'object',
+          properties: {
+            q: {
+              type: 'string',
+              description: '对象的名称或叫法，只传名称本身，不要带人名或修饰词',
+            },
+          },
+          required: ['q'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'get_object',
+        description:
+          '按对象类型和编号取对象详情：properties(治理后的字段值)、lineage(每个字段的' +
+          '来源与时效)、aliases(业务叫法)、links(关联对象编号，可用于继续取数)。',
+        parameters: {
+          type: 'object',
+          properties: {
+            object_type: { type: 'string', description: '对象类型 api_name，如 Customer' },
+            ontology_id: { type: 'string', description: '对象编号（ontology_id）' },
+          },
+          required: ['object_type', 'ontology_id'],
+        },
+      },
+    },
+  ]
+}
+
+/** OpenAI 工具入参是 JSON 字符串，解析失败时保底空 map（让模型下一轮看到错误重试） */
+function parseArgs(args) {
+  if (args != null && typeof args === 'object' && !Array.isArray(args)) {
+    return args
+  }
+  try {
+    const parsed = JSON.parse(sv(args))
+    if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('not a JSON object')
+    }
+    return parsed
+  } catch {
+    console.warn('工具入参解析失败: ' + sv(args))
+    return {}
+  }
+}
+
+function longOf(o) {
+  return typeof o === 'number' && Number.isFinite(o) ? Math.trunc(o) : 0
+}
+
+// ---------- 工具执行 ----------
+
+async function execTool(name, args, roleCode) {
+  try {
+    switch (name) {
+      case 'search_object':
+        return await search(sv(args.q), roleCode)
+      case 'get_object':
+        return await agentView(sv(args.object_type), sv(args.ontology_id), roleCode)
+      default:
+        if (isFunctionTool(name)) return await executeFunctionTool(name, args, roleCode)
+        if (name.startsWith(ACTION_PREFIX)) {
+          const { targets, ...params } = args || {}
+          return await applyAction(name.slice(ACTION_PREFIX.length), Array.isArray(targets) ? targets.map(sv) : null, null, params, 'AI', roleCode)
+        }
+        return { error: '未知工具: ' + name }
+    }
+  } catch (e) {
+    console.warn(`查询体验工具执行失败 tool=${name} args=${toJson(args)}: ${e?.message}`)
+    return { error: e?.message == null ? (e?.constructor?.name || 'Error') : e.message }
+  }
+}
+
+function httpEquiv(name, args) {
+  if (name === 'search_object') {
+    return 'GET /api/search?q=' + urlEncode(sv(args.q))
+  }
+  if (name === 'get_object') {
+    return 'GET /api/ontology/objects/' + sv(args.object_type) + '/' + sv(args.ontology_id)
+  }
+  if (isFunctionTool(name)) {
+    return 'POST /api/functions/' + name.slice(3) + '/execute'
+  }
+  if (name.startsWith(ACTION_PREFIX)) {
+    return 'POST /api/actions/' + name.slice(ACTION_PREFIX.length) + '/apply'
+  }
+  return ''
+}
+
+/** 近似 java.net.URLEncoder（空格编码为 +） */
+function urlEncode(s) {
+  return encodeURIComponent(s).replace(/%20/g, '+')
+}
+
+// ---------- prompt 拼装 ----------
+
+function buildSystemPrompt() {
+  if (promptTemplate == null) {
+    throw new BizError('prompt 模板加载失败: prompts/query-agent-prompt.md')
+  }
+  return promptTemplate.split('{{today}}').join(today()).split('{{ontology}}').join(ontologySummary())
+}
+
+/** 对应 LocalDate.now().toString()：本地日期 yyyy-MM-dd */
+function today() {
+  const d = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** 把已启用的本体模型压成给模型看的简表：对象、字段、可跳转的关联 */
+function ontologySummary() {
+  const types = db.all('objectTypeDef').filter((t) => t.status === 'ACTIVE')
+  if (types.length === 0) {
+    return '（当前没有已启用的业务对象——先在「场景」或「AI 建模」里装入模型和数据）'
+  }
+  const typeName = new Map()
+  types.forEach((t) => typeName.set(t.id, t.apiName))
+  let sb = ''
+  for (const t of types) {
+    sb += '- ' + t.apiName + '（' + t.displayName + '）'
+    if (t.description != null && String(t.description).trim() !== '') {
+      sb += '：' + t.description
+    }
+    sb += '\n  字段: '
+    const props = db
+      .find('propertyDef', (p) => p.objectTypeId === t.id)
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id)
+    sb += props.map((p) => p.apiName + '(' + p.displayName + ')').join('、')
+    const links = db.find('linkDef', (l) => l.fromObjectTypeId === t.id)
+    if (links.length > 0) {
+      sb +=
+        '\n  关联: ' +
+        links
+          .map((l) => l.apiName + '(' + l.displayName + ') → ' + (typeName.has(l.toObjectTypeId) ? typeName.get(l.toObjectTypeId) : '?'))
+          .join('、')
+    }
+    sb += '\n'
+  }
+  const fns = functionSummary()
+  if (fns) {
+    sb +=
+      '\n## 可调用的函数（已封装好的业务判断，优先用它们回答「该怎么办 / 先修哪台 / 够不够」这类问题，不要自己拼凑算法）\n' +
+      fns
+  }
+  const acts = actionSummary()
+  if (acts) {
+    sb +=
+      '\n## 可执行的动作（会真的改数据：只在用户明确要求「去做」时调用，调用前先用函数或取数确认对象；只是询问时不要执行）\n' +
+      acts
+  }
+  return sb
+}
+
+// ---------- 小工具 ----------
+
+function step(seq, kind, title, input, output, meta) {
+  const s = {}
+  s.seq = seq
+  s.kind = kind
+  s.title = title
+  s.input = input
+  s.output = output
+  s.meta = meta
+  return s
+}
+
+function toJson(o) {
+  try {
+    return JSON.stringify(o)
+  } catch {
+    return String(o)
+  }
+}
+
+function excerpt(s) {
+  return s.length > 600 ? s.substring(0, 600) + '…（截断）' : s
+}
+
+/** 对应 Java String.valueOf(Object)：null → "null" */
+
+// ---------- 路由（QueryPlaygroundController） ----------
+
+route('GET', '/api/playground/status', () => status())
+
+route('POST', '/api/playground/query', ({ body, role }) => {
+  const query = body == null ? null : body.query
+  if (query == null || String(query).trim() === '') {
+    throw new BizError('请输入要体验的业务问题')
+  }
+  return run(String(query).trim(), role)
+})
