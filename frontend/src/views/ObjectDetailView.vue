@@ -7,7 +7,7 @@ import FunctionResult from '../components/FunctionResult.vue'
 import { relativeTime, cellText, MODE_TAG } from '../utils/format'
 
 // 取数方式的通俗叫法（仅展示用）
-const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算' }
+const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
 
 
 const route = useRoute()
@@ -170,6 +170,7 @@ function badgeTime(p) {
   if (b.mode === 'MATERIALIZED') return `${relativeTime(b.synced_at)}同步的`
   if (b.mode === 'VIRTUAL') return `${relativeTime(b.fetched_at)}取的`
   if (b.mode === 'DERIVED') return '查看时现算的'
+  if (b.mode === 'FUNCTION') return b.cache_hit ? `${relativeTime(b.computed_at)}算的` : '刚算的'
   return ''
 }
 
@@ -216,7 +217,7 @@ async function openAgentView() {
           <div class="prop-head">
             <span class="prop-name">{{ p.display_name }}</span>
             <el-button
-              v-if="p.mode === 'VIRTUAL' && !p.masked"
+              v-if="(p.mode === 'VIRTUAL' || p.mode === 'FUNCTION') && !p.masked"
               size="small"
               link
               type="primary"
@@ -259,6 +260,11 @@ async function openAgentView() {
           </div>
           <div v-if="p.badge?.mode === 'DERIVED' && p.badge?.formula" class="prop-formula">
             <code>= {{ p.badge.formula }}</code>
+          </div>
+          <div v-if="p.badge?.mode === 'FUNCTION' && p.badge?.function" class="prop-formula">
+            <el-tooltip :content="p.badge.summary || ''" :disabled="!p.badge.summary" placement="top">
+              <code>= <router-link :to="{ path: '/functions', query: { fn: p.badge.function } }" class="fn-link">ƒ {{ p.badge.function }}</router-link>{{ p.badge.extract ? ' → ' + p.badge.extract : '' }}</code>
+            </el-tooltip>
           </div>
         </div>
       </div>
@@ -556,6 +562,10 @@ async function openAgentView() {
   font-weight: var(--fw-semibold);
   margin: 18px 0 10px;
   color: var(--c-text-strong);
+}
+.fn-link {
+  color: var(--c-accent);
+  text-decoration: none;
 }
 .section-link {
   margin-left: var(--space-3);

@@ -1,5 +1,5 @@
 /** 跑全部自测：node scripts/selftest/run-all.mjs（先 build） */
-for (const f of ['./functions.test.mjs', './actions.test.mjs']) {
+for (const f of ['./functions.test.mjs', './actions.test.mjs', './function-props.test.mjs']) {
   await import(f)
 }
 console.log('\n全部通过')

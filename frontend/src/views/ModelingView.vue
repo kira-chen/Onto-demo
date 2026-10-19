@@ -8,7 +8,7 @@ import { MODE_TAG, pascalSuggest } from '../utils/format'
 import PropertyDialog from '../components/PropertyDialog.vue'
 
 // 取数方式 / 状态的通俗叫法（仅展示用）
-const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算' }
+const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
 const STATUS_TEXT = { ACTIVE: '已启用', DRAFT: '草稿' }
 
 const route = useRoute()

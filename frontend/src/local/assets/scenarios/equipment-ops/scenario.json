@@ -443,6 +443,28 @@
           "data_type": "INT",
           "mode": "DERIVED",
           "derive_formula": "count(Defect.equipment where defect_status = \"OSNO\")"
+        },
+        {
+          "api_name": "health_score",
+          "display_name": "健康分",
+          "data_type": "INT",
+          "mode": "FUNCTION",
+          "function_config": {
+            "function": "equipmentHealthScore",
+            "extract": "result.score",
+            "cache_ttl_s": 60
+          }
+        },
+        {
+          "api_name": "health_grade",
+          "display_name": "健康等级",
+          "data_type": "STRING",
+          "mode": "FUNCTION",
+          "function_config": {
+            "function": "equipmentHealthScore",
+            "extract": "result.grade",
+            "cache_ttl_s": 60
+          }
         }
       ],
       "links": [

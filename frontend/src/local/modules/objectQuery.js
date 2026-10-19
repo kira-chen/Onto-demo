@@ -11,6 +11,7 @@ import { canSee, describeAccess, MASK, resolveRole } from '../shared/accessPolic
 import { dependencies, evaluate } from '../shared/derive'
 import { targetOf } from '../shared/linkResolver'
 import { resolveVirtual } from '../shared/virtual'
+import { evaluateFunctionProperty } from './functionLayer'
 
 import { display as transformDisplay } from '../shared/propertyTransforms'
 import { similarity as nameSimilarity } from '../shared/nameSimilarity'
@@ -22,27 +23,40 @@ function viewerOf(role) {
 
 /* ---------------- 公共方法 ---------------- */
 
-/** 实例列表：物化/落库派生属性 + 行级新鲜度（按角色许可级脱敏） */
-export function list(typeApiName, roleCode) {
+/**
+ * 实例列表：物化 / 落库派生属性 + 行级新鲜度（按角色许可级脱敏）。
+ * 函数支撑属性（FUNCTION）读时现算（带缓存），逐行并行；实时属性不进列表（要穿透源系统，详情页看）。
+ */
+export async function list(typeApiName, roleCode) {
   const role = resolveRole(roleCode)
   const type = typeByApiName(typeApiName)
   const props = propsOfType(type.id)
-  const rows = []
-  for (const o of objectsOfType(type.id)) {
-    const row = { ontology_id: o.ontologyId, synced_at: o.syncedAt ?? null }
-    const display = {}
-    for (const p of props) {
-      if (p.mode === 'VIRTUAL') continue
-      if (!canSee(role, p.sensitivity)) {
-        display[p.apiName] = MASK
-        continue
+  const fnProps = props.filter((p) => p.mode === 'FUNCTION')
+  const rows = await Promise.all(
+    objectsOfType(type.id).map(async (o) => {
+      const row = { ontology_id: o.ontologyId, synced_at: o.syncedAt ?? null }
+      const display = {}
+      for (const p of props) {
+        if (p.mode === 'VIRTUAL' || p.mode === 'FUNCTION') continue
+        if (!canSee(role, p.sensitivity)) {
+          display[p.apiName] = MASK
+          continue
+        }
+        const raw = (o.props || {})[p.apiName]
+        display[p.apiName] = db.clone(transformDisplay(p, raw).display) ?? null
       }
-      const raw = (o.props || {})[p.apiName]
-      display[p.apiName] = db.clone(transformDisplay(p, raw).display) ?? null
-    }
-    row.props = display
-    rows.push(row)
-  }
+      for (const p of fnProps) {
+        if (!canSee(role, p.sensitivity)) {
+          display[p.apiName] = MASK
+          continue
+        }
+        const r = await evaluateFunctionProperty(p, o, type.apiName, role.code, false)
+        display[p.apiName] = r.value ?? null
+      }
+      row.props = display
+      return row
+    })
+  )
   return {
     object_type: typeBrief(type),
     columns: props
@@ -162,7 +176,7 @@ async function propertyView(p, obj, forceRefresh, role) {
         v.status = 'OK'
         badge.synced_at = obj.syncedAt ?? null
       } else {
-        // 依赖含虚拟属性的派生：读取时现算
+        // 依赖含虚拟 / 函数属性的派生：读取时现算
         try {
           const vars = { ...objProps }
           for (const dep of dependencies(p.deriveFormula)) {
@@ -170,6 +184,9 @@ async function propertyView(p, obj, forceRefresh, role) {
               const d = propByApiName(p.objectTypeId, dep)
               if (d && d.mode === 'VIRTUAL') {
                 vars[dep] = (await resolveVirtual(d, obj.ontologyId, objProps, forceRefresh)).value
+              } else if (d && d.mode === 'FUNCTION') {
+                const t = db.get('objectTypeDef', p.objectTypeId)
+                vars[dep] = (await evaluateFunctionProperty(d, obj, t?.apiName, role.code, forceRefresh)).value
               }
             }
           }
@@ -190,6 +207,20 @@ async function propertyView(p, obj, forceRefresh, role) {
           v.error = e.message
         }
       }
+      break
+    }
+    case 'FUNCTION': {
+      const t = db.get('objectTypeDef', p.objectTypeId)
+      const res = await evaluateFunctionProperty(p, obj, t?.apiName, role.code, forceRefresh)
+      v.value = res.value ?? null
+      v.status = res.status
+      badge.function = res.function ?? p.functionConfig?.function ?? null
+      badge.extract = p.functionConfig?.extract ?? null
+      badge.computed_at = res.computed_at ?? null
+      badge.cache_hit = res.cache_hit ?? null
+      badge.computed_at_read = true
+      if (res.summary != null) badge.summary = res.summary
+      if (res.error != null) v.error = res.error
       break
     }
     default:

@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as api from '../api'
+import { useMetaStore } from '../stores/meta'
 import { cellText } from '../utils/format'
 
 const props = defineProps({
@@ -25,6 +26,7 @@ const MODE_HINT = {
   MATERIALIZED: '把来源系统的值存下来，按周期更新',
   VIRTUAL: '不存副本，每次查看时现从来源系统取',
   DERIVED: '由本对象的其他字段算出来',
+  FUNCTION: '把一个函数的结果当字段：查看时现算，不落库；列表可排序、AI 取数可见，但不能用来筛选',
 }
 
 function emptyForm() {
@@ -37,6 +39,7 @@ function emptyForm() {
     sourceField: '',
     resolverConfig: { call: '', extract: '', cache_ttl_s: 60, on_error: 'LAST_KNOWN' },
     deriveFormula: '',
+    functionConfig: { function: '', extract: 'result.score', cache_ttl_s: 60 },
     freshnessSlaS: null,
     isRequired: false,
     sensitivity: 'PUBLIC',
@@ -74,6 +77,26 @@ const deriveTesting = ref(false)
 
 const saving = ref(false)
 const isEdit = computed(() => !!props.property?.id)
+
+// ---- 函数算出：可选函数 = 有本类型对象输入的函数 ----
+const meta = useMetaStore()
+const functionOptions = ref([])
+async function loadFunctionOptions() {
+  const typeApi = meta.typeMap[props.objectTypeId]?.apiName
+  try {
+    const all = await api.listFunctions()
+    functionOptions.value = all.filter((f) => (f.inputs || []).some((i) => i.type === 'OBJECT_ID' && i.object_type === typeApi))
+  } catch {
+    functionOptions.value = []
+  }
+}
+watch(
+  () => form.mode,
+  (m) => {
+    if (m === 'FUNCTION' && !functionOptions.value.length) loadFunctionOptions()
+  }
+)
+const selectedFunction = computed(() => functionOptions.value.find((f) => f.api_name === form.functionConfig.function) || null)
 
 /** 试取参数：按取数地址里的 {占位符} 生成，用户改过就不再覆盖 */
 watch(
@@ -117,6 +140,7 @@ async function init() {
   deriveVarsTouched.value = false
 
   const p = props.property
+  if (p?.mode === 'FUNCTION') loadFunctionOptions()
   if (p) {
     Object.assign(form, {
       apiName: p.apiName || '',
@@ -133,6 +157,7 @@ async function init() {
         ...(p.resolverConfig || {}),
       },
       deriveFormula: p.deriveFormula || '',
+      functionConfig: { function: '', extract: 'result.score', cache_ttl_s: 60, ...(p.functionConfig || {}) },
       freshnessSlaS: p.freshnessSlaS ?? null,
       isRequired: !!p.isRequired,
       sensitivity: p.sensitivity || 'PUBLIC',
@@ -286,6 +311,10 @@ async function save() {
     ElMessage.warning('自动计算的字段，需要填写计算公式')
     return
   }
+  if (form.mode === 'FUNCTION' && (!form.functionConfig.function || !form.functionConfig.extract)) {
+    ElMessage.warning('函数算出的字段，需要选函数并填写从结果里取哪个值')
+    return
+  }
   const body = {
     apiName: form.apiName,
     displayName: form.displayName,
@@ -299,6 +328,7 @@ async function save() {
     sourceField: null,
     resolverConfig: null,
     deriveFormula: null,
+    functionConfig: null,
     transformConfig: null,
   }
   if (form.mode === 'MATERIALIZED') {
@@ -312,6 +342,12 @@ async function save() {
     }
   } else if (form.mode === 'DERIVED') {
     body.deriveFormula = form.deriveFormula
+  } else if (form.mode === 'FUNCTION') {
+    body.functionConfig = {
+      function: form.functionConfig.function,
+      extract: form.functionConfig.extract,
+      cache_ttl_s: Number(form.functionConfig.cache_ttl_s) || 60,
+    }
   }
   if (form.dataType === 'ENUM') {
     const codeMap = {}
@@ -380,6 +416,7 @@ async function save() {
             <el-radio-button value="MATERIALIZED">定时同步</el-radio-button>
             <el-radio-button value="VIRTUAL">实时获取</el-radio-button>
             <el-radio-button value="DERIVED">自动计算</el-radio-button>
+            <el-radio-button value="FUNCTION">函数算出</el-radio-button>
           </el-radio-group>
           <div class="mode-hint">{{ MODE_HINT[form.mode] }}</div>
         </div>
@@ -508,6 +545,32 @@ async function save() {
             </div>
           </div>
         </el-form-item>
+      </template>
+
+      <!-- ============ 函数算出（T2） ============ -->
+      <template v-if="form.mode === 'FUNCTION'">
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="用哪个函数" required>
+              <el-select v-model="form.functionConfig.function" placeholder="选一个以本对象为输入的函数" style="width: 100%">
+                <el-option v-for="f in functionOptions" :key="f.api_name" :value="f.api_name" :label="`${f.display_name}（${f.api_name}）`" />
+              </el-select>
+              <div v-if="!functionOptions.length" class="field-hint">还没有以本对象为输入的函数，先到「函数」页建一个</div>
+              <div v-else-if="selectedFunction?.output?.description" class="field-hint">返回：{{ selectedFunction.output.description }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="取结果里的哪个值" required>
+              <el-input v-model="form.functionConfig.extract" placeholder="如 result.score" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="4">
+            <el-form-item label="缓存几秒">
+              <el-input-number v-model="form.functionConfig.cache_ttl_s" :min="0" controls-position="right" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <div class="field-hint">函数以本对象为输入现算，值不落库：列表可排序、详情与 AI 取数可见，但不能当对象集的筛选条件。</div>
       </template>
 
       <!-- ============ 派生 ============ -->

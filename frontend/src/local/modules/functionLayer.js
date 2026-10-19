@@ -127,6 +127,7 @@ export function update(apiName, decl) {
   const row = normalizeDecl({ ...decl, api_name: apiName, impl: decl?.impl ?? f.impl })
   const status = decl?.status === 'DISABLED' ? 'DISABLED' : 'ACTIVE'
   db.update('functionDef', f.id, { ...row, status })
+  invalidatePropertyCache()
   return describe(db.get('functionDef', f.id))
 }
 
@@ -134,6 +135,7 @@ export function remove(apiName) {
   const f = get(apiName)
   for (const r of db.find('functionRun', (x) => x.functionId === f.id)) r.functionId = null
   db.remove('functionDef', f.id)
+  invalidatePropertyCache()
   return { removed: apiName }
 }
 
@@ -152,6 +154,7 @@ export function reset(apiName) {
   }
   const row = decl ? normalizeDecl({ ...decl, source: src }) : { source: src }
   db.update('functionDef', f.id, { ...row, status: 'ACTIVE' })
+  invalidatePropertyCache()
   return describe(db.get('functionDef', f.id))
 }
 
@@ -211,7 +214,7 @@ export function get(apiName) {
  * output 由实现返回，约定形态（页面与大模型都按它读）：
  *   summary 一句话结论 / result 主结果 / rows+columns 表格 / evidence 依据 / recommendations 建议 / notes 数据说明
  */
-export async function execute(apiName, rawInput, roleCode, performedBy, depth = 0, overrideSource = null) {
+export async function execute(apiName, rawInput, roleCode, performedBy, depth = 0, overrideSource = null, opts = {}) {
   const f = get(apiName)
   if (f.status !== 'ACTIVE' && overrideSource == null) throw new BizError('函数已停用: ' + apiName)
   if (depth > MAX_CALL_DEPTH) throw new BizError('函数嵌套调用超过 ' + MAX_CALL_DEPTH + ' 层，请检查是否互相调用')
@@ -231,10 +234,11 @@ export async function execute(apiName, rawInput, roleCode, performedBy, depth = 
     if (!isMap(output) || isBlank(output.summary)) {
       throw new Error('实现返回的 output 必须是对象且带 summary（一句话结论）')
     }
-    const run = logRun(f, input, true, output.summary, meta.latency_ms, null, performedBy, depth, output)
-    return { function: describe(f), input, output, meta, run_id: run.id }
+    // 函数支撑属性每次渲染列表都会算，不进留痕（opts.log === false）
+    const run = opts.log === false ? null : logRun(f, input, true, output.summary, meta.latency_ms, null, performedBy, depth, output)
+    return { function: describe(f), input, output, meta, run_id: run ? run.id : null }
   } catch (e) {
-    logRun(f, input, false, null, Date.now() - begin, e?.message || String(e), performedBy, depth)
+    if (opts.log !== false) logRun(f, input, false, null, Date.now() - begin, e?.message || String(e), performedBy, depth)
     if (e instanceof BizError) throw e
     console.warn(`函数执行失败 ${apiName}: ${e?.message || e}`)
     throw new BizError(`函数 ${f.displayName} 执行失败: ${e?.message || e}`)
@@ -535,6 +539,66 @@ export function functionSummary() {
     sb += '\n'
   }
   return sb
+}
+
+/* ---------------- 函数支撑属性（T2，2026-10-19） ---------------- */
+
+/** key = propId:ontologyId → { value, output_summary, computedAt, expireAt } */
+const propCache = new Map()
+
+/**
+ * 按 property_def.functionConfig 现算一个对象的属性值：
+ *   { function: 'equipmentHealthScore', inputs: { equipment_id: '$ontology_id' }, extract: 'result.score', cache_ttl_s: 60 }
+ * inputs 省略时把函数的第一个本类型 OBJECT_ID 输入映射为 ontology_id；值可写 '$ontology_id'、'$prop:xxx' 或字面量。
+ * 读时算、不落库、不留痕；短缓存避免列表页逐行重算。
+ * @returns {status:'OK'|'UNAVAILABLE', value, computed_at, cache_hit, function, summary?, error?}
+ */
+export async function evaluateFunctionProperty(prop, obj, typeApiName, roleCode, forceRefresh = false) {
+  const fc = prop.functionConfig || {}
+  const key = `${prop.id}:${obj.ontologyId}`
+  const ttl = fc.cache_ttl_s == null ? 60 : Number(fc.cache_ttl_s)
+  if (!forceRefresh) {
+    const hit = propCache.get(key)
+    if (hit && hit.expireAt > Date.now()) return { status: 'OK', value: hit.value, computed_at: hit.computedAt, cache_hit: true, function: fc.function, summary: hit.summary }
+  }
+  const fnName = fc.function == null ? '' : String(fc.function)
+  const fnDef = db.findOne('functionDef', (f) => f.apiName === fnName)
+  if (!fnDef) return { status: 'UNAVAILABLE', value: null, function: fnName, error: '函数不存在: ' + fnName }
+  // 输入映射
+  const input = {}
+  const mapping = isMap(fc.inputs) && Object.keys(fc.inputs).length ? fc.inputs : null
+  if (mapping) {
+    for (const [k, v] of Object.entries(mapping)) {
+      const sv_ = v == null ? null : String(v)
+      if (sv_ === '$ontology_id') input[k] = obj.ontologyId
+      else if (sv_ != null && sv_.startsWith('$prop:')) input[k] = (obj.props || {})[sv_.slice(6)] ?? null
+      else input[k] = v
+    }
+  } else {
+    const objInput = asList(fnDef.inputs).find((i) => i.type === 'OBJECT_ID' && i.object_type === typeApiName) || asList(fnDef.inputs).find((i) => i.type === 'OBJECT_ID')
+    if (!objInput) return { status: 'UNAVAILABLE', value: null, function: fnName, error: `函数 ${fnName} 没有对象输入` }
+    input[objInput.name] = obj.ontologyId
+  }
+  try {
+    const r = await execute(fnName, input, roleCode, 'PROPERTY', 1, null, { log: false })
+    let value = r.output
+    for (const seg of String(fc.extract || '').split('.').filter(Boolean)) {
+      value = value == null || typeof value !== 'object' ? undefined : value[seg]
+    }
+    if (value === undefined) {
+      return { status: 'UNAVAILABLE', value: null, function: fnName, summary: r.output?.summary ?? null, error: `函数结果里没有 ${fc.extract}` }
+    }
+    const entry = { value: value == null ? null : db.clone(value), summary: r.output?.summary ?? null, computedAt: now(), expireAt: Date.now() + ttl * 1000 }
+    propCache.set(key, entry)
+    return { status: 'OK', value: entry.value, computed_at: entry.computedAt, cache_hit: false, function: fnName, summary: entry.summary }
+  } catch (e) {
+    return { status: 'UNAVAILABLE', value: null, function: fnName, error: e?.message || String(e) }
+  }
+}
+
+/** 函数源码或声明改动后清缓存（保存 / 恢复内置 / 删除时调用） */
+export function invalidatePropertyCache() {
+  propCache.clear()
 }
 
 /* ---------------- 存量数据迁移 ---------------- */

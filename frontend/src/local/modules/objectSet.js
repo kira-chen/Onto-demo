@@ -128,6 +128,9 @@ function assertFilterable(type, filters, role) {
     if (p.mode === 'VIRTUAL') {
       throw new BizError(`字段「${p.displayName || name}」是实时获取的，不落库，不能用来筛选`)
     }
+    if (p.mode === 'FUNCTION') {
+      throw new BizError(`字段「${p.displayName || name}」是函数算出来的，不落库，不能用来筛选；要按它排序请直接调用该函数（如优先级排序）`)
+    }
     if (p.mode === 'DERIVED' && aggregates(p.deriveFormula).length) {
       throw new BizError(
         `字段「${p.displayName || name}」是沿关系聚合算出来的，不落库，不能用来筛选；` +

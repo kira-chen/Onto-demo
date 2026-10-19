@@ -34,6 +34,7 @@ const PROPERTY_FIELDS = {
   sourceField: 'str',
   resolverConfig: 'json',
   deriveFormula: 'str',
+  functionConfig: 'json',
   transformConfig: 'json',
   freshnessSlaS: 'int',
   forceRefreshOnAction: 'bool',
@@ -167,6 +168,7 @@ export function updateProperty(propId, body) {
     'sourceField',
     'resolverConfig',
     'deriveFormula',
+    'functionConfig',
     'transformConfig',
     'freshnessSlaS',
     'isRequired',
@@ -189,6 +191,7 @@ export function updateProperty(propId, body) {
     'sourceSystemId',
     'sourceField',
     'deriveFormula',
+    'functionConfig',
     'sharedPropertyTypeId',
     'valueTypeId',
     'sensitivity',
@@ -336,6 +339,21 @@ export function validate(t) {
           problems.push(label + '选了实时获取，但还没配来源系统或取数地址')
         }
         break
+      case 'FUNCTION': {
+        // 函数支撑属性（T2）：函数存在、有能接本类型对象的输入、取值路径非空
+        const fc = p.functionConfig || {}
+        const fn = isBlank(fc.function) ? null : db.findOne('functionDef', (f) => f.apiName === String(fc.function))
+        if (!fn) {
+          problems.push(label + '选了函数算出，但还没选函数（或函数已不存在）')
+        } else {
+          const objInput = (fn.inputs || []).find((i) => i.type === 'OBJECT_ID' && i.object_type === t.apiName)
+          if (!objInput && !(fc.inputs && Object.keys(fc.inputs).length)) {
+            problems.push(label + `选的函数「${fn.displayName}」没有接收 ${t.apiName} 的对象输入`)
+          }
+          if (isBlank(fc.extract)) problems.push(label + '还没写从函数结果里取哪个值（如 result.score）')
+        }
+        break
+      }
       case 'DERIVED':
         if (isBlank(p.deriveFormula)) {
           problems.push(label + '选了自动计算，但还没写计算公式')

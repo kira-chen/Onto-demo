@@ -7,7 +7,7 @@ import { useMetaStore } from '../stores/meta'
 import { relativeTime, cellText } from '../utils/format'
 
 // 取数方式的通俗叫法（列头小字，仅展示用）
-const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算' }
+const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
 
 const router = useRouter()
 const meta = useMetaStore()
@@ -82,6 +82,28 @@ function goDetail(type, ontologyId) {
 function onRowClick(row) {
   goDetail(activeType.value, row.ontology_id)
 }
+
+/** 数值类字段（含函数算出的健康分）可按列排序；空值排最后 */
+function isNumeric(c) {
+  return ['INT', 'DECIMAL', 'MONEY'].includes(c.data_type)
+}
+function onSortChange({ prop, order }) {
+  if (!prop || !order) {
+    loadTable()
+    return
+  }
+  const dir = order === 'ascending' ? 1 : -1
+  rows.value = [...rows.value].sort((a, b) => {
+    const x = Number(a.props?.[prop])
+    const y = Number(b.props?.[prop])
+    const xn = Number.isFinite(x)
+    const yn = Number.isFinite(y)
+    if (!xn && !yn) return 0
+    if (!xn) return 1
+    if (!yn) return -1
+    return (x - y) * dir
+  })
+}
 </script>
 
 <template>
@@ -155,6 +177,7 @@ function onRowClick(row) {
         stripe
         class="obj-table"
         @row-click="onRowClick"
+        @sort-change="onSortChange"
       >
         <el-table-column label="统一编号" width="150" fixed="left">
           <template #default="{ row }">
@@ -166,6 +189,8 @@ function onRowClick(row) {
           :key="c.api_name"
           min-width="120"
           show-overflow-tooltip
+          :sortable="isNumeric(c) ? 'custom' : false"
+          :prop="c.api_name"
         >
           <template #header>
             {{ c.display_name }}

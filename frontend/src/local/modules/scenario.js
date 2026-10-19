@@ -149,6 +149,7 @@ function doImport(code, def) {
         mode: str(p.mode),
         sourceField: str(p.source_field),
         deriveFormula: str(p.derive_formula),
+        functionConfig: p.function_config == null ? null : db.clone(p.function_config),
         resolverConfig: p.resolver_config == null ? null : db.clone(p.resolver_config),
         transformConfig: p.transform_config == null ? null : db.clone(p.transform_config),
         isRequired: p.is_required === true,

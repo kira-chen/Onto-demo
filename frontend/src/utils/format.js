@@ -45,6 +45,6 @@ export function cellText(v) {
   return String(v)
 }
 
-export const MODE_LABEL = { MATERIALIZED: '物化', VIRTUAL: '虚拟', DERIVED: '派生' }
-export const MODE_LABEL_LIVE = { MATERIALIZED: '物化', VIRTUAL: '实时', DERIVED: '派生' }
-export const MODE_TAG = { MATERIALIZED: 'primary', VIRTUAL: 'success', DERIVED: 'warning' }
+export const MODE_LABEL = { MATERIALIZED: '物化', VIRTUAL: '虚拟', DERIVED: '派生', FUNCTION: '函数' }
+export const MODE_LABEL_LIVE = { MATERIALIZED: '物化', VIRTUAL: '实时', DERIVED: '派生', FUNCTION: '函数' }
+export const MODE_TAG = { MATERIALIZED: 'primary', VIRTUAL: 'success', DERIVED: 'warning', FUNCTION: 'danger' }
