@@ -36,3 +36,21 @@ assert(pub.ok === false && pub.problems.some((x) => x.includes('坏函数属性'
 await call('DELETE', `/api/properties/${created.id}`)
 assert((await call('POST', `/api/object-types/${eq.id}/publish`)).ok === true, '删掉后可重新启用')
 await call('POST', '/api/scenarios/equipment-ops/uninstall')
+// ---- 评审修复回归：数据变了缓存作废、内部调用不留痕、ttl 0 不缓存
+await setup()
+const before = (await call('GET', '/api/objects/Equipment/10005120')).properties.find((p) => p.api_name === 'health_score').value
+await call('POST', '/api/actions/changeEquipmentStatus/apply', { targets: ['10005120'], params: { new_status: '30', reason: '测试' } })
+const afterAct = await call('GET', '/api/objects/Equipment/10005120')
+assert(afterAct.properties.find((p) => p.api_name === 'health_score').badge.cache_hit === false, `动作改了对象后健康分重算（之前 ${before}）`)
+const runsBefore = (await call('GET', '/api/function-runs?limit=200')).length
+await call('GET', '/api/objects/Equipment')
+assert((await call('GET', '/api/function-runs?limit=200')).length === runsBefore, '列表渲染（含函数内部调用）不新增留痕')
+const eq2 = (await call('GET', '/api/object-types')).find((t) => t.apiName === 'Equipment')
+const props = await call('GET', `/api/object-types/${eq2.id}/properties`)
+const hsDef = props.find((p) => p.apiName === 'health_score')
+await call('PUT', `/api/properties/${hsDef.id}`, { functionConfig: { ...hsDef.functionConfig, cache_ttl_s: 0 } })
+await call('POST', `/api/object-types/${eq2.id}/publish`)
+const a = await call('GET', '/api/objects/Equipment/10004301')
+const b = await call('GET', '/api/objects/Equipment/10004301')
+assert(b.properties.find((p) => p.api_name === 'health_score').badge.cache_hit === false && a.properties.find((p) => p.api_name === 'health_score').value != null, 'cache_ttl_s=0 时每次现算')
+await call('POST', '/api/scenarios/equipment-ops/uninstall')

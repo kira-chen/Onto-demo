@@ -226,7 +226,7 @@ export async function execute(apiName, rawInput, roleCode, performedBy, depth = 
   }
   const role = resolveRole(roleCode)
   const input = coerceInput(f, rawInput)
-  const ctx = makeContext(role, performedBy, depth)
+  const ctx = makeContext(role, performedBy, depth, opts)
   const begin = Date.now()
   try {
     const output = await impl(ctx, input)
@@ -312,7 +312,7 @@ function coerceInput(f, rawInput) {
  * 函数实现拿到的上下文：只读访问本体（对象 / 关系 / 实时值 / 码表翻译 / 对象集 / 其它函数）。
  * 实现代码不直接碰 db，所有取数都经这里——这是将来换成后端实现时的接口面。
  */
-function makeContext(role, performedBy, depth) {
+function makeContext(role, performedBy, depth, opts = {}) {
   const ctx = {
     role: role.code,
     _calls: 0,
@@ -372,7 +372,8 @@ function makeContext(role, performedBy, depth) {
     /** 调用另一个函数（同一查看角色），返回其 output */
     async call(apiName, input) {
       ctx._calls++
-      const r = await execute(apiName, input, role.code, performedBy, depth + 1)
+      // 透传 opts：属性求值（log:false）内部调用的函数同样不留痕
+      const r = await execute(apiName, input, role.code, performedBy, depth + 1, null, opts)
       return r.output
     },
     /** 属性清单（给实现做字段存在性判断） */
@@ -553,13 +554,21 @@ const propCache = new Map()
  * 读时算、不落库、不留痕；短缓存避免列表页逐行重算。
  * @returns {status:'OK'|'UNAVAILABLE', value, computed_at, cache_hit, function, summary?, error?}
  */
+const MAX_TTL_S = 600
+
 export async function evaluateFunctionProperty(prop, obj, typeApiName, roleCode, forceRefresh = false) {
   const fc = prop.functionConfig || {}
-  const key = `${prop.id}:${obj.ontologyId}`
-  const ttl = fc.cache_ttl_s == null ? 60 : Number(fc.cache_ttl_s)
-  if (!forceRefresh) {
+  const role = resolveRole(roleCode)
+  // 键含角色（函数可按角色遮蔽输出）；版本号变了（对象 / 定义有写入）即作废，不等 TTL
+  const key = `${prop.id}:${obj.ontologyId}:${role.code}`
+  const ttlRaw = fc.cache_ttl_s == null ? 60 : Number(fc.cache_ttl_s)
+  const ttl = Number.isFinite(ttlRaw) ? Math.min(Math.max(0, ttlRaw), MAX_TTL_S) : 60
+  const ver = db.version()
+  if (!forceRefresh && ttl > 0) {
     const hit = propCache.get(key)
-    if (hit && hit.expireAt > Date.now()) return { status: 'OK', value: hit.value, computed_at: hit.computedAt, cache_hit: true, function: fc.function, summary: hit.summary }
+    if (hit && hit.version === ver && hit.expireAt > Date.now()) {
+      return { status: 'OK', value: hit.value, computed_at: hit.computedAt, cache_hit: true, function: fc.function, summary: hit.summary }
+    }
   }
   const fnName = fc.function == null ? '' : String(fc.function)
   const fnDef = db.findOne('functionDef', (f) => f.apiName === fnName)
@@ -588,8 +597,9 @@ export async function evaluateFunctionProperty(prop, obj, typeApiName, roleCode,
     if (value === undefined) {
       return { status: 'UNAVAILABLE', value: null, function: fnName, summary: r.output?.summary ?? null, error: `函数结果里没有 ${fc.extract}` }
     }
-    const entry = { value: value == null ? null : db.clone(value), summary: r.output?.summary ?? null, computedAt: now(), expireAt: Date.now() + ttl * 1000 }
-    propCache.set(key, entry)
+    const entry = { value: value == null ? null : db.clone(value), summary: r.output?.summary ?? null, computedAt: now(), expireAt: Date.now() + ttl * 1000, version: ver }
+    if (ttl > 0) propCache.set(key, entry)
+    if (propCache.size > 5000) propCache.clear()
     return { status: 'OK', value: entry.value, computed_at: entry.computedAt, cache_hit: false, function: fnName, summary: entry.summary }
   } catch (e) {
     return { status: 'UNAVAILABLE', value: null, function: fnName, error: e?.message || String(e) }

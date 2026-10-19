@@ -140,6 +140,7 @@ async function init() {
   deriveVarsTouched.value = false
 
   const p = props.property
+  functionOptions.value = []
   if (p?.mode === 'FUNCTION') loadFunctionOptions()
   if (p) {
     Object.assign(form, {
@@ -346,7 +347,7 @@ async function save() {
     body.functionConfig = {
       function: form.functionConfig.function,
       extract: form.functionConfig.extract,
-      cache_ttl_s: Number(form.functionConfig.cache_ttl_s) || 60,
+      cache_ttl_s: Number.isFinite(Number(form.functionConfig.cache_ttl_s)) ? Number(form.functionConfig.cache_ttl_s) : 60,
     }
   }
   if (form.dataType === 'ENUM') {

@@ -13,7 +13,7 @@
 import { BizError, db } from '../db'
 import { route } from '../router'
 import { canSee, resolveRole } from '../shared/accessPolicy'
-import { aggregates } from '../shared/derive'
+import { aggregates, dependencies, evaluate } from '../shared/derive'
 import { targetOf } from '../shared/linkResolver'
 import { display as transformDisplay } from '../shared/propertyTransforms'
 import { asList, isMap, objectOf, propByApiName, sv } from '../shared/repo'
@@ -30,6 +30,12 @@ function usableProp(type, name, role, purpose) {
   if (p.mode === 'DERIVED' && aggregates(p.deriveFormula).length) {
     throw new BizError(`字段「${p.displayName}」是沿关系聚合算出来的，不落库，不能用来${purpose}`)
   }
+  if (p.mode === 'DERIVED') {
+    for (const dep of dependencies(p.deriveFormula)) {
+      const d = propByApiName(type.id, dep)
+      if (d && d.mode === 'VIRTUAL') throw new BizError(`字段「${p.displayName}」的公式用到了实时字段「${d.displayName}」，不落库，不能用来${purpose}`)
+    }
+  }
   if (role != null && !canSee(role, p.sensitivity)) throw new BizError(`没有权限用字段「${p.displayName}」${purpose}`)
   return p
 }
@@ -40,7 +46,23 @@ async function valueOf(type, obj, p, role) {
     const r = await evaluateFunctionProperty(p, obj, type.apiName, role.code, false)
     return { raw: r.value ?? null, display: r.value ?? null }
   }
-  const raw = (obj.props || {})[p.apiName] ?? null
+  let raw = (obj.props || {})[p.apiName] ?? null
+  // 依赖函数字段的派生属性不落库：与详情页同口径，读时按公式现算
+  if (raw == null && p.mode === 'DERIVED' && p.deriveFormula) {
+    try {
+      const vars = { ...(obj.props || {}) }
+      for (const dep of dependencies(p.deriveFormula)) {
+        if (!(dep in vars)) {
+          const d = propByApiName(type.id, dep)
+          if (d && d.mode === 'FUNCTION') vars[dep] = (await evaluateFunctionProperty(d, obj, type.apiName, role.code, false)).value
+        }
+      }
+      const v = evaluate(p.deriveFormula, vars)
+      raw = Number.isFinite(v) ? v : null
+    } catch {
+      raw = null
+    }
+  }
   return { raw, display: transformDisplay(p, raw).display ?? null }
 }
 

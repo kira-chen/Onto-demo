@@ -69,6 +69,12 @@ const state = {
 let mockData = {}
 /** 自上次落盘后是否有改动（只读请求不触发序列化） */
 let dirty = false
+/** 数据版本：这些表任一写入就 +1，读时缓存（函数支撑属性）按它判断是否作废 */
+const VERSIONED = new Set(['ontObject', 'propertyDef', 'functionDef', 'linkDef', 'objectTypeDef'])
+let version = 1
+function bump(table) {
+  if (VERSIONED.has(table)) version++
+}
 
 export const now = () => new Date().toISOString()
 
@@ -129,6 +135,7 @@ export const db = {
     if (!NO_UPDATED_AT.has(table) && !r.updatedAt) r.updatedAt = ts
     t.push(r)
     dirty = true
+    bump(table)
     return r
   },
   /** 部分更新（undefined 字段忽略），返回更新后的对象 */
@@ -140,6 +147,7 @@ export const db = {
     }
     if (!NO_UPDATED_AT.has(table)) r.updatedAt = now()
     dirty = true
+    bump(table)
     return r
   },
   /** 整体替换（保留 id / createdAt） */
@@ -152,6 +160,7 @@ export const db = {
     if (!NO_UPDATED_AT.has(table)) r.updatedAt = now()
     t[idx] = r
     dirty = true
+    bump(table)
     return r
   },
   /** 删除：参数为 id 或谓词，返回删除条数 */
@@ -165,11 +174,23 @@ export const db = {
         n++
       }
     }
-    if (n) dirty = true
+    if (n) {
+      dirty = true
+      bump(table)
+    }
     return n
   },
   /** 深拷贝（返回给调用方前解耦活引用时用） */
   clone,
+  /** 当前数据版本（见 VERSIONED） */
+  version() {
+    return version
+  },
+  /** 外部直接改了活引用（如动作就地改 props）时手动推进版本 */
+  touch() {
+    version++
+    dirty = true
+  },
 
   /* ---------------- 场景包仓库（对应 ScenarioStore） ---------------- */
   scenarios: {

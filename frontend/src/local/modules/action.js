@@ -179,7 +179,8 @@ async function applyToOne(def, type, ontologyId, inputParams, performedBy, roleC
     after[prop] = newVal
     touched.push(pd)
   }
-  // objectRepo.save(obj)：props 已就地修改，ontObject 无 updatedAt 列
+  // objectRepo.save(obj)：props 已就地修改，ontObject 无 updatedAt 列；推进数据版本让读时缓存作废
+  db.touch()
 
   // 3. 回写源系统（可配置能力，非常开）：demo 的 mock 源只读，此处内建路径但优雅降级为「仅记录意图」
   const writeback = writeBack(def, touched, ontologyId, after)
