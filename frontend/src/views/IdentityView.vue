@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Edit } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
@@ -84,7 +85,7 @@ async function loadLedger() {
   }
   ledgerLoading.value = true
   try {
-    ledger.value = (await api.identityLedger(ledgerTypeId.value)) || []
+    ledger.value = (await api.identityLedger(ledgerTypeId.value, true)) || []
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -168,7 +169,7 @@ function briefText(c) {
     const top = (c.shortlist || [])[0]
     return `名字和「${top ? top.display : ''}」有点像，但不敢确定是不是同一台。请你判断。`
   }
-  return `系统里没有叫这个名字的${what}，也没找到足够像的。请你指认它是哪一台，或者说明它不属于任何一台。`
+  return `系统里没有叫这个名字的${what}，也没找到足够像的。请你指认它是哪一台；确实是系统里还没有的，可以新建一个。`
 }
 
 /** 短名单里某个对象与外部名称的差异提示 */
@@ -209,7 +210,8 @@ function confirmedText(v) {
 }
 
 function aliasTip(a) {
-  return `来自 ${a.alias_system_name || a.alias_system} · 可信度 ${a.confidence} · ${confirmedText(a.confirmed_by)}`
+  const base = `来自 ${a.alias_system_name || a.alias_system} · 可信度 ${a.confidence} · ${confirmedText(a.confirmed_by)}`
+  return `${base} · 点击可调整归属`
 }
 
 async function decide(cand, accept) {
@@ -228,22 +230,54 @@ async function decide(cand, accept) {
     if (accept) {
       ElMessage.success(`已确认是同一个${res?.ontology_id ? ' → ' + res.ontology_id : ''}`)
     } else {
-      ElMessage({ type: 'info', duration: 6000, message: '已标记为「不是同一个」。这条外部记录不会生成对象；下次同步若仍对不上，会再次进入待确认。' })
+      ElMessage({ type: 'info', duration: 6000, message: '已忽略这条。它不会生成对象；下次同步若仍对不上，会再次进入待确认。' })
     }
-    candidates.value = candidates.value.filter((c) => c.id !== cand.id)
-    // 删掉当前这条后，光标原地即指向下一条；越界由 watch 兜底
-    if (deferredIds.value.has(cand.id)) {
-      const next = new Set(deferredIds.value)
-      next.delete(cand.id)
-      deferredIds.value = next
-    }
-    loadStats()
-    if (activeTab.value === 'ledger') loadLedger()
+    afterDecided(cand)
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
     cand._deciding = false
   }
+}
+
+/** 系统里确实没有这个对象：以这条外部记录新建一个（编号自动生成） */
+async function decideNew(cand) {
+  const what = cand.object_type?.display_name || '对象'
+  const sys = cand.alias_system_name || cand.alias_system
+  try {
+    await ElMessageBox.confirm(
+      `将新建一个${what}，暂以「${probeValue(cand)}」称呼，编号自动生成，并带入${sys}能提供的信息。` +
+        `如果它其实已经在台账里、只是叫法不同，请改用「就是它」指认。` +
+        `若台账以后补录了同一个${what}，会出现两条，届时需要人工处理。`,
+      `新建${what}`,
+      { type: 'warning', confirmButtonText: '新建', cancelButtonText: '再想想' }
+    )
+  } catch {
+    return
+  }
+  cand._deciding = true
+  try {
+    const res = await api.decideCandidate(cand.id, { accept: true, create_new: true, decided_by: '演示用户' })
+    ElMessage.success(`已新建「${probeValue(cand)}」→ ${res?.ontology_id}`)
+    afterDecided(cand)
+  } catch (e) {
+    /* 拦截器已提示 */
+  } finally {
+    cand._deciding = false
+  }
+}
+
+/** 一条裁决完：移出队列、刷新统计与台账 */
+function afterDecided(cand) {
+  candidates.value = candidates.value.filter((c) => c.id !== cand.id)
+  // 删掉当前这条后，光标原地即指向下一条；越界由 watch 兜底
+  if (deferredIds.value.has(cand.id)) {
+    const next = new Set(deferredIds.value)
+    next.delete(cand.id)
+    deferredIds.value = next
+  }
+  loadStats()
+  if (activeTab.value === 'ledger') loadLedger()
 }
 
 /** 待定：留在队列里但排到队尾，先看别的 */
@@ -268,8 +302,8 @@ function goTo(i) {
 async function removeAlias(alias) {
   try {
     await ElMessageBox.confirm(
-      `确定删除叫法「${alias.alias_value}」（来自 ${alias.alias_system_name || alias.alias_system}）吗？删了以后用它就搜不到了。`,
-      '删除叫法',
+      `确定撤销对「${alias.alias_value}」（来自 ${alias.alias_system_name || alias.alias_system}）的确认吗？撤销后用它搜不到这个对象，经它关联的记录也会断开；下次全量同步时它会重新进入待确认。`,
+      '撤销确认',
       { type: 'warning' }
     )
   } catch {
@@ -277,7 +311,7 @@ async function removeAlias(alias) {
   }
   try {
     await api.deleteAlias(alias.id)
-    ElMessage.success('已删除这个叫法')
+    ElMessage.success('已撤销这条确认')
     await loadLedger()
     loadStats()
   } catch (e) {
@@ -286,7 +320,54 @@ async function removeAlias(alias) {
 }
 
 
-/** 叫法对照表里的对象可点：跳到对象详情（下游） */
+// ---- 调整人工确认的归属 ----
+const reassign = ref({ visible: false, alias: null, owner: null, kw: '', results: null, loading: false, target: null, saving: false })
+let reassignTimer = null
+
+function openReassign(alias, row) {
+  reassign.value = { visible: true, alias, owner: row, kw: '', results: null, loading: false, target: null, saving: false }
+  searchReassign()
+}
+
+function searchReassign() {
+  clearTimeout(reassignTimer)
+  reassignTimer = setTimeout(async () => {
+    const r = reassign.value
+    if (!r.alias) return
+    r.loading = true
+    try {
+      r.results = await api.searchAliasObjects(r.alias.id, r.kw || '')
+    } catch (e) {
+      r.results = null
+    } finally {
+      r.loading = false
+    }
+  }, 300)
+}
+
+const reassignTargetRow = computed(() => {
+  const r = reassign.value
+  return (r.results?.rows || []).find((x) => x.ontology_id === r.target) || null
+})
+
+async function submitReassign() {
+  const r = reassign.value
+  if (!r.target) return
+  r.saving = true
+  try {
+    await api.reassignAlias(r.alias.id, { ontology_id: r.target, user: '演示用户' })
+    ElMessage.success(`「${r.alias.alias_value}」已改归到「${reassignTargetRow.value?.display ?? r.target}」`)
+    r.visible = false
+    await loadLedger()
+    loadStats()
+  } catch (e) {
+    /* 拦截器已提示 */
+  } finally {
+    r.saving = false
+  }
+}
+
+/** 「已确认」里的对象可点：跳到对象详情（下游） */
 function goObject(ontologyId) {
   const t = meta.objectTypes.find((x) => x.id === ledgerTypeId.value)
   if (!t) return
@@ -520,11 +601,15 @@ function goObject(ontologyId) {
                 <template v-if="selectedRow(c)">
                   确认后，「{{ probeValue(c) }}」成为 <b>{{ selectedRow(c).display }}</b> 的叫法，以后自动识别。
                 </template>
+                <template v-else>
+                  都不是？系统里确实没有的可以新建一个；无效记录可以忽略。
+                </template>
               </div>
               <el-button type="success" :loading="c._deciding" :disabled="!selectedId(c)" @click="decide(c, true)">
                 {{ selectedId(c) ? '就是它，确认' : '请先选一个' }}
               </el-button>
-              <el-button type="danger" plain :loading="c._deciding" @click="decide(c, false)">都不是它</el-button>
+              <el-button type="primary" plain :loading="c._deciding" @click="decideNew(c)">都不是，新建一个</el-button>
+              <el-button type="danger" plain :loading="c._deciding" @click="decide(c, false)">忽略这条</el-button>
               <el-button @click="defer(c)">{{ deferredIds.has(c.id) ? '仍然待定' : '待定，看下一条' }}</el-button>
             </div>
           </el-card>
@@ -532,9 +617,12 @@ function goObject(ontologyId) {
         </div>
       </el-tab-pane>
 
-      <!-- 别名台账 -->
-      <el-tab-pane label="叫法对照表" name="ledger">
-        <div class="ledger-hint">一个对象在各系统的编号、简称、别名都登记在这里，登记过的叫法都能用来搜索。</div>
+      <!-- 已确认：只列人工确认的叫法；系统按规则自动识别的不在这里展示 -->
+      <el-tab-pane label="已确认" name="ledger">
+        <div class="ledger-hint">
+          这里是人工确认过的叫法（在待确认里指认或新建的）。点击叫法可调整它归属的对象。
+          系统按规则自动识别的不在这里列出。
+        </div>
         <div class="ledger-toolbar">
           <el-select v-model="ledgerTypeId" placeholder="选择业务对象" style="width: 260px">
             <el-option
@@ -545,7 +633,7 @@ function goObject(ontologyId) {
             />
           </el-select>
         </div>
-        <el-table v-loading="ledgerLoading" :data="ledger" stripe>
+        <el-table v-loading="ledgerLoading" :data="ledger" stripe empty-text="这类对象还没有人工确认过的叫法">
           <el-table-column label="对象" min-width="140">
             <template #default="{ row }">
               <a href="#" class="obj-link" @click.prevent="goObject(row.ontology_id)">{{ row.display }}</a>
@@ -556,15 +644,21 @@ function goObject(ontologyId) {
               <code>{{ row.ontology_id }}</code>
             </template>
           </el-table-column>
-          <el-table-column label="登记过的叫法（鼠标悬浮看来自哪里）" min-width="320">
+          <el-table-column label="人工确认的叫法（鼠标悬浮看来自哪里）" min-width="320">
             <template #default="{ row }">
               <el-tooltip
                 v-for="a in row.aliases || []"
                 :key="a.id"
                 :content="aliasTip(a)"
               >
-                <el-tag size="small" closable class="chip" @close="removeAlias(a)">
-                  {{ a.alias_value }}
+                <el-tag
+                  size="small"
+                  closable
+                  class="chip chip-manual"
+                  @click="openReassign(a, row)"
+                  @close="removeAlias(a)"
+                >
+                  <el-icon class="chip-ico"><Edit /></el-icon>{{ a.alias_value }}
                 </el-tag>
               </el-tooltip>
             </template>
@@ -572,6 +666,51 @@ function goObject(ontologyId) {
         </el-table>
       </el-tab-pane>
     </el-tabs>
+
+    <!-- 调整人工确认的归属 -->
+    <el-dialog v-model="reassign.visible" title="调整归属" width="620px" destroy-on-close>
+      <template v-if="reassign.alias">
+        <div class="ra-now">
+          来自 <b>{{ reassign.alias.alias_system_name || reassign.alias.alias_system }}</b> 的叫法
+          「<b>{{ reassign.alias.alias_value }}</b>」现在对应
+          <b>{{ reassign.owner?.display }}</b>（<code>{{ reassign.owner?.ontology_id }}</code>），
+          {{ confirmedText(reassign.alias.confirmed_by) }}。
+        </div>
+        <el-input
+          v-model="reassign.kw"
+          placeholder="搜对象名称、编号或叫法；留空按相似度浏览"
+          clearable
+          class="ra-search"
+          @input="searchReassign"
+        />
+        <div v-loading="reassign.loading" class="ra-list">
+          <template v-if="reassign.results?.rows?.length">
+            <label
+              v-for="row in reassign.results.rows"
+              :key="row.ontology_id"
+              class="ra-opt"
+              :class="{ on: reassign.target === row.ontology_id }"
+            >
+              <input v-model="reassign.target" type="radio" :value="row.ontology_id" />
+              <span class="ra-name">{{ row.display }}</span>
+              <code class="ra-id">{{ row.ontology_id }}</code>
+              <span class="ra-sim">{{ simText(row.score) }}</span>
+            </label>
+          </template>
+          <div v-else-if="!reassign.loading" class="opts-empty">没搜到，换个词试试</div>
+        </div>
+        <div class="ra-note">
+          只改对应关系：之前已经合并进「{{ reassign.owner?.display }}」的数据保持不变；
+          经这个叫法关联的记录（如点检记录）会立即改挂到新对象，该源记录下次同步时写入新对象。
+        </div>
+      </template>
+      <template #footer>
+        <el-button @click="reassign.visible = false">取消</el-button>
+        <el-button type="primary" :disabled="!reassign.target" :loading="reassign.saving" @click="submitReassign">
+          {{ reassignTargetRow ? `改归到「${reassignTargetRow.display}」` : '请先选一个对象' }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -1042,6 +1181,65 @@ function goObject(ontologyId) {
   display: flex;
   gap: var(--space-3);
   margin-bottom: var(--space-3);
+}
+/* 人工确认的叫法：可点击调整归属 */
+.chip-manual {
+  cursor: pointer;
+}
+.chip-ico {
+  margin-right: 3px;
+  vertical-align: -2px;
+}
+/* ---- 调整归属对话框 ---- */
+.ra-now {
+  font-size: var(--fs-sm);
+  color: var(--c-text-muted);
+  line-height: var(--lh-base);
+  margin-bottom: var(--space-3);
+}
+.ra-now b {
+  color: var(--c-text-strong);
+}
+.ra-search {
+  margin-bottom: var(--space-2);
+}
+.ra-list {
+  max-height: 300px;
+  min-height: 80px;
+  overflow-y: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+}
+.ra-opt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  border-bottom: 1px solid var(--border-soft);
+}
+.ra-opt:last-child {
+  border-bottom: none;
+}
+.ra-opt:hover {
+  background: var(--bg-hover);
+}
+.ra-opt.on {
+  background: var(--c-accent-soft);
+}
+.ra-name {
+  flex: 1;
+  color: var(--c-text-strong);
+}
+.ra-sim {
+  font-size: var(--fs-xs);
+  color: var(--c-text-faint);
+}
+.ra-note {
+  margin-top: var(--space-3);
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
+  line-height: var(--lh-base);
 }
 code {
   font-family: var(--font-mono);

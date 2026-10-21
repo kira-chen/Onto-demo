@@ -329,7 +329,7 @@ async function openAgentView() {
       <!-- 别名区 -->
       <div class="section-title">
         它的各种叫法（鼠标悬浮看来自哪里）
-        <router-link to="/identity" class="section-link">到身份合并看叫法对照表 →</router-link>
+        <router-link to="/identity" class="section-link">到身份合并看已确认 →</router-link>
       </div>
       <div class="alias-box">
         <el-tooltip

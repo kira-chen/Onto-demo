@@ -3,7 +3,8 @@
  */
 import { BizError, db, now } from '../db'
 import { route } from '../router'
-import { applyRecordToObject } from './sync'
+import { inScope } from '../shared/scope'
+import { applyRecordToObject, mint } from './sync'
 import { javaString } from '../shared/valueNormalizer'
 import * as NameSimilarity from '../shared/nameSimilarity'
 import { aliasSystemName } from '../shared/repo'
@@ -23,6 +24,9 @@ const propsOfType = (objectTypeId) =>
     .find('propertyDef', (p) => idEq(p.objectTypeId, objectTypeId))
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id)
 
+/** 人工确认的对应关系（裁决确认 FDE: / 手工登记 USER:）——只有这类可以在台账里调整归属 */
+const isManualAlias = (a) => /^(FDE|USER):/.test(String(a.confirmedBy ?? ''))
+
 function aliasBrief(a) {
   return {
     id: a.id,
@@ -31,10 +35,14 @@ function aliasBrief(a) {
     alias_value: a.aliasValue,
     confidence: a.confidence ?? null,
     confirmed_by: a.confirmedBy ?? null,
+    manual: isManualAlias(a),
   }
 }
 
-/** 展示名：优先对象类型配置的 display_prop（场景包声明），不再硬编码字段偏好 */
+/**
+ * 展示名：优先对象类型配置的 display_prop（场景包声明），否则首个有值属性；
+ * 都没有时（如从非权威源记录新建、尚无台账属性的对象）用它登记过的第一个叫法，最后才是统一编号。
+ */
 function displayOf(type, o) {
   const props = o.props || {}
   if (type != null && type.displayProp != null) {
@@ -44,13 +52,16 @@ function displayOf(type, o) {
     }
   }
   const first = Object.values(props).find((v) => v != null)
-  return first !== undefined ? first : o.ontologyId
+  if (first !== undefined) return first
+  const alias = db.findOne('entityAlias', (a) => idEq(a.objectTypeId, o.objectTypeId) && a.ontologyId === o.ontologyId)
+  return alias ? alias.aliasValue : o.ontologyId
 }
 
 /** 待确认队列（带候选对象 360° 摘要，供并排比对）；ORDER BY score DESC —— PostgreSQL 下 NULL 排最前 */
-export function pendingCandidates() {
+/** @param scope 可选：只列当前场景包对象类型的待确认（见 shared/scope.js） */
+export function pendingCandidates(scope = null) {
   const pending = db
-    .find('aliasCandidate', (c) => c.status === 'PENDING')
+    .find('aliasCandidate', (c) => c.status === 'PENDING' && inScope.typeId(scope, c.objectTypeId))
     .sort((a, b) => {
       if (a.score == null || b.score == null) {
         if (a.score == null && b.score == null) return 0
@@ -196,8 +207,10 @@ export function searchObjectsForCandidate(candidateId, keyword, limit = 20) {
  * 后端为 @Transactional：任一校验失败整体回滚，故此处先校验再落写。
  *
  * @param targetOntologyId 可选：无候选/候选不对时人工指定归属
+ * @param createNew 可选：系统里确实没有这个对象 —— 以这条外部记录新建一个对象（编号自动生成），
+ *                  不再只能驳回丢弃。与 targetOntologyId 互斥。
  */
-export function decide(candidateId, accept, targetOntologyId, decidedBy) {
+export function decide(candidateId, accept, targetOntologyId, decidedBy, createNew = false) {
   const c = db.mustGet('aliasCandidate', candidateId, '候选不存在: ' + candidateId)
   if (c.status !== 'PENDING') {
     throw new BizError('候选已裁决过: ' + c.status)
@@ -208,14 +221,10 @@ export function decide(candidateId, accept, targetOntologyId, decidedBy) {
     r.status = 'REJECTED'
     return r
   }
-  const ontologyId = !isBlank(targetOntologyId) ? targetOntologyId : c.candidateOntologyId
-  if (ontologyId == null) {
-    throw new BizError('该候选无算法归属，请指定 target_ontology_id')
+  if (createNew && !isBlank(targetOntologyId)) {
+    throw new BizError('「新建对象」与「指定归属对象」只能二选一')
   }
   const type = db.mustGet('objectTypeDef', c.objectTypeId, '对象类型不存在')
-  if (!findObject(type.id, ontologyId)) {
-    throw new BizError('归属对象不存在: ' + ontologyId)
-  }
   // entity_alias UNIQUE (object_type_id, alias_system, alias_value)：后端此处会因唯一约束报 500
   const dup = db.findOne(
     'entityAlias',
@@ -225,6 +234,16 @@ export function decide(candidateId, accept, targetOntologyId, decidedBy) {
     throw new Error(
       `duplicate key value violates unique constraint "entity_alias_object_type_id_alias_system_alias_value_key"`
     )
+  }
+  if (createNew) {
+    return createFromCandidate(c, type, decidedBy)
+  }
+  const ontologyId = !isBlank(targetOntologyId) ? targetOntologyId : c.candidateOntologyId
+  if (ontologyId == null) {
+    throw new BizError('该候选无算法归属，请指定 target_ontology_id')
+  }
+  if (!findObject(type.id, ontologyId)) {
+    throw new BizError('归属对象不存在: ' + ontologyId)
   }
 
   db.insert('entityAlias', {
@@ -249,11 +268,91 @@ export function decide(candidateId, accept, targetOntologyId, decidedBy) {
   return r
 }
 
+/**
+ * 以待确认记录新建对象：编号按对象类型的 pk_prefix 生成（未声明时用 new_），
+ * 登记这条外部叫法（人工确认），并带入该源系统能提供的物化属性。
+ * 注意：对象类型若以权威源主键为准（BORROW），权威源日后补录同一实体时会另建一个对象，届时需人工合并。
+ */
+function createFromCandidate(c, type, decidedBy) {
+  let ontologyId = mint(type.pkPrefix ?? 'new_')
+  while (findObject(type.id, ontologyId)) ontologyId = mint(type.pkPrefix ?? 'new_')
+
+  const source = db.findOne('sourceSystem', (s) => s.code === c.aliasSystem)
+  if (source && c.rawRecord != null) {
+    applyRecordToObject(type, source, propsOfType(type.id), ontologyId, c.rawRecord)
+  }
+  // 源系统不提供任何本类型属性时 applyRecordToObject 仍会建出空对象；源系统已被删除时兜底建一个
+  if (!findObject(type.id, ontologyId)) {
+    db.insert('ontObject', { objectTypeId: type.id, ontologyId, props: {}, syncedAt: now() })
+  }
+  db.insert('entityAlias', {
+    objectTypeId: type.id,
+    ontologyId,
+    aliasSystem: c.aliasSystem,
+    aliasValue: c.aliasValue,
+    confidence: 1,
+    confirmedBy: 'FDE:' + decidedBy,
+  })
+  db.update('aliasCandidate', c.id, { decidedBy, decidedAt: now(), status: 'ACCEPTED' })
+  return { status: 'ACCEPTED', ontology_id: ontologyId, created: true }
+}
+
+/**
+ * 调整人工确认的对应关系：把这条叫法改归到同类型的另一个对象。
+ * 只改对应关系本身——此前已合并进原对象的数据保持不变；经该叫法关联的记录（如点检记录 → 设备）
+ * 在读取时按台账解析，因此立即跟随到新对象；该源记录下次被同步时写入新对象。
+ * 系统自动识别（AUTO:）的对应关系由规则产生，不在这里改。
+ */
+export function reassignAlias(aliasId, targetOntologyId, user) {
+  const a = db.mustGet('entityAlias', aliasId, '叫法不存在: ' + aliasId)
+  if (!isManualAlias(a)) {
+    throw new BizError('这条对应关系是系统按规则自动识别的，不能手工改归属')
+  }
+  if (isBlank(targetOntologyId)) {
+    throw new BizError('请指定要改归到哪个对象')
+  }
+  const target = sv(targetOntologyId)
+  if (target === a.ontologyId) {
+    throw new BizError('已经对应在这个对象上了')
+  }
+  if (!findObject(a.objectTypeId, target)) {
+    throw new BizError('归属对象不存在: ' + target)
+  }
+  const from = a.ontologyId
+  db.update('entityAlias', a.id, { ontologyId: target, confidence: 1, confirmedBy: 'FDE:' + user })
+  return { ...aliasBrief(db.get('entityAlias', a.id)), from_ontology_id: from, ontology_id: target }
+}
+
+/** 调整归属时找目标对象：与待确认的「自己找」同口径，按这条叫法算相似度，并排除当前归属 */
+export function searchObjectsForAlias(aliasId, keyword, limit = 20) {
+  const a = db.mustGet('entityAlias', aliasId, '叫法不存在: ' + aliasId)
+  const type = db.get('objectTypeDef', a.objectTypeId)
+  const probe = sv(a.aliasValue)
+  const kw = sv(keyword ?? '').trim().toLowerCase()
+  let rows = db
+    .find('ontObject', (x) => idEq(x.objectTypeId, a.objectTypeId) && x.ontologyId !== a.ontologyId)
+    .map((o) => choiceRow(o, type, a.objectTypeId, probe))
+  if (kw !== '') {
+    rows = rows.filter(
+      (r) =>
+        sv(r.display).toLowerCase().includes(kw) ||
+        sv(r.ontology_id).toLowerCase().includes(kw) ||
+        r.aliases.some((x) => sv(x.value).toLowerCase().includes(kw))
+    )
+  }
+  return { matched: rows.length, rows: sortChoices(rows).slice(0, limit) }
+}
+
 /** 别名台账：按对象聚合（TreeMap → ontology_id 升序），一行一个对象、别名为 chips */
-export function ledger(objectTypeId) {
+/**
+ * @param manualOnly 只要人工确认的叫法（身份合并页「已确认」用）；系统按规则自动识别的不列，
+ *                   没有人工确认叫法的对象整行不出现
+ */
+export function ledger(objectTypeId, manualOnly = false) {
   const type = db.get('objectTypeDef', objectTypeId) || null
   const byOntology = new Map()
   for (const a of aliasesOfType(objectTypeId)) {
+    if (manualOnly && !isManualAlias(a)) continue
     if (!byOntology.has(a.ontologyId)) byOntology.set(a.ontologyId, [])
     byOntology.get(a.ontologyId).push(a)
   }
@@ -298,9 +397,9 @@ export function removeAlias(aliasId) {
 }
 
 /** 顶部统计条：已归户 / 待确认 / 多源覆盖率 */
-export function stats() {
+export function stats(scope = null) {
   const result = []
-  for (const t of db.all('objectTypeDef')) {
+  for (const t of db.all('objectTypeDef').filter((x) => inScope.typeId(scope, x.id))) {
     const objects = db.count('ontObject', (o) => idEq(o.objectTypeId, t.id))
     const aliases = aliasesOfType(t.id)
     const systemsByOntology = new Map()
@@ -349,18 +448,22 @@ function fieldLabelsFor(c, type) {
 
 /* ---------------- 路由登记 ---------------- */
 
-route('GET', '/api/identity/candidates', () => pendingCandidates())
+route('GET', '/api/identity/candidates', ({ scope }) => pendingCandidates(scope))
 
-/** 裁决：{accept: true|false, target_ontology_id?, decided_by} */
+/** 裁决：{accept: true|false, target_ontology_id?, create_new?, decided_by} */
 route('POST', '/api/identity/candidates/:id/decide', ({ params, body }) => {
   const b = body || {}
   const accept = b.accept === true
   const target = b.target_ontology_id == null ? null : sv(b.target_ontology_id)
   const decidedBy = 'decided_by' in b ? sv(b.decided_by) : 'demo'
-  return decide(params.id, accept, target, decidedBy)
+  return decide(params.id, accept, target, decidedBy, b.create_new === true)
 })
 
-route('GET', '/api/identity/ledger', ({ query }) => ledger(Number(query.objectTypeId)))
+/** ?objectTypeId=&manual=1（只看人工确认） */
+route('GET', '/api/identity/ledger', ({ query }) =>
+  // 页面经 axios params 传入的是原值（数字 1），URL 查询串传入的是字符串，两种都认
+  ledger(Number(query.objectTypeId), ['1', 'true'].includes(String(query.manual)))
+)
 
 /** 手工新增别名（运行时确认链路的台账代偿） */
 route('GET', '/api/identity/candidates/:id/search-objects', ({ params, query }) =>
@@ -382,9 +485,19 @@ route('POST', '/api/identity/aliases', ({ body }) => {
   )
 })
 
+/** 调整人工确认的对应关系：{ontology_id, user} */
+route('PUT', '/api/identity/aliases/:id', ({ params, body }) => {
+  const b = body || {}
+  return reassignAlias(params.id, b.ontology_id == null ? null : sv(b.ontology_id), 'user' in b ? sv(b.user) : 'demo')
+})
+
+route('GET', '/api/identity/aliases/:id/search-objects', ({ params, query }) =>
+  searchObjectsForAlias(params.id, query.q, query.limit == null ? 20 : Number(query.limit))
+)
+
 route('DELETE', '/api/identity/aliases/:id', ({ params }) => {
   removeAlias(params.id)
   return null
 })
 
-route('GET', '/api/identity/stats', () => stats())
+route('GET', '/api/identity/stats', ({ scope }) => stats(scope))

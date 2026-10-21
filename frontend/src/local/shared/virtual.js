@@ -33,7 +33,13 @@ export async function resolveVirtual(prop, ontologyId, objectProps, forceRefresh
   }
   const source = db.get('sourceSystem', prop.sourceSystemId)
   if (!source) throw new BizError('虚拟属性来源系统不存在')
-  const path = renderPath(String(cfg.call), ontologyId, objectProps || {})
+  // 对象缺取数参数（如人工新建、尚无设备位号的设备）时只让这个字段不可用，不拖垮整个对象详情
+  let path
+  try {
+    path = renderPath(String(cfg.call), ontologyId, objectProps || {})
+  } catch (e) {
+    return { status: 'UNAVAILABLE', value: null, error: e.message }
+  }
   const begin = Date.now()
   try {
     const raw = await callMockSource(source.baseUrl + path)
