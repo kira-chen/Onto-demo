@@ -1,18 +1,24 @@
 <script setup>
 /**
- * 场景包源数据页：把一个场景包里各源系统的原始表摊开看，并可在浏览器里改数据。
- * 从「场景包」列表页点「查看 / 编辑」进入。表与字段从场景包定义里推出来，对任意场景包通用；
- * 个别场景另有手写的增强信息（命名风格、剧情标记、跨系统叫法对照），见 ./sampleData。
+ * 场景包源数据浏览（2026-10-20 从原「场景设置」页拆出，放在「数据接入 · 源数据」页签）：
+ * 把各源系统的原始表摊开看，字段旁标出它被本体哪个属性取用，并可在浏览器里改数据（存本机，可恢复出厂）。
+ * 表与字段从场景包定义里推出来，对任意场景包通用；个别场景另有手写的增强信息（命名风格、剧情标记、
+ * 跨系统叫法对照），见 views/sampleData。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
-import { buildMeta, MARK_KINDS } from './sampleData'
+import { buildMeta, MARK_KINDS } from '../views/sampleData'
 
-const route = useRoute()
-const router = useRouter()
-const code = computed(() => String(route.params.code || ''))
+const props = defineProps({
+  /** 场景包编号 */
+  code: { type: String, required: true },
+  /** 打开时先选中的表（sys/collection 或表 id），可空 */
+  initialTable: { type: String, default: '' },
+})
+/** go-sync：源数据改过后，引导切到「同步」页签重新同步 */
+const emit = defineEmits(['go-sync'])
+const code = computed(() => props.code)
 
 const loading = ref(false)
 const scenario = ref(null)
@@ -37,7 +43,10 @@ async function load(keepTable) {
     meta.value = buildMeta(def)
     const ids = Object.keys(meta.value.tables)
     if (!keepTable || !ids.includes(activeTable.value)) {
-      activeTable.value = ids[0] || ''
+      const wanted = props.initialTable
+        ? ids.find((id) => id === props.initialTable || `${meta.value.tables[id].sys}/${meta.value.tables[id].collection}` === props.initialTable)
+        : null
+      activeTable.value = wanted || ids[0] || ''
     }
   } catch (e) {
     /* 拦截器已提示 */
@@ -46,6 +55,7 @@ async function load(keepTable) {
   }
 }
 onMounted(() => load(false))
+
 watch(code, () => load(false))
 
 const totalRows = computed(() => Object.values(DATA.value).reduce((n, rows) => n + rows.length, 0))
@@ -128,7 +138,7 @@ async function saveEdit() {
     await api.saveScenarioCollection(code.value, t.sys, t.collection, records)
     editVisible.value = false
     if (scenario.value?.imported) {
-      ElMessage({ type: 'success', dangerouslyUseHTMLString: false, message: '已保存。场景已装入过，到「数据接入」重新同步后对象才会更新', duration: 5000 })
+      ElMessage({ type: 'success', dangerouslyUseHTMLString: false, message: '已保存。场景已装入过，到「同步」页签重新同步后对象才会更新', duration: 5000 })
       savedHint.value = true
     } else {
       ElMessage.success('已保存')
@@ -159,30 +169,19 @@ async function resetData() {
 
 <template>
   <div v-loading="loading" class="sample-page">
-    <!-- 场景包头部 -->
-    <div class="pack-head">
-      <a href="#" class="back" @click.prevent="router.push('/scenarios')">← 场景包</a>
-      <div class="pack-title">
-        {{ scenario?.name || code }}
-        <code>{{ code }}</code>
-        <el-tag v-if="scenario" size="small" :type="scenario.origin === 'BUILTIN' ? 'info' : 'success'">{{ scenario.origin === 'BUILTIN' ? '自带' : '导入的' }}</el-tag>
-        <el-tag v-if="scenario?.imported" size="small">已装入</el-tag>
+    <!-- 源数据概况与本机修改 -->
+    <div class="src-bar">
+      <div class="src-facts">
+        <span><b>{{ SYSTEMS.length }}</b> 个源系统</span>
+        <span><b>{{ Object.keys(DATA).length }}</b> 张表</span>
+        <span><b>{{ totalRows }}</b> 条记录</span>
+        <span v-if="MARKS.length"><b>{{ MARKS.length }}</b> 处预埋剧情</span>
         <el-tag v-if="anyEdited" size="small" type="warning">源数据在本机改过</el-tag>
       </div>
-      <div class="pack-actions">
-        <router-link v-if="savedHint" to="/sync" class="sync-hint">源数据改了，去数据接入重新同步 →</router-link>
+      <div class="src-actions">
+        <a v-if="savedHint" href="#" class="sync-hint" @click.prevent="emit('go-sync')">源数据改了，去「同步」重新同步 →</a>
         <el-button v-if="anyEdited" size="small" @click="resetData">恢复出厂数据</el-button>
       </div>
-    </div>
-
-    <!-- 概览 -->
-    <div class="overview">
-      <div class="stat"><span class="stat-num">{{ SYSTEMS.length }}</span><span class="stat-label">个源系统</span></div>
-      <div class="stat"><span class="stat-num">{{ Object.keys(DATA).length }}</span><span class="stat-label">张表</span></div>
-      <div class="stat"><span class="stat-num">{{ totalRows }}</span><span class="stat-label">条记录</span></div>
-      <div class="stat"><span class="stat-num">{{ (scenario?.object_types || []).length }}</span><span class="stat-label">类业务对象</span></div>
-      <div v-if="MARKS.length" class="stat"><span class="stat-num">{{ MARKS.length }}</span><span class="stat-label">处预埋剧情</span></div>
-      <div class="overview-note">{{ scenario?.description }}</div>
     </div>
 
     <!-- 按系统看表：每张源表的原始字段，以及它被本体哪个属性取用 -->
@@ -318,31 +317,29 @@ async function resetData() {
 </template>
 
 <style scoped>
-.pack-head {
+.src-bar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  justify-content: space-between;
   gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
 }
-.back {
+.src-facts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   font-size: var(--fs-sm);
   color: var(--c-text-muted);
-  text-decoration: none;
 }
-.back:hover {
-  color: var(--c-accent);
+.src-facts b {
+  color: var(--c-text-strong);
+  font-weight: var(--fw-semibold);
 }
-.pack-title {
+.src-actions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-}
-.pack-actions {
-  margin-left: auto;
+  gap: var(--space-3);
 }
 .th-map {
   margin-top: 1px;
@@ -391,36 +388,6 @@ code {
 }
 
 /* 概览 */
-.overview {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-5);
-  padding: var(--space-4) var(--space-5);
-  background: var(--bg-sunken);
-  border-radius: var(--radius-lg);
-}
-.stat {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-1);
-}
-.stat-num {
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-  font-variant-numeric: tabular-nums;
-}
-.stat-label {
-  font-size: var(--fs-sm);
-  color: var(--c-text-muted);
-}
-.overview-note {
-  flex: 1 1 320px;
-  font-size: var(--fs-sm);
-  color: var(--c-text-muted);
-  line-height: var(--lh-base);
-}
 .view-tabs :deep(.el-tabs__header) {
   margin-bottom: 0;
 }

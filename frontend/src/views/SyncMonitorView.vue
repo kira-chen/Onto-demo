@@ -1,14 +1,30 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
+import { useScenarioStore } from '../stores/scenario'
+import SourceTables from '../components/SourceTables.vue'
 import { fmtTime, relativeTime, durationMs } from '../utils/format'
 import { getSyncState, onSyncState, runOnce, setEnabled, SYNC_INTERVAL_MS } from '../local/scheduler'
 
 const router = useRouter()
+const route = useRoute()
+
+/**
+ * 三个页签（2026-10-20）：源数据（原「场景设置」里的原始表）→ 同步（来源系统 + 同步任务）→ 数据问题。
+ * 当前页签记在地址栏 ?tab=，「场景信息」里点某张源表会带 ?tab=source&table=… 直接打开它。
+ */
+const TABS = ['source', 'sync', 'issues']
+const tab = ref(TABS.includes(route.query.tab) ? route.query.tab : 'source')
+watch(tab, (t) => {
+  if (route.query.tab !== t) router.replace({ query: { ...route.query, tab: t, table: t === 'source' ? route.query.table : undefined } })
+})
+const initialTable = computed(() => (typeof route.query.table === 'string' ? route.query.table : ''))
+const openAlertCount = computed(() => alerts.value.filter((a) => a.status === 'OPEN').length)
 const meta = useMetaStore()
+const scenarioCode = computed(() => useScenarioStore().current)
 
 const tasks = ref([])
 const tasksLoading = ref(false)
@@ -287,6 +303,12 @@ async function replay(row) {
 
 <template>
   <div>
+    <el-tabs v-model="tab" class="ingest-tabs">
+      <el-tab-pane label="源数据" name="source">
+        <SourceTables v-if="scenarioCode && tab === 'source'" :code="scenarioCode" :initial-table="initialTable" @go-sync="tab = 'sync'" />
+      </el-tab-pane>
+
+      <el-tab-pane label="同步" name="sync">
     <!-- 来源系统 -->
     <el-card shadow="never" class="block">
       <template #header>
@@ -318,7 +340,7 @@ async function replay(row) {
           </template>
         </el-table-column>
       </el-table>
-      <div v-if="!sourcesLoading && !sources.length" class="empty-hint">还没有来源系统，先到<router-link to="/scenarios">场景包</router-link>装入一个场景</div>
+      <div v-if="!sourcesLoading && !sources.length" class="empty-hint">还没有来源系统，先到<router-link :to="`/scenarios/${scenarioCode}`">场景信息</router-link>装入这个场景包</div>
     </el-card>
 
     <!-- 全局同步 -->
@@ -439,6 +461,9 @@ async function replay(row) {
       </el-table>
     </el-card>
 
+      </el-tab-pane>
+
+      <el-tab-pane :label="alertFilter === 'OPEN' && openAlertCount ? `数据问题（${openAlertCount}）` : '数据问题'" name="issues">
     <!-- DQ 告警 -->
     <el-card shadow="never" class="block">
       <template #header>
@@ -494,6 +519,8 @@ async function replay(row) {
       <div v-if="!alertsLoading && !alerts.length" class="empty-hint">没有数据问题</div>
     </el-card>
 
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 

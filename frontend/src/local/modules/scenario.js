@@ -320,6 +320,8 @@ export function detail(code) {
     }
   }
   copy.origin = db.scenarios.originOf(code)
+  copy.model_override = db.scenarios.modelOverrideOf(code)
+  copy.description_edited = db.scenarios.descriptionEdited(code)
   copy.imported = list().find((x) => x.code === code)?.imported ?? false
   return copy
 }
@@ -427,6 +429,62 @@ export function uninstall(code) {
   return removed
 }
 
+/**
+ * 用新模型替换场景包的模型（AI 建模启用，2026-10-20）。场景包与一套业务对象 1:1：
+ * 已装入时先清空它当前的业务对象（连同同步来的数据、叫法与待确认），再按新模型重新装入；
+ * 源系统与源数据不变。任一步失败：表数据整体回滚，模型替换撤销，原来已装入的照旧。
+ * 装入后的首次同步由调用方触发（与场景包列表「装入」一致）。
+ */
+export function replaceModel(code, model, meta = {}) {
+  if (!db.scenarios.get(code)) throw new BizError('场景包不存在: ' + code)
+  if (!asList(model?.object_types).length) throw new BizError('新模型里没有业务对象')
+  const wasImported = list().find((x) => x.code === code)?.imported === true
+  const prevOverride = db.scenarios.modelOverrideOf(code)
+  const prevModel = prevOverride ? db.clone(db.scenarios.get(code)) : null
+  return transactional(() => {
+    try {
+      if (wasImported) uninstall(code)
+      db.scenarios.setModel(code, model, meta)
+      const r = importScenario(code)
+      return { ...r, replaced_existing: wasImported }
+    } catch (e) {
+      if (prevModel) db.scenarios.setModel(code, prevModel, { draftId: prevOverride.draftId })
+      else db.scenarios.resetModel(code)
+      throw e
+    }
+  })
+}
+
+/** 恢复出厂模型；已装入时同样先清空再按出厂模型重新装入 */
+export function resetModel(code) {
+  if (!db.scenarios.get(code)) throw new BizError('场景包不存在: ' + code)
+  if (!db.scenarios.modelOverrideOf(code)) throw new BizError('这个场景包的模型没有被替换过')
+  const wasImported = list().find((x) => x.code === code)?.imported === true
+  const prevModel = db.clone(db.scenarios.get(code))
+  const prevOverride = db.scenarios.modelOverrideOf(code)
+  return transactional(() => {
+    try {
+      if (wasImported) uninstall(code)
+      db.scenarios.resetModel(code)
+      const r = wasImported ? importScenario(code) : null
+      return { reimported: wasImported, object_types: r ? r.object_types : [] }
+    } catch (e) {
+      db.scenarios.setModel(code, prevModel, { draftId: prevOverride.draftId })
+      throw e
+    }
+  })
+}
+
+/** 修改场景包基本信息（目前只有简介，存本机；传空恢复出厂简介） */
+export function updateInfo(code, body) {
+  if (!db.scenarios.get(code)) throw new BizError('场景包不存在: ' + code)
+  if (body == null || !('description' in body)) throw new BizError('请提供 description')
+  const d = body.description == null ? '' : String(body.description)
+  if (d.trim().length > 500) throw new BizError('简介最多 500 个字')
+  db.scenarios.setDescription(code, d)
+  return { description: db.scenarios.get(code).description ?? null, description_edited: db.scenarios.descriptionEdited(code) }
+}
+
 /** 场景包清单（附是否已导入：以首个对象类型是否存在判断） */
 export function list() {
   const result = db.scenarios.list()
@@ -439,6 +497,7 @@ export function list() {
       0
     )
     item.edited = db.scenarios.editedCollections(String(item.code)).length > 0
+    item.model_replaced = db.scenarios.modelOverrideOf(String(item.code)) != null
     item.imported = def
       ? asList(def.object_types).some((ot) => {
           const apiName = str(ot?.api_name)
@@ -462,6 +521,8 @@ route('PUT', '/api/scenarios/:code/collections/:sys/:collection', ({ params, bod
 )
 route('POST', '/api/scenarios/:code/reset-data', ({ params }) => resetCollections(params.code))
 route('POST', '/api/scenarios/:code/uninstall', ({ params }) => uninstall(params.code))
+route('POST', '/api/scenarios/:code/reset-model', ({ params }) => resetModel(params.code))
+route('PUT', '/api/scenarios/:code/info', ({ params, body }) => updateInfo(params.code, body))
 route('POST', '/api/scenarios/:code/import', ({ params }) => importScenario(params.code))
 route('POST', '/api/scenarios/import-json', ({ body }) => importJson(isMap(body) ? body : {}))
 route('POST', '/api/demo/load-example', () => importScenario(BUILTIN_SCENARIO))

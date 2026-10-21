@@ -9,6 +9,10 @@ export const saveScenarioCollection = (code, sys, collection, records) =>
   http.put(`/api/scenarios/${code}/collections/${sys}/${collection}`, { records })
 export const resetScenarioData = (code) => http.post(`/api/scenarios/${code}/reset-data`)
 export const uninstallScenario = (code) => http.post(`/api/scenarios/${code}/uninstall`)
+/** 恢复出厂模型（AI 建模替换过模型后） */
+export const resetScenarioModel = (code) => http.post(`/api/scenarios/${code}/reset-model`)
+/** 修改场景包基本信息（目前只有简介；传空恢复出厂简介） */
+export const updateScenarioInfo = (code, data) => http.put(`/api/scenarios/${code}/info`, data)
 
 // ---------- 源系统 ----------
 export const listSourceSystems = () => http.get('/api/source-systems')
@@ -45,9 +49,14 @@ export const decideCandidate = (id, data) => http.post(`/api/identity/candidates
 // 待确认卡片里按关键词找对象（仅本地数据模式）
 export const searchCandidateObjects = (id, q) =>
   http.get(`/api/identity/candidates/${id}/search-objects`, { params: { q } })
-export const identityLedger = (objectTypeId) => http.get('/api/identity/ledger', { params: { objectTypeId } })
+export const identityLedger = (objectTypeId, manual = false) =>
+  http.get('/api/identity/ledger', { params: manual ? { objectTypeId, manual: 1 } : { objectTypeId } })
 export const addAlias = (data) => http.post('/api/identity/aliases', data)
 export const deleteAlias = (id) => http.delete(`/api/identity/aliases/${id}`)
+/** 调整人工确认的对应关系：改归到另一个对象 */
+export const reassignAlias = (id, data) => http.put(`/api/identity/aliases/${id}`, data)
+export const searchAliasObjects = (id, q) =>
+  http.get(`/api/identity/aliases/${id}/search-objects`, { params: { q } })
 
 // ---------- 对象浏览 ----------
 export const listObjects = (typeApiName) => http.get(`/api/objects/${typeApiName}`)
@@ -71,7 +80,9 @@ export const agentView = (typeApiName, ontologyId) =>
 
 // ---------- AI 建模 ----------
 export const aiModelingStatus = () => http.get('/api/ai-modeling/status')
-export const listModelDrafts = () => http.get('/api/ai-modeling/drafts')
+/** scenario：只列从该场景包建的草稿 */
+export const listModelDrafts = (scenario) =>
+  http.get('/api/ai-modeling/drafts', { params: scenario ? { scenario } : {} })
 export const createModelDraft = (data) => http.post('/api/ai-modeling/drafts', data)
 export const getModelDraft = (id) => http.get(`/api/ai-modeling/drafts/${id}`)
 export const updateModelDraft = (id, data) => http.put(`/api/ai-modeling/drafts/${id}`, data)

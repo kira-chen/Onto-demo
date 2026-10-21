@@ -63,7 +63,17 @@ const state = {
   scenarios: {},
   /** 对场景包源数据的本机修改：code -> { 'sys/collection': records }，登记场景包时覆盖其 records */
   overrides: {},
+  /**
+   * 对场景包模型的本机替换（AI 建模启用，2026-10-20）：code -> { model: {MODEL_KEYS...}, draftId, replacedAt }。
+   * 场景包与一套业务对象 1:1：替换后 get(code) 返回「源数据不变 + 新模型」，可恢复出厂。
+   */
+  modelOverrides: {},
+  /** 对场景包基本信息的本机修改（2026-10-20，目前只有简介）：code -> { description }，清空即恢复出厂 */
+  infoOverrides: {},
 }
+
+/** 场景包里属于「模型」的部分（源系统与源数据不在内）：AI 模型替换时整体换掉，缺的按空处理 */
+export const MODEL_KEYS = ['value_types', 'shared_property_types', 'interfaces', 'object_types', 'sync_tasks', 'action_types', 'functions']
 
 /** 运行时派生：sys -> collection -> { keyField, records } */
 let mockData = {}
@@ -242,8 +252,44 @@ export const db = {
         }
       }
     },
+    /** 当前生效的定义：模型被替换过则「源数据不变 + 替换后的模型」 */
     get(code) {
-      return state.scenarios[code]?.def
+      const def = state.scenarios[code]?.def
+      if (!def) return def
+      const o = state.modelOverrides[code]
+      const info = state.infoOverrides[code]
+      return o || info ? { ...def, ...(o ? o.model : {}), ...(info || {}) } : def
+    },
+    /** 修改场景包简介（存本机）；传空即恢复出厂简介 */
+    setDescription(code, description) {
+      if (!state.scenarios[code]) throw new BizError('场景包不存在: ' + code)
+      const d = description == null ? '' : String(description).trim()
+      if (d === '') delete state.infoOverrides[code]
+      else state.infoOverrides[code] = { description: d }
+      dirty = true
+    },
+    descriptionEdited(code) {
+      return state.infoOverrides[code]?.description != null
+    },
+    /** 用新模型替换场景包的模型（只存替换件，出厂定义保留） */
+    setModel(code, model, meta = {}) {
+      if (!state.scenarios[code]) throw new BizError('场景包不存在: ' + code)
+      const m = {}
+      for (const k of MODEL_KEYS) m[k] = clone(asList(model?.[k]))
+      state.modelOverrides[code] = { model: m, ...meta, replacedAt: new Date().toISOString() }
+      dirty = true
+    },
+    /** 恢复出厂模型 */
+    resetModel(code) {
+      if (state.modelOverrides[code]) {
+        delete state.modelOverrides[code]
+        dirty = true
+      }
+    },
+    /** 模型是否被替换过：{draftId, replacedAt} 或 null */
+    modelOverrideOf(code) {
+      const o = state.modelOverrides[code]
+      return o ? { draftId: o.draftId ?? null, replacedAt: o.replacedAt } : null
     },
     originOf(code) {
       return state.scenarios[code]?.origin ?? null
@@ -294,10 +340,10 @@ export const db = {
       return Object.entries(state.scenarios).map(([code, { def, origin }]) => ({
         code,
         name: def.name,
-        description: def.description,
+        description: db.scenarios.get(code)?.description ?? def.description,
         origin,
         source_systems: asList(def.source_systems).length,
-        object_types: asList(def.object_types).length,
+        object_types: asList(db.scenarios.get(code)?.object_types).length,
       }))
     },
   },
@@ -379,12 +425,16 @@ const persist = attachPersist('db', {
       Object.entries(state.scenarios).filter(([, v]) => v.origin === 'IMPORTED')
     ),
     overrides: state.overrides,
+    modelOverrides: state.modelOverrides,
+    infoOverrides: state.infoOverrides,
   }),
   restore: (data) => {
     if (!data || typeof data !== 'object') return
     state.seq = Number(data.seq) || 1
     for (const t of TABLES) state.tables[t] = Array.isArray(data.tables?.[t]) ? data.tables[t] : []
     state.overrides = data.overrides && typeof data.overrides === 'object' ? data.overrides : {}
+    state.modelOverrides = data.modelOverrides && typeof data.modelOverrides === 'object' ? data.modelOverrides : {}
+    state.infoOverrides = data.infoOverrides && typeof data.infoOverrides === 'object' ? data.infoOverrides : {}
     // 导入过的场景包先记下，等内置场景登记完再由 index.js 统一 rebuildMock（保证内置在前、导入在后）
     state.scenarios = {}
     for (const [code, v] of Object.entries(data.scenarios || {})) {
