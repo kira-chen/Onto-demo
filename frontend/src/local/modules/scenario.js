@@ -9,6 +9,7 @@ import { route } from '../router'
 import { isMap, javaInt, jstr } from '../shared/entity'
 import * as modeling from './modeling'
 import { registerFunction } from './functionLayer'
+import { registerRule, removeAll as removeAllRules, removeRulesOfScenario } from './automation'
 
 const BUILTIN_SCENARIO = 'customer-chasing'
 
@@ -238,6 +239,12 @@ function doImport(code, def) {
     if (created) functionCount++
   }
 
+  // 4.7 自动化规则（T4）：引用本包的对象 / 字段 / 关系 / 函数 / 动作，所以最后登记
+  let automationCount = 0
+  for (const am of asList(def.automations)) {
+    if (registerRule(am, (apiName) => typeByApiName.get(apiName) || db.findOne('objectTypeDef', (x) => x.apiName === apiName), code)) automationCount++
+  }
+
   // 5. 自动发布
   const published = []
   if (def.auto_publish !== false) {
@@ -259,6 +266,7 @@ function doImport(code, def) {
     sync_tasks: taskCount,
     action_types: actionCount,
     functions: functionCount,
+    automations: automationCount,
     value_types: valueTypeIdByApiName.size,
     shared_property_types: sharedPropIdByApiName.size,
     interfaces: interfaceIdByApiName.size,
@@ -287,6 +295,8 @@ export const importScenarioDef = importJson
 export function reset() {
   // 编辑审计不随对象类型级联删除（object_type_id 无 FK），显式清空，避免复位后残留旧留痕
   db.remove('ontologyEdit', () => true)
+  // 自动化规则、运行记录与待办
+  removeAllRules()
   // 函数层：不绑定对象类型的全局函数不随类型级联，显式清空；执行留痕一并清
   db.remove('functionRun', () => true)
   db.remove('functionDef', () => true)
@@ -365,6 +375,9 @@ export function uninstall(code) {
   const def = db.scenarios.get(code)
   if (!def) throw new BizError('场景包不存在: ' + code)
   const removed = { object_types: [], source_systems: [] }
+
+  // 自动化规则（连同它们生成的待办与运行记录）先清：规则引用本包的对象与动作
+  removed.automations = removeRulesOfScenario(code)
 
   for (const ot of asList(def.object_types)) {
     const t = db.findOne('objectTypeDef', (x) => x.apiName === str(ot?.api_name))

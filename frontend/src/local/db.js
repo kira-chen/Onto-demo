@@ -5,7 +5,8 @@
  * 表名 = 后端表名的 camelCase：sourceSystem / objectTypeDef / propertyDef / linkDef / entityAlias /
  * aliasCandidate / ontObject / syncTask / syncRun / dqAlert / virtualFetchLog / modelDraft /
  * actionTypeDef / ontologyEdit / valueType / sharedPropertyType / interfaceType / interfaceProperty /
- * objectTypeInterface / functionDef / functionRun（函数层，2026-10-13 起仅本地数据层）。
+ * objectTypeInterface / functionDef / functionRun（函数层，2026-10-13 起仅本地数据层）/
+ * automationRule / automationRun / todo（自动化规则与待办，2026-10-21 T4，仅本地数据层）。
  *
  * 另有两块非表数据：
  * - scenarios：场景包定义（code -> {def, origin}），内置场景每次启动从打包资源重新登记，导入的持久化；
@@ -36,6 +37,9 @@ export const TABLES = [
   'objectTypeInterface',
   'functionDef',
   'functionRun',
+  'automationRule',
+  'automationRun',
+  'todo',
 ]
 
 /** 没有 updatedAt 列的表（与后端 schema 一致，避免多出字段） */
@@ -52,6 +56,7 @@ const NO_UPDATED_AT = new Set([
   'interfaceProperty',
   'objectTypeInterface',
   'functionRun',
+  'automationRun',
 ])
 /** 没有 createdAt 列的表 */
 const NO_CREATED_AT = new Set(['syncRun', 'virtualFetchLog', 'interfaceProperty', 'objectTypeInterface'])
@@ -73,7 +78,8 @@ const state = {
 }
 
 /** 场景包里属于「模型」的部分（源系统与源数据不在内）：AI 模型替换时整体换掉，缺的按空处理 */
-export const MODEL_KEYS = ['value_types', 'shared_property_types', 'interfaces', 'object_types', 'sync_tasks', 'action_types', 'functions']
+// automations 引用模型里的对象与动作，随模型一起换：AI 生成的模型不带规则，替换后该场景包就没有自动化规则
+export const MODEL_KEYS = ['value_types', 'shared_property_types', 'interfaces', 'object_types', 'sync_tasks', 'action_types', 'functions', 'automations']
 
 /** 运行时派生：sys -> collection -> { keyField, records } */
 let mockData = {}

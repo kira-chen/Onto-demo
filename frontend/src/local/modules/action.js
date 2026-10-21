@@ -246,7 +246,7 @@ function pathGet(root, path) {
 
 /**
  * CREATE_OBJECT：{ type:'CREATE_OBJECT', target_type:'WorkOrder', id_prefix:'WO-', assignments:[{prop, from_param|from_prop|value}], writeback }
- * 赋值来源：from_param 取入参、from_prop 取目标对象属性、value 字面量（"$today" = 今天）。
+ * 赋值来源：from_param 取入参、from_prop 取目标对象属性（"$id" = 目标对象的主键）、value 字面量（"$today" = 今天）。
  * 新对象主键由平台自铸（前缀 + 序号），落审计时 before 为空、after 为新对象全部属性，并记 created_ontology_id。
  */
 function createObjectEffect(def, type, obj, effect, params, performedBy, r) {
@@ -261,7 +261,7 @@ function createObjectEffect(def, type, obj, effect, params, performedBy, r) {
     if (!pd) throw new BizError(`动作要写的属性在 ${targetName} 上不存在: ${prop}`)
     let v
     if ('from_param' in a) v = params[sv(a.from_param)]
-    else if ('from_prop' in a) v = obj.props[sv(a.from_prop)]
+    else if ('from_prop' in a) v = sv(a.from_prop) === '$id' ? obj.ontologyId : obj.props[sv(a.from_prop)]
     else if ('value' in a) v = a.value === '$today' ? today() : a.value
     props[prop] = v == null ? null : db.clone(v)
   }

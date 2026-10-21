@@ -1381,6 +1381,86 @@
         ],
         "writeback": true
       }
+    },
+    {
+      "api_name": "createWorkOrderForEquipment",
+      "display_name": "按设备开检修工单",
+      "object_type": "Equipment",
+      "description": "直接对一台设备开检修工单：在本体里新建一张维修工单挂到这台设备上，工单类型 / 描述 / 负责人由执行人填写（自动化待办会按触发情况预填）。",
+      "params": [
+        {
+          "name": "order_type",
+          "label": "工单类型",
+          "data_type": "STRING",
+          "required": true,
+          "options": [
+            {
+              "value": "PM02",
+              "label": "纠正性"
+            },
+            {
+              "value": "PM03",
+              "label": "紧急抢修"
+            },
+            {
+              "value": "PM01",
+              "label": "预防性"
+            }
+          ]
+        },
+        {
+          "name": "fault_desc",
+          "label": "故障与工作描述",
+          "data_type": "STRING",
+          "required": true
+        },
+        {
+          "name": "responsible",
+          "label": "负责人",
+          "data_type": "STRING",
+          "required": false
+        }
+      ],
+      "rules": [
+        {
+          "left": "prop:status",
+          "op": "ne",
+          "right": "90",
+          "message": "设备已报废，不能再开检修工单"
+        }
+      ],
+      "effect": {
+        "type": "CREATE_OBJECT",
+        "target_type": "WorkOrder",
+        "id_prefix": "WO-",
+        "assignments": [
+          {
+            "prop": "eq_no",
+            "from_prop": "$id"
+          },
+          {
+            "prop": "order_type",
+            "from_param": "order_type"
+          },
+          {
+            "prop": "fault_desc",
+            "from_param": "fault_desc"
+          },
+          {
+            "prop": "order_status",
+            "value": "REL"
+          },
+          {
+            "prop": "start_date",
+            "value": "$today"
+          },
+          {
+            "prop": "responsible",
+            "from_param": "responsible"
+          }
+        ],
+        "writeback": true
+      }
     }
   ],
   "functions": [
@@ -1500,6 +1580,134 @@
         "description": "result.advice 建议、result.reasons 理由、result.suggested_order 工单草稿（设备号 / 工单类型 / 描述 / 优先级）、triggers 继续观察时的再评估触发条件"
       },
       "source_file": "functions/defectWorkOrderAdvice.fn.js"
+    }
+  ],
+  "automations": [
+    {
+      "api_name": "vibrationHighAlarm",
+      "display_name": "振动超高报",
+      "description": "振动测点的实时值超过高报值时，给所属设备跑一次健康评分，并生成一条待办，建议开检修工单。同一测点回落到高报值以下后再次超限，会再提醒一次。",
+      "trigger": {
+        "type": "CONDITION_MET",
+        "object_type": "Tag",
+        "on_first_run": "include"
+      },
+      "conditions": [
+        {
+          "prop": "param_type",
+          "op": "eq",
+          "value": "VIB"
+        },
+        {
+          "prop": "hi_limit",
+          "op": "not_empty"
+        },
+        {
+          "prop": "pv",
+          "op": "gt",
+          "ref": "hi_limit"
+        }
+      ],
+      "subject": {
+        "link": "equipment"
+      },
+      "effects": [
+        {
+          "type": "RUN_FUNCTION",
+          "function": "equipmentHealthScore",
+          "input": {
+            "equipment_id": "{subject.$id}"
+          },
+          "as": "health"
+        },
+        {
+          "type": "CREATE_TODO",
+          "title": "{subject.$display} 振动超高报",
+          "detail": "{trigger.descriptor}（{trigger.$id}）当前 {trigger.pv} {trigger.eng_units}，超过高报值 {trigger.hi_limit}。{fn.health.summary}",
+          "priority": "HIGH",
+          "assignee": "设备专工",
+          "suggestion": {
+            "action": "createWorkOrderForEquipment",
+            "params": {
+              "order_type": "PM02",
+              "fault_desc": "{trigger.descriptor}超高报（当前 {trigger.pv} {trigger.eng_units}，高报 {trigger.hi_limit}），安排检查处理"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "api_name": "urgentDefectReview",
+      "display_name": "新增紧急缺陷",
+      "description": "EAM 里新出现未处理的紧急缺陷时，跑一次「缺陷是否开单建议」：建议开单的生成待办并预填工单草稿；建议合并或继续观察的也生成待办，请专工确认。装入场景包时已有的未处理紧急缺陷也会过一遍。",
+      "trigger": {
+        "type": "OBJECT_ADDED",
+        "object_type": "Defect",
+        "on_first_run": "include"
+      },
+      "conditions": [
+        {
+          "prop": "level",
+          "op": "eq",
+          "value": "1"
+        },
+        {
+          "prop": "defect_status",
+          "op": "eq",
+          "value": "OSNO"
+        }
+      ],
+      "effects": [
+        {
+          "type": "RUN_FUNCTION",
+          "function": "defectWorkOrderAdvice",
+          "input": {
+            "defect_id": "{trigger.$id}"
+          },
+          "as": "advice"
+        },
+        {
+          "type": "CREATE_TODO",
+          "when": [
+            {
+              "path": "fn.advice.result.advice",
+              "op": "in",
+              "value": [
+                "立即开单",
+                "建议开单"
+              ]
+            }
+          ],
+          "title": "紧急缺陷待开单：{trigger.defect_desc}",
+          "detail": "{fn.advice.summary}",
+          "priority": "HIGH",
+          "assignee": "设备专工",
+          "suggestion": {
+            "action": "createWorkOrderFromDefect",
+            "params": {
+              "order_type": "{fn.advice.draft.params.order_type}",
+              "fault_desc": "{fn.advice.draft.params.fault_desc}"
+            }
+          }
+        },
+        {
+          "type": "CREATE_TODO",
+          "when": [
+            {
+              "path": "fn.advice.result.advice",
+              "op": "not_in",
+              "value": [
+                "立即开单",
+                "建议开单"
+              ]
+            }
+          ],
+          "title": "紧急缺陷待确认：{trigger.defect_desc}",
+          "detail": "{fn.advice.summary}",
+          "priority": "MEDIUM",
+          "assignee": "设备专工"
+        }
+      ]
     }
   ],
   "sample_questions": [

@@ -29,6 +29,7 @@ import './modules/action'
 import './modules/functionLayer'
 import './modules/aiModeling'
 import './modules/playground'
+import './modules/automation'
 
 // 自动同步：每分钟跑一遍启用的任务（浏览器里才启动，Node 自测环境不启动）
 import { start as startScheduler } from './scheduler'

@@ -17,9 +17,11 @@ const lastKnown = new Map()
 
 /**
  * 解析一个对象实例的虚拟属性值。
+ * @param opts.log 是否记实时获取日志（默认记；自动化规则每轮判断时不记，免得把日志刷满）
  * @returns {status: OK|DEGRADED|UNAVAILABLE, value, fetched_at, cache_hit, error?}
  */
-export async function resolveVirtual(prop, ontologyId, objectProps, forceRefresh) {
+export async function resolveVirtual(prop, ontologyId, objectProps, forceRefresh, opts = {}) {
+  const log = opts.log !== false
   const cfg = prop.resolverConfig
   if (!cfg) throw new BizError(`虚拟属性 ${prop.apiName} 缺少 resolver_config`)
   const key = `${prop.id}:${ontologyId}`
@@ -27,7 +29,7 @@ export async function resolveVirtual(prop, ontologyId, objectProps, forceRefresh
   if (!forceRefresh) {
     const hit = cache.get(key)
     if (hit && hit.expireAt > Date.now()) {
-      logFetch(prop.id, ontologyId, 0, true, true)
+      if (log) logFetch(prop.id, ontologyId, 0, true, true)
       return result('OK', hit, true, null)
     }
   }
@@ -47,10 +49,10 @@ export async function resolveVirtual(prop, ontologyId, objectProps, forceRefresh
     const entry = { value, raw, fetchedAt: now(), ttlSeconds: ttl, expireAt: Date.now() + ttl * 1000 }
     cache.set(key, entry)
     lastKnown.set(key, entry)
-    logFetch(prop.id, ontologyId, Date.now() - begin, false, true)
+    if (log) logFetch(prop.id, ontologyId, Date.now() - begin, false, true)
     return result('OK', entry, false, null)
   } catch (e) {
-    logFetch(prop.id, ontologyId, Date.now() - begin, false, false)
+    if (log) logFetch(prop.id, ontologyId, Date.now() - begin, false, false)
     console.warn(`虚拟属性穿透失败 prop=${prop.apiName} ontologyId=${ontologyId}: ${e.message}`)
     const onError = String(cfg.on_error ?? 'LAST_KNOWN')
     const last = lastKnown.get(key)

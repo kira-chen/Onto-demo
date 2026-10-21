@@ -8,10 +8,14 @@
  * - 一轮没跑完不会重入；
  * - 只在浏览器里运行；Node 自测环境（无 window）不启动。
  *
+ * 每轮同步完接着跑一遍自动化规则（T4，2026-10-21）：规则只看这一轮新发生的变化，生成待办或执行动作；
+ * 规则是异步的（要跑函数、取实时值），不挡同步结果返回，跑完再推一次状态（侧栏待办数读它）。
+ *
  * 状态通过订阅推给页面（同步页的「自动同步」开关与倒计时读它）。
  */
 import { db } from './db'
 import { runAll } from './modules/sync'
+import { runRules } from './modules/automation'
 
 export const SYNC_INTERVAL_MS = 60_000
 const STORAGE_KEY = 'onto-auto-sync'
@@ -27,6 +31,8 @@ const state = {
   lastResult: null,
   /** 下一轮预定时间（毫秒），用于页面倒计时 */
   nextRunAt: null,
+  /** 上一轮同步后自动化规则的汇总（触发数 / 新待办数），没有规则时为 null */
+  lastAutomation: null,
 }
 
 const listeners = new Set()
@@ -95,6 +101,7 @@ export function runOnce(reason = 'auto') {
         (skipped ? `，${skipped} 跳过` : '') +
         `，写入 ${result.stats.upserted} 条`
     )
+    void runAutomations()
     return result
   } catch (e) {
     console.error('[自动同步] 本轮失败', e)
@@ -102,6 +109,22 @@ export function runOnce(reason = 'auto') {
   } finally {
     state.running = false
     schedule()
+    emit()
+  }
+}
+
+/** 同步后跑自动化规则；跑完落盘并推送状态 */
+async function runAutomations() {
+  if (!db.count('automationRule', (r) => r.enabled !== false)) return
+  try {
+    const r = await runRules({ reason: 'sync' })
+    if (r.skipped) return
+    state.lastAutomation = { at: Date.now(), fired: r.fired, todos_created: r.todos_created, todos_updated: r.todos_updated, errors: r.errors }
+    if (r.fired) console.info(`[自动化] 触发 ${r.fired} 次，新待办 ${r.todos_created} 条` + (r.errors ? `，${r.errors} 处出错` : ''))
+  } catch (e) {
+    console.error('[自动化] 本轮失败', e)
+  } finally {
+    db.save()
     emit()
   }
 }
