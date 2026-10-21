@@ -142,6 +142,11 @@ export function update(apiName, decl) {
 
 export function remove(apiName) {
   const f = get(apiName)
+  // 被动作（参数来源）或自动化规则引用时不能删，免得它们执行时才报「函数不存在」
+  const actions = db.find('actionTypeDef', (a) => a.paramsFrom?.function === apiName)
+  const rules = db.find('automationRule', (r) => asList(r.effects).some((e) => e.function === apiName))
+  const users = [...actions.map((a) => `动作「${a.displayName}」`), ...rules.map((r) => `规则「${r.displayName}」`)]
+  if (users.length) throw new BizError(`${users.join('、')}在用这个函数，先删掉它们`)
   for (const r of db.find('functionRun', (x) => x.functionId === f.id)) r.functionId = null
   db.remove('functionDef', f.id)
   invalidatePropertyCache()

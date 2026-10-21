@@ -19,7 +19,7 @@ import { resolveGroups } from './objectSet'
 import { execute as executeFunction } from './functionLayer'
 
 /** 对应 Java String.valueOf：null/undefined → "null" */
-import { asList, asMap, isBlank, objectOf, sv, typeByApiName } from '../shared/repo'
+import { asList, asMap, isBlank, isMap, objectOf, propByApiName, sv, typeByApiName } from '../shared/repo'
 
 // ---------- 查询 ----------
 
@@ -48,7 +48,137 @@ export function describe(d) {
   m.effect = db.clone(d.effect) ?? null
   m.params_from = db.clone(d.paramsFrom) ?? null
   m.status = d.status
+  // 场景包自带的不能在页面上删；用户自建的（AI 新建 / 页面新建）可以
+  m.builtin = declaredByAnyPackage(d.apiName)
   return m
+}
+
+function declaredByAnyPackage(apiName) {
+  return db.scenarios.list().some((item) => asList(db.scenarios.get(item.code)?.action_types).some((a) => a?.api_name === apiName))
+}
+
+// ---------- 声明校验与新建（2026-10-21，AI 场景函数试点：动作可在页面上新建） ----------
+
+const API_NAME = /^[A-Za-z][A-Za-z0-9_]*$/
+const PARAM_TYPES = new Set(['STRING', 'INT', 'DECIMAL', 'DATE', 'BOOL'])
+const RULE_OPS = new Set(['eq', 'ne', 'gt', 'gte', 'lt', 'lte'])
+
+/**
+ * 校验一份动作声明（场景包 action_types[] 同结构）并归一成 actionTypeDef 行字段。
+ * 引用的对象类型、字段、参数、函数都必须存在；副作用只支持 SET_PROPERTY / CREATE_OBJECT。
+ */
+export function normalizeActionDecl(decl, typeLookup = (n) => db.findOne('objectTypeDef', (x) => x.apiName === n)) {
+  if (!isMap(decl) || isBlank(decl.api_name)) throw new BizError('动作声明缺少 api_name')
+  const apiName = String(decl.api_name).trim()
+  if (!API_NAME.test(apiName)) throw new BizError('动作 api_name 只能是字母开头的字母数字下划线: ' + apiName)
+  const where = `动作 ${apiName}`
+  if (isBlank(decl.display_name)) throw new BizError(`${where} 缺少 display_name`)
+  const type = isBlank(decl.object_type) ? null : typeLookup(String(decl.object_type))
+  if (!type) throw new BizError(`${where} 的作用对象类型不存在: ${decl.object_type}`)
+  const propOf = (t, name) => propByApiName(t.id, String(name))
+
+  const names = new Set()
+  const params = asList(decl.params).map((pObj) => {
+    const p = asMap(pObj)
+    const name = isBlank(p.name) ? '' : String(p.name).trim()
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new BizError(`${where} 的参数名不合法: ${p.name}`)
+    if (names.has(name)) throw new BizError(`${where} 的参数名重复: ${name}`)
+    names.add(name)
+    const dataType = p.data_type == null ? 'STRING' : String(p.data_type)
+    if (!PARAM_TYPES.has(dataType)) throw new BizError(`${where} 参数 ${name} 的类型不支持: ${dataType}`)
+    const out = { name, label: isBlank(p.label) ? name : String(p.label), data_type: dataType, required: p.required === true }
+    if (p.options != null) {
+      out.options = asList(p.options).map((o) => {
+        const m = asMap(o)
+        if (m.value == null) throw new BizError(`${where} 参数 ${name} 的可选项缺少 value`)
+        return { value: String(m.value), label: isBlank(m.label) ? String(m.value) : String(m.label) }
+      })
+      if (!out.options.length) delete out.options
+    }
+    return out
+  })
+
+  const operandOk = (ref) => {
+    const s = String(ref ?? '')
+    if (s.startsWith('param:')) return names.has(s.slice(6))
+    if (s.startsWith('prop:')) return !!propOf(type, s.slice(5))
+    return true
+  }
+  const rules = asList(decl.rules).map((rObj) => {
+    const r = asMap(rObj)
+    if (!RULE_OPS.has(String(r.op))) throw new BizError(`${where} 的前置规则操作只能是 ${[...RULE_OPS].join(' / ')}`)
+    if (!operandOk(r.left) || !operandOk(r.right)) throw new BizError(`${where} 的前置规则引用了不存在的参数或字段: ${r.left} ${r.op} ${r.right}`)
+    if (isBlank(r.message)) throw new BizError(`${where} 的前置规则要写 message（不通过时给用户看的提示）`)
+    return { left: String(r.left), op: String(r.op), right: r.right == null ? null : String(r.right), message: String(r.message) }
+  })
+
+  let paramsFrom = null
+  if (decl.params_from != null) {
+    const pf = asMap(decl.params_from)
+    if (!db.findOne('functionDef', (f) => f.apiName === String(pf.function))) throw new BizError(`${where} 的 params_from 引用的函数不存在: ${pf.function}`)
+    for (const k of Object.keys(asMap(pf.map))) if (!names.has(k)) throw new BizError(`${where} 的 params_from 映射了不存在的参数: ${k}`)
+    paramsFrom = db.clone({ function: String(pf.function), ...(isBlank(pf.input) ? {} : { input: String(pf.input) }), map: asMap(pf.map) })
+  }
+
+  const effect = asMap(decl.effect)
+  const effType = isBlank(effect.type) ? null : String(effect.type)
+  if (effType !== 'SET_PROPERTY' && effType !== 'CREATE_OBJECT') throw new BizError(`${where} 的副作用只能是 SET_PROPERTY（改字段）或 CREATE_OBJECT（新建对象）`)
+  const assignments = asList(effect.assignments)
+  if (!assignments.length) throw new BizError(`${where} 的副作用没有写要改哪些字段（assignments）`)
+  let target = type
+  if (effType === 'CREATE_OBJECT') {
+    target = isBlank(effect.target_type) ? null : typeLookup(String(effect.target_type))
+    if (!target) throw new BizError(`${where} 要新建的对象类型不存在: ${effect.target_type}`)
+  }
+  for (const aObj of assignments) {
+    const a = asMap(aObj)
+    if (!propOf(target, a.prop)) throw new BizError(`${where} 要写的字段在 ${target.apiName} 上不存在: ${a.prop}`)
+    const sources = ['from_param', 'from_prop', 'value'].filter((k) => k in a)
+    if (effType === 'SET_PROPERTY' && 'from_prop' in a) throw new BizError(`${where} 改字段的取值只能是 from_param（取参数）或 value（固定值）`)
+    if (sources.length !== 1) throw new BizError(`${where} 字段 ${a.prop} 的取值来源只能写 from_param / from_prop / value 其中一个`)
+    if ('from_param' in a && !names.has(String(a.from_param))) throw new BizError(`${where} 字段 ${a.prop} 取的参数不存在: ${a.from_param}`)
+    if ('from_prop' in a && String(a.from_prop) !== '$id' && !propOf(type, a.from_prop)) throw new BizError(`${where} 字段 ${a.prop} 取的 ${type.apiName} 字段不存在: ${a.from_prop}`)
+    // 码值字段只能写码表里的码：固定值要在码表里，取参数时参数须给出 options 且都在码表里（防止把说明文字写进状态字段）
+    const codeMap = propOf(target, a.prop).transformConfig?.code_map
+    if (isMap(codeMap) && Object.keys(codeMap).length) {
+      const codes = Object.keys(codeMap)
+      const label = `${where} 字段 ${a.prop} 是码值字段（可选：${codes.map((c) => `${c}=${codeMap[c]}`).join('、')}）`
+      if ('value' in a && !codes.includes(String(a.value))) throw new BizError(`${label}，不能写 ${a.value}`)
+      if ('from_param' in a) {
+        const p = params.find((x) => x.name === String(a.from_param))
+        if (!p.options || p.options.some((o) => !codes.includes(o.value))) throw new BizError(`${label}，参数 ${p.name} 要给 options 且只能取码表里的码`)
+      }
+    }
+  }
+  return {
+    apiName,
+    displayName: String(decl.display_name),
+    objectTypeId: type.id,
+    description: isBlank(decl.description) ? null : String(decl.description),
+    params,
+    rules,
+    effect: db.clone({ ...effect, type: effType }),
+    paramsFrom,
+  }
+}
+
+/** 页面 / AI 新建动作 */
+export function createAction(decl) {
+  const row = normalizeActionDecl(decl)
+  if (db.findOne('actionTypeDef', (x) => x.apiName === row.apiName)) throw new BizError('动作已存在: ' + row.apiName)
+  return describe(db.insert('actionTypeDef', { ...row, status: 'ACTIVE', createdBy: 'USER' }))
+}
+
+/** 删除用户自建的动作；执行留痕保留但解除引用。场景包自带的不能删 */
+export function removeAction(apiName) {
+  const d = db.findOne('actionTypeDef', (x) => x.apiName === apiName)
+  if (!d) throw new BizError('动作不存在: ' + apiName)
+  if (declaredByAnyPackage(apiName)) throw new BizError('这是场景包自带的动作，不能删除')
+  const usedBy = db.find('automationRule', (r) => asList(r.effects).some((e) => e.action === apiName || e.suggestion?.action === apiName))
+  if (usedBy.length) throw new BizError(`自动化规则「${usedBy.map((r) => r.displayName).join('、')}」在用这个动作，先删掉规则`)
+  for (const e of db.find('ontologyEdit', (x) => x.actionTypeId === d.id)) e.actionTypeId = null
+  db.remove('actionTypeDef', d.id)
+  return { removed: apiName }
 }
 
 /** findByObjectTypeIdAndOntologyIdOrderByCreatedAtDesc */
@@ -175,7 +305,8 @@ async function applyToOne(def, type, ontologyId, inputParams, performedBy, roleC
     const prop = sv(a.prop)
     const pd = db.findOne('propertyDef', (p) => p.objectTypeId === type.id && p.apiName === prop)
     if (!pd) throw new BizError('动作要写的属性不存在: ' + prop)
-    const newVal = db.clone((params || {})[sv(a.from_param)]) ?? null
+    // 取参数，或写固定值（2026-10-21：如「关闭」= 状态写死为已关闭码，只让人填原因）
+    const newVal = 'value' in a && !('from_param' in a) ? (a.value === '$today' ? today() : db.clone(a.value)) : db.clone((params || {})[sv(a.from_param)]) ?? null
     before[prop] = db.clone(obj.props[prop]) ?? null
     obj.props[prop] = newVal
     after[prop] = newVal
@@ -445,6 +576,9 @@ export function listEdits(actionApiName, limit, scope = null) {
 }
 
 /* ---------------- 路由（对应 ActionController） ---------------- */
+
+route('POST', '/api/action-types', ({ body }) => createAction(isMap(body) ? body : {}))
+route('DELETE', '/api/action-types/:apiName', ({ params }) => removeAction(params.apiName))
 
 /** 可用动作清单，可按对象类型过滤 */
 route('GET', '/api/action-types', ({ query, scope }) => list(query.objectType == null ? null : String(query.objectType), scope))

@@ -22,6 +22,7 @@ import { aggregates } from '../shared/derive'
 import { display as transformDisplay } from '../shared/propertyTransforms'
 import { findLink, relatedObjects } from '../shared/related'
 import { resolveVirtual } from '../shared/virtual'
+import { sandboxBusy } from '../shared/sandbox'
 import { asList, asMap, isBlank, isMap, objectsOfType, propByApiName, sv } from '../shared/repo'
 import { describe as describeAction, apply as applyAction } from './action'
 import { evaluateFunctionProperty, execute as executeFunction } from './functionLayer'
@@ -114,6 +115,48 @@ export function registerRule(decl, typeLookup, scenarioCode = null) {
     fireCount: 0,
   })
   return true
+}
+
+/** 页面 / AI 新建规则（归属当前场景包，场景包清空时一并清掉）；同名已存在报错 */
+export function createRule(decl, scenarioCode = null) {
+  const row = normalizeRule(decl)
+  if (db.findOne('automationRule', (x) => x.apiName === row.apiName)) throw new BizError('自动化规则已存在: ' + row.apiName)
+  const r = db.insert('automationRule', { ...row, scenarioCode, createdBy: 'USER', state: emptyState(), lastEvaluatedAt: null, lastFiredAt: null, fireCount: 0 })
+  return ruleView(r)
+}
+
+/** 删除用户自建的规则（连同它的运行记录；已生成的待办保留）。场景包自带的不能删，只能停用 */
+export function deleteRule(apiName) {
+  const r = db.findOne('automationRule', (x) => x.apiName === apiName)
+  if (!r) throw new BizError('自动化规则不存在: ' + apiName)
+  if (declaredByAnyPackage(apiName)) throw new BizError('这是场景包自带的规则，不能删除，可以停用')
+  db.remove('automationRun', (x) => x.ruleId === r.id)
+  db.remove('automationRule', r.id)
+  return { removed: apiName }
+}
+
+function declaredByAnyPackage(apiName) {
+  return db.scenarios.list().some((item) => asList(db.scenarios.get(item.code)?.automations).some((a) => a?.api_name === apiName))
+}
+
+/**
+ * 规则预览（不触发、不改状态）：现在有哪些对象满足条件。给「AI 新建」先看规则会命中谁。
+ * 新增对象 / 字段变化类触发器只对以后的变化生效，这里给出的是「当前满足条件的」作参考。
+ */
+export async function previewRule(decl) {
+  const row = normalizeRule(decl)
+  const type = db.get('objectTypeDef', row.objectTypeId)
+  const read = makeReader()
+  const hits = []
+  for (const o of objectsOfType(type.id)) if (await conditionsHold(row, type, o, read)) hits.push(o)
+  return {
+    trigger_type: row.trigger.type,
+    trigger_text: TRIGGERS[row.trigger.type],
+    object_type_display: type.displayName,
+    total: objectsOfType(type.id).length,
+    matched: hits.length,
+    samples: hits.slice(0, 5).map((o) => ({ ontology_id: o.ontologyId, display: displayOf(type, o) })),
+  }
 }
 
 /** 清掉一个场景包登记的规则、它们的运行记录与待办（场景包「清空」/ 模型替换时调用） */
@@ -267,6 +310,7 @@ let running = false
  */
 export async function runRules({ reason = 'sync', apiName = null } = {}) {
   if (running) return { skipped: true, message: '上一轮自动化还没跑完' }
+  if (sandboxBusy()) return { skipped: true, message: '正在试跑草稿，这一轮自动化跳过' }
   const rules = apiName
     ? db.find('automationRule', (r) => r.apiName === apiName)
     : db.find('automationRule', (r) => r.enabled !== false)
@@ -506,6 +550,18 @@ function makeReader() {
 }
 
 /** 字段条件逐条判断：先判不用穿透的，实时字段 / 函数字段放后面，前面不满足就不再去取 */
+/** 条件值里的相对日期：「$today」「$today-7」「$today+3」→ 判断当天的 yyyy-MM-dd（「超过 N 天」这类条件用） */
+const REL_DATE = /^\$today([+-]\d+)?$/
+function resolveValue(v) {
+  if (typeof v !== 'string') return v
+  const m = REL_DATE.exec(v.trim())
+  if (!m) return v
+  const d = new Date()
+  if (m[1]) d.setDate(d.getDate() + Number(m[1]))
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
 async function conditionsHold(rule, type, obj, read) {
   const cost = (c) => {
     const modes = [c.prop, c.ref].filter(Boolean).map((n) => propByApiName(type.id, n)?.mode)
@@ -514,7 +570,7 @@ async function conditionsHold(rule, type, obj, read) {
   const ordered = [...asList(rule.conditions)].sort((a, b) => cost(a) - cost(b))
   for (const c of ordered) {
     const left = await read(type, obj, c.prop)
-    const right = 'ref' in c ? await read(type, obj, c.ref) : c.value
+    const right = 'ref' in c ? await read(type, obj, c.ref) : Array.isArray(c.value) ? c.value : resolveValue(c.value)
     if (!compare(left, c.op, right)) return false
   }
   return true
@@ -702,6 +758,7 @@ export function ruleView(r) {
     description: r.description ?? null,
     enabled: r.enabled !== false,
     scenario_code: r.scenarioCode ?? null,
+    builtin: declaredByAnyPackage(r.apiName),
     trigger: {
       ...db.clone(r.trigger),
       type_text: TRIGGERS[r.trigger?.type] ?? r.trigger?.type,
@@ -860,6 +917,8 @@ export function listRuns(apiName, limit, scope = null) {
 /* ---------------- 路由 ---------------- */
 
 route('GET', '/api/automations', ({ scope }) => listRules(scope))
+route('POST', '/api/automations', ({ body, scope }) => createRule(isMap(body) ? body : {}, scope?.code ?? null))
+route('DELETE', '/api/automations/:apiName', ({ params }) => deleteRule(params.apiName))
 route('PUT', '/api/automations/:apiName/enabled', ({ params, body }) => setEnabled(params.apiName, body?.enabled === true))
 /** 立即运行：body.api_name 给定时只跑这一条（停用的也能试跑），否则跑全部启用的 */
 route('POST', '/api/automations/run', ({ body }) =>

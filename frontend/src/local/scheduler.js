@@ -16,6 +16,7 @@
 import { db } from './db'
 import { runAll } from './modules/sync'
 import { runRules } from './modules/automation'
+import { sandboxBusy } from './shared/sandbox'
 
 export const SYNC_INTERVAL_MS = 60_000
 const STORAGE_KEY = 'onto-auto-sync'
@@ -86,7 +87,11 @@ function hasTasks() {
  * 返回汇总结果；无任务或正在跑时返回 null。
  */
 export function runOnce(reason = 'auto') {
-  if (state.running || !hasTasks()) return null
+  // 有草稿正在沙箱里试跑：这一轮的写入会被还原吞掉，跳过，下一轮再来
+  if (state.running || !hasTasks() || sandboxBusy()) {
+    if (sandboxBusy()) schedule()
+    return null
+  }
   state.running = true
   emit()
   try {
