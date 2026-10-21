@@ -1,24 +1,43 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
-import { relativeTime } from '../utils/format'
+import { syncNowAfterImport } from '../local/scheduler'
+import { useScenarioStore } from '../stores/scenario'
 
 const router = useRouter()
+const route = useRoute()
 const meta = useMetaStore()
+const scenarioStore = useScenarioStore()
+
+// ---------- 所属场景包（AI 建模是场景包里的功能：材料取自这个包的源数据） ----------
+const scenarioCode = computed(() => route.params.code || null)
+const scenario = ref(null) // {name, imported, ...}
+async function loadScenario() {
+  if (!scenarioCode.value) return
+  try {
+    scenario.value = await api.getScenario(scenarioCode.value)
+  } catch (e) {
+    /* 拦截器已提示 */
+  }
+}
+/** 场景包当前用的是不是这个草稿的模型 / 是否被 AI 模型替换过（可恢复出厂） */
+const usesThisDraft = computed(() => current.value?.scenarioUsesThisDraft === true)
+const modelReplaced = computed(() => current.value?.scenarioModelReplaced === true)
+const scenarioName = computed(() => scenario.value?.name || current.value?.fromScenarioName || scenarioCode.value)
 
 const DATA_TYPES = ['STRING', 'INT', 'DECIMAL', 'MONEY', 'DATE', 'BOOL', 'ENUM']
 const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
+const PROVIDER_TEXT = { iflytek: '讯飞', openai: 'OpenAI', anthropic: 'Claude' }
 
 // ---------- AI 接入状态 ----------
 const aiStatus = ref(null)
 
-// ---------- 草稿列表 ----------
-const drafts = ref([])
-const listLoading = ref(false)
+// ---------- 工作区：一个场景包只有一个（场景包与一套业务对象 1:1） ----------
 const selectedId = ref(null)
+const resetting = ref(false)
 
 // ---------- 当前草稿工作区 ----------
 const current = ref(null) // 后端实体（camelCase）
@@ -44,27 +63,17 @@ const enumRowsCache = new WeakMap()
 
 onMounted(async () => {
   api.aiModelingStatus().then((s) => (aiStatus.value = s)).catch(() => {})
-  await loadDrafts()
-  if (drafts.value.length) selectDraft(drafts.value[0].id)
+  loadScenario()
+  await openWorkspace()
 })
 
-async function loadDrafts() {
-  listLoading.value = true
-  try {
-    drafts.value = await api.listModelDrafts()
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    listLoading.value = false
-  }
-}
-
-async function selectDraft(id) {
-  if (selectedId.value === id && current.value) return
-  selectedId.value = id
+/** 打开这个场景包的 AI 建模工作区：已有就用，没有就从场景包带入材料新建 */
+async function openWorkspace() {
   draftLoading.value = true
   try {
-    initFromEntity(await api.getModelDraft(id))
+    const d = await api.createModelDraft({ scenario: scenarioCode.value })
+    selectedId.value = d.id
+    initFromEntity(await api.getModelDraft(d.id))
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -102,67 +111,7 @@ function expandAllObjects() {
   activeObjs.value = (model.value?.object_types || []).map((ot, i) => ot.api_name || 'ot-' + i)
 }
 
-// ---------- 草稿增删 ----------
-async function newDraft() {
-  let name = ''
-  try {
-    const r = await ElMessageBox.prompt('给这套模型起个名字，比如「电商订单建模」', '新建建模草稿', {
-      confirmButtonText: '建好',
-      cancelButtonText: '取消',
-      inputPlaceholder: '未命名建模',
-    })
-    name = (r.value || '').trim()
-  } catch {
-    return
-  }
-  try {
-    const d = await api.createModelDraft({ name })
-    await loadDrafts()
-    selectDraft(d.id)
-  } catch (e) {
-    /* 拦截器已提示 */
-  }
-}
-
-async function removeDraft(row) {
-  try {
-    await ElMessageBox.confirm(`删了就找不回来了，确定删除「${row.name}」吗？`, '删除草稿', {
-      type: 'warning',
-      confirmButtonText: '确定删除',
-      cancelButtonText: '先不了',
-    })
-  } catch {
-    return
-  }
-  try {
-    await api.deleteModelDraft(row.id)
-    ElMessage.success('已删除')
-    if (selectedId.value === row.id) {
-      selectedId.value = null
-      current.value = null
-      model.value = null
-    }
-    await loadDrafts()
-    if (!current.value && drafts.value.length) selectDraft(drafts.value[0].id)
-  } catch (e) {
-    /* 拦截器已提示 */
-  }
-}
-
 // ---------- 第①步：材料 ----------
-function addSystem() {
-  mat.value.systems.push({ code: '', name: '', collections: [] })
-}
-function removeSystem(i) {
-  mat.value.systems.splice(i, 1)
-}
-function addCollection(sys) {
-  sys.collections.push({ name: '', key_field: '', records: [], _text: '[]', _err: '', _count: 0 })
-}
-function removeCollection(sys, i) {
-  sys.collections.splice(i, 1)
-}
-
 function parseRecords(coll) {
   const text = (coll._text || '').trim()
   if (!text) {
@@ -210,7 +159,6 @@ async function saveMaterials(silent = false) {
   try {
     current.value = await api.updateModelDraft(selectedId.value, { materials: buildMaterials() })
     if (!silent) ElMessage.success('材料已保存')
-    loadDrafts()
     return true
   } catch (e) {
     return false
@@ -226,7 +174,6 @@ async function generate() {
     initFromEntity(await api.generateModelDraft(selectedId.value))
     activeTab.value = 'model'
     ElMessage.success('模型初稿已生成，改好后就能启用')
-    loadDrafts()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -250,6 +197,15 @@ async function regenerate() {
 // ---------- 第②步：模型 ----------
 const genMeta = computed(() => current.value?.generationMeta || null)
 const assumptions = computed(() => current.value?.assumptions || [])
+/** 服务商报错常是整段 JSON：取出其中的 message、去掉转义的换行制表，截短 */
+function llmErrorText(raw) {
+  const s = String(raw || '')
+  const m = s.match(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/)
+  const msg = (m ? m[1] : s).replace(/\\[ntr]/g, ' ').replace(/\s+/g, ' ').trim()
+  const code = s.match(/"code"\s*:\s*"?(\w+)"?/)
+  const head = s.match(/HTTP \d+/)
+  return `${head ? head[0] + ' ' : ''}${code ? '错误码 ' + code[1] + '：' : ''}${msg.length > 90 ? msg.slice(0, 90) + '…' : msg}`
+}
 const genLatency = computed(() => {
   const ms = genMeta.value?.latency_ms
   return ms ? (ms / 1000).toFixed(1) + 's' : ''
@@ -398,7 +354,6 @@ async function saveModel(silent = false) {
     })
     savedModelJson.value = JSON.stringify(model.value)
     if (!silent) ElMessage.success('修改已保存')
-    loadDrafts()
     return true
   } catch (e) {
     return false
@@ -409,28 +364,73 @@ async function saveModel(silent = false) {
 
 async function publish() {
   if (!model.value) return
+  const n = scenarioName.value
+  const imported = current.value?.fromScenarioImported === true
+  try {
+    await ElMessageBox.confirm(
+      imported
+        ? `会用这个模型替换「${n}」的业务对象：先清空它当前装入的业务对象，连同同步来的数据、待确认与已确认记录；` +
+            `这个模型里没有的动作与函数也会一并去掉；然后按新模型重新装入并同步一次。源数据不变，原来的模型可以随时「恢复出厂模型」。`
+        : `会用这个模型作为「${n}」的业务对象，按它装入并同步一次。源数据不变，原来的模型可以随时「恢复出厂模型」。`,
+      '启用这个模型',
+      { type: 'warning', confirmButtonText: '替换并启用', cancelButtonText: '再看看' }
+    )
+  } catch {
+    return
+  }
   if (!(await saveModel(true))) return
   publishing.value = true
   try {
     const r = await api.publishModelDraft(selectedId.value)
-    loadDrafts()
-    api.getModelDraft(selectedId.value).then((e) => (current.value = e)).catch(() => {})
+    const sync = syncNowAfterImport()
+    current.value = await api.getModelDraft(selectedId.value)
+    loadScenario()
+    scenarioStore.loadList().catch(() => {})
     meta.loadAll().catch(() => {})
+    meta.bump?.()
     const names = (r.object_types || []).join('、')
-    const taskCount = Array.isArray(r.sync_tasks) ? r.sync_tasks.length : r.sync_tasks || 0
     ElMessageBox.confirm(
-      `已建好并启用：${names}（含 ${taskCount} 个同步任务）。接下来到「数据接入」把数据抓进来，或先到「业务对象」看看生成的模型。`,
+      `「${n}」已改用这个模型：${names}。` + (sync ? `已自动同步一次，写入 ${sync.stats.upserted} 条数据。` : '') + '接下来可以到「业务对象」看模型，或到「数据接入」看同步情况。',
       '启用成功',
-      { type: 'success', confirmButtonText: '去数据接入', cancelButtonText: '去业务对象', distinguishCancelAndClose: true }
+      { type: 'success', confirmButtonText: '去业务对象', cancelButtonText: '去数据接入', distinguishCancelAndClose: true }
     )
-      .then(() => router.push('/sync'))
+      .then(() => router.push('/modeling'))
       .catch((action) => {
-        if (action === 'cancel') router.push('/modeling')
+        if (action === 'cancel') router.push('/sync')
       })
   } catch (e) {
     /* 拦截器已提示（message 会说明缺什么） */
   } finally {
     publishing.value = false
+  }
+}
+
+/** 恢复出厂模型：场景包回到人工写好的那套业务对象（已装入则重新装入并同步） */
+async function resetModel() {
+  const n = scenarioName.value
+  try {
+    await ElMessageBox.confirm(
+      `「${n}」会回到场景包自带的模型。已装入时会先清空当前业务对象（连同同步来的数据、待确认与已确认记录），再按出厂模型重新装入并同步。这个 AI 草稿会保留，之后还可以再启用。`,
+      '恢复出厂模型',
+      { type: 'warning', confirmButtonText: '恢复', cancelButtonText: '先不了' }
+    )
+  } catch {
+    return
+  }
+  resetting.value = true
+  try {
+    const r = await api.resetScenarioModel(scenarioCode.value)
+    const sync = r.reimported ? syncNowAfterImport() : null
+    current.value = await api.getModelDraft(selectedId.value)
+    loadScenario()
+    scenarioStore.loadList().catch(() => {})
+    meta.loadAll().catch(() => {})
+    meta.bump?.()
+    ElMessage.success(`「${n}」已恢复出厂模型` + (sync ? `，已重新同步 ${sync.stats.upserted} 条数据` : ''))
+  } catch (e) {
+    /* 拦截器已提示 */
+  } finally {
+    resetting.value = false
   }
 }
 
@@ -457,35 +457,17 @@ function applyRaw() {
 </script>
 
 <template>
+  <div>
+  <div class="scope-bar">
+    <router-link :to="`/scenarios/${scenarioCode}`" class="back">← 场景信息</router-link>
+    <span class="scope-name">{{ scenario?.name || scenarioCode }}</span>
+    <el-tag v-if="scenario?.imported" size="small">已装入</el-tag>
+    <el-tag v-if="scenario?.model_override" size="small" type="warning">正在用 AI 模型</el-tag>
+    <el-button v-if="modelReplaced" size="small" :loading="resetting" class="scope-reset" @click="resetModel">恢复出厂模型</el-button>
+    <span class="scope-hint">一个场景包对应一套业务对象。这里用它的源数据让 AI 生成模型，可以和场景包自带的模型对比；启用即替换这个场景包的业务对象，随时可以恢复出厂模型。</span>
+  </div>
   <div class="page">
-    <!-- 左栏：草稿列表 -->
-    <div class="rail">
-      <el-button type="primary" class="rail-new" @click="newDraft">+ 新建</el-button>
-      <div v-loading="listLoading" class="rail-list">
-        <el-empty v-if="!listLoading && !drafts.length" description="还没有建模草稿" :image-size="60" />
-        <div
-          v-for="d in drafts"
-          :key="d.id"
-          class="rail-item"
-          :class="{ active: d.id === selectedId }"
-          @click="selectDraft(d.id)"
-        >
-          <div class="rail-item-top">
-            <span class="rail-name">{{ d.name }}</span>
-            <el-button text size="small" class="rail-del" @click.stop="removeDraft(d)">删</el-button>
-          </div>
-          <div class="rail-item-sub">
-            <el-tag size="small" :type="d.status === 'PUBLISHED' ? 'success' : 'info'" effect="plain">
-              {{ d.status === 'PUBLISHED' ? '已启用' : '编辑中' }}
-            </el-tag>
-            <span>{{ d.object_types }} 个对象</span>
-            <span>{{ relativeTime(d.updated_at) }}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 右栏：工作区 -->
+    <!-- 工作区（一个场景包只有一个） -->
     <div
       class="workspace"
       v-loading="draftLoading || generating"
@@ -493,7 +475,7 @@ function applyRaw() {
     >
       <el-empty
         v-if="!current && !draftLoading"
-        description="先在左边「+ 新建」一个建模草稿，把各系统的数据样例交给 AI"
+        description="没能打开这个场景包的 AI 建模工作区，请返回场景包列表重试"
       />
 
       <template v-if="current">
@@ -505,7 +487,7 @@ function applyRaw() {
               type="success"
               :closable="false"
               show-icon
-              title="已接入 AI（Claude）"
+              :title="`已接入 AI（${PROVIDER_TEXT[aiStatus.provider] || aiStatus.provider}）`"
               class="status-tip"
             />
             <el-alert
@@ -517,6 +499,14 @@ function applyRaw() {
               class="status-tip"
             />
 
+            <el-alert
+              v-if="current.fromScenario"
+              type="info"
+              :closable="false"
+              show-icon
+              class="status-tip"
+              :title="`材料已从场景包「${current.fromScenarioName || current.fromScenario}」带入：业务说明、来源系统和表结构，每张表取前 20 条作为给 AI 看的样例。启用时使用场景包里的全部数据。可以在下面补充或修改。`"
+            />
             <div class="field-label">业务描述</div>
             <el-input
               v-model="mat.business_desc"
@@ -526,27 +516,19 @@ function applyRaw() {
             />
 
             <div class="field-label sys-head">
-              <span>业务系统和数据样例</span>
-              <el-button size="small" @click="addSystem">+ 加一个系统</el-button>
+              <span>业务系统和数据样例（系统与表来自场景包，这里只能改给 AI 看的样例）</span>
             </div>
-            <el-empty
-              v-if="!mat.systems.length"
-              description="还没加业务系统。每个系统贴几条真实样例数据，AI 才有的分析"
-              :image-size="60"
-            />
             <div v-for="(sys, si) in mat.systems" :key="si" class="sys-card">
               <div class="sys-row">
-                <el-input v-model="sys.code" class="sys-code" placeholder="系统代号，英文小写，如 crm" />
-                <el-input v-model="sys.name" class="sys-name" placeholder="系统名称，如 销售易CRM" />
-                <el-button size="small" type="danger" plain @click="removeSystem(si)">删除系统</el-button>
+                <el-input v-model="sys.code" class="sys-code" disabled />
+                <el-input v-model="sys.name" class="sys-name" disabled />
               </div>
               <div v-for="(coll, ci) in sys.collections" :key="ci" class="coll-block">
                 <div class="coll-row">
-                  <el-input v-model="coll.name" class="coll-name" placeholder="表名(英文)，如 orders" />
-                  <el-input v-model="coll.key_field" class="coll-key" placeholder="记录编号字段，如 order_id" />
+                  <el-input v-model="coll.name" class="coll-name" disabled />
+                  <el-input v-model="coll.key_field" class="coll-key" disabled />
                   <el-tag v-if="coll._err" size="small" type="danger">{{ coll._err }}</el-tag>
-                  <el-tag v-else size="small" type="info" effect="plain">共 {{ coll._count }} 条记录</el-tag>
-                  <el-button size="small" text type="danger" @click="removeCollection(sys, ci)">删除表</el-button>
+                  <el-tag v-else size="small" type="info" effect="plain">样例 {{ coll._count }} 条</el-tag>
                 </div>
                 <el-input
                   v-model="coll._text"
@@ -557,7 +539,6 @@ function applyRaw() {
                   @blur="parseRecords(coll)"
                 />
               </div>
-              <el-button size="small" text type="primary" @click="addCollection(sys)">+ 加数据表</el-button>
             </div>
 
             <div class="mat-actions">
@@ -576,18 +557,26 @@ function applyRaw() {
 
             <template v-else>
               <el-alert
-                v-if="current.status === 'PUBLISHED'"
-                type="info"
+                v-if="usesThisDraft"
+                type="success"
                 :closable="false"
                 show-icon
-                title="这个模型已经启用过。再次启用会因对象重名失败；要重来，先到「业务对象」页删掉同名对象"
+                :title="`「${scenarioName}」现在用的就是这个模型。修改后可以再次启用；要回到场景包自带的模型，点上方「恢复出厂模型」。`"
                 class="status-tip"
               />
 
+              <el-alert
+                v-if="genMeta && genMeta.llm_error"
+                type="warning"
+                :closable="false"
+                show-icon
+                class="status-tip"
+                :title="`AI 调用失败，已用规则引擎兜底生成初稿。失败原因：${llmErrorText(genMeta.llm_error)}`"
+              />
               <div class="model-head">
                 <div class="model-head-left">
-                  <el-tag v-if="genMeta && genMeta.provider === 'anthropic'" type="success" effect="plain">
-                    Claude 生成{{ genLatency ? ' · ' + genLatency : '' }}
+                  <el-tag v-if="genMeta && !genMeta.degraded" type="success" effect="plain">
+                    {{ PROVIDER_TEXT[genMeta.provider] || genMeta.provider || 'AI' }} 生成{{ genLatency ? ' · ' + genLatency : '' }}
                   </el-tag>
                   <el-tag v-else-if="genMeta" type="warning" effect="plain">
                     规则引擎初稿（未经业务判断，务必人工核对）
@@ -597,7 +586,9 @@ function applyRaw() {
                 <div class="model-head-right">
                   <el-button @click="regenerate">重新生成</el-button>
                   <el-button :loading="savingModel" @click="saveModel()">保存修改</el-button>
-                  <el-button type="primary" :loading="publishing" @click="publish">启用到业务对象</el-button>
+                  <el-button type="primary" :loading="publishing" @click="publish">
+                    {{ usesThisDraft ? '再次启用' : '启用：替换场景包的业务对象' }}
+                  </el-button>
                 </div>
               </div>
 
@@ -813,6 +804,7 @@ function applyRaw() {
       </template>
     </el-dialog>
   </div>
+</div>
 </template>
 
 <style scoped>
@@ -822,68 +814,36 @@ function applyRaw() {
   align-items: flex-start;
 }
 
-/* ---------- 左栏 ---------- */
-.rail {
-  width: 220px;
-  flex-shrink: 0;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-lg);
-  padding: var(--space-3);
-}
-.rail-new {
-  width: 100%;
+/* ---------- 所属场景包 ---------- */
+.scope-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin-bottom: var(--space-3);
 }
-.rail-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-height: 80px;
-}
-.rail-item {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out);
-}
-.rail-item:hover {
-  background: var(--bg-hover);
-}
-.rail-item.active {
-  background: var(--bg-active);
-}
-.rail-item-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1);
-}
-.rail-name {
+.back {
+  color: var(--c-accent);
+  text-decoration: none;
   font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+}
+.back:hover {
+  text-decoration: underline;
+}
+.scope-name {
+  font-weight: var(--fw-semibold);
   color: var(--c-text-strong);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.rail-del {
-  visibility: hidden;
-  flex-shrink: 0;
+.scope-reset {
+  margin-left: var(--space-2);
 }
-.rail-item:hover .rail-del {
-  visibility: visible;
-}
-.rail-item-sub {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
+.scope-hint {
+  width: 100%;
   font-size: var(--fs-xs);
-  color: var(--c-text-faint);
+  color: var(--c-text-muted);
 }
 
-/* ---------- 右栏 ---------- */
+/* ---------- 工作区（无左栏） ---------- */
 .workspace {
   flex: 1;
   min-width: 0;

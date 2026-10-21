@@ -1,7 +1,12 @@
 /**
  * AI 建模工作区（对应 aimodeling/AiModelingService + controller/AiModelingController）：
- * 上传多系统数据样例 → AI 生成模型草稿（含假设清单）→ 人工修改 → 一键发布为业务对象。
+ * 多系统数据样例 → AI 生成模型草稿（含假设清单）→ 人工修改 → 一键发布为业务对象。
  * 发布复用场景包导入通道（校验兜底、失败整体回滚）。
+ *
+ * 2026-10-20 起是「场景包」里的一个动作：场景包与一套业务对象 1:1，一个场景包只有一个 AI 建模工作区。
+ * 材料自动取该包的来源系统、表结构、业务说明与每表前 SAMPLE_LIMIT 条样例（草稿记 fromScenario）；
+ * 启用 = 用这个模型替换该场景包的模型（源数据不变；已装入时先清空再按新模型装入），可恢复出厂。
+ * 新数据只会在现有业务对象下增加记录，不会再多出一套模型 / 一个新场景包。
  *
  * LlmClient → llm.js（complete）；app.ai.* 配置 → config.js（aiConfig）。
  */
@@ -11,15 +16,20 @@ import { sv } from '../shared/repo'
 import { llmReady, llmProvider, complete } from '../llm'
 import { aiConfig } from '../config'
 import { generate as heuristicGenerate } from '../shared/heuristicModeler'
-import { importJson } from './scenario'
+import { list as listScenarios, replaceModel } from './scenario'
 import promptTemplate from '../assets/prompts/ai-modeling-prompt.md?raw'
 
 const TABLE = 'modelDraft'
+/** 从场景包带入材料时每张表交给 AI 的样例条数（全量进提示词太大；启用时仍用全量数据） */
+export const SAMPLE_LIMIT = 20
 
 // ---------- 草稿 CRUD ----------
 
-export function list() {
-  const rows = [...db.all(TABLE)].sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')))
+/** @param scenarioCode 可选：只列从该场景包建的草稿 */
+export function list(scenarioCode) {
+  const rows = [...db.all(TABLE)]
+    .filter((d) => scenarioCode == null || d.fromScenario === scenarioCode)
+    .sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')))
   const result = []
   for (const d of rows) {
     const row = {}
@@ -27,6 +37,7 @@ export function list() {
     row.name = d.name
     row.status = d.status
     row.object_types = d.draft == null ? 0 : asList(d.draft.object_types).length
+    row.from_scenario = d.fromScenario ?? null
     row.updated_at = d.updatedAt
     result.push(row)
   }
@@ -45,13 +56,59 @@ export function create(name) {
   return db.clone(d)
 }
 
+/**
+ * 从场景包新建草稿：材料 = 该包的业务说明 + 来源系统 / 表结构 + 每表前 SAMPLE_LIMIT 条（本机改过的取改后的）。
+ */
+export function createFromScenario(code, name) {
+  const def = db.scenarios.get(code)
+  if (!def) throw new BizError('场景包不存在: ' + code)
+  // 一个场景包只有一个 AI 建模工作区：已有就直接用最近的那个
+  const existing = [...db.all(TABLE)]
+    .filter((x) => x.fromScenario === code)
+    .sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')))[0]
+  if (existing) return get(existing.id)
+  const systems = asList(def.source_systems).map((ss) => ({
+    code: str(ss.code),
+    name: str(ss.name) ?? str(ss.code),
+    collections: asList(ss.collections).map((c) => ({
+      name: str(c.name),
+      key_field: str(c.key_field),
+      records: db.clone(db.scenarios.recordsOf(code, ss.code, c.name).slice(0, SAMPLE_LIMIT)),
+    })),
+  }))
+  const d = db.insert(TABLE, {
+    name: name == null || String(name).trim() === '' ? `${str(def.name) ?? code} · AI 建模` : String(name),
+    status: 'EDITING',
+    fromScenario: code,
+    materials: { business_desc: str(def.description) ?? '', systems },
+    draft: null,
+    assumptions: null,
+    generationMeta: null,
+  })
+  return db.clone(d)
+}
+
+/** 来源场景包当前是否已装入（已装入时不能启用 AI 草稿） */
+function scenarioImported(code) {
+  return listScenarios().find((x) => x.code === code)?.imported === true
+}
+
 /** 活引用（内部用） */
 function getRow(id) {
   return db.mustGet(TABLE, id, '草稿不存在: ' + id)
 }
 
 export function get(id) {
-  return db.clone(getRow(id))
+  const d = db.clone(getRow(id))
+  if (d.fromScenario != null) {
+    const def = db.scenarios.get(d.fromScenario)
+    d.fromScenarioName = def ? str(def.name) ?? d.fromScenario : null
+    d.fromScenarioImported = def ? scenarioImported(d.fromScenario) : false
+    const ov = def ? db.scenarios.modelOverrideOf(d.fromScenario) : null
+    d.scenarioModelReplaced = ov != null
+    d.scenarioUsesThisDraft = ov != null && Number(ov.draftId) === Number(d.id)
+  }
+  return d
 }
 
 export function update(id, patch) {
@@ -67,7 +124,8 @@ export function update(id, patch) {
     p.draft = cast(patch.draft)
   }
   p.updatedAt = now()
-  return db.clone(db.update(TABLE, d.id, p))
+  db.update(TABLE, d.id, p)
+  return get(d.id)
 }
 
 export function remove(id) {
@@ -114,13 +172,14 @@ export async function generate(id) {
     throw new BizError('生成结果不含业务对象，请检查材料是否完整')
   }
   scenario.code = scenarioCode
-  const saved = db.update(TABLE, d.id, {
+  db.update(TABLE, d.id, {
     draft: scenario,
     assumptions: asList(output.assumptions).map((a) => String(a)),
     generationMeta: meta,
     updatedAt: now(),
   })
-  return db.clone(saved)
+  // 与 get 同形（带来源场景包名与是否已装入），页面刷新草稿后不丢「能否启用」的判断
+  return get(d.id)
 }
 
 // ---------- 发布 ----------
@@ -131,28 +190,22 @@ export async function publish(id) {
   if (d.draft == null) {
     throw new BizError('草稿还没有模型内容，先生成或手工编辑')
   }
-  validateMaterials(d.materials)
-
-  // 深拷贝草稿并注入 records（材料是数据的唯一来源，草稿只描述结构）
-  let scenario
-  try {
-    scenario = JSON.parse(JSON.stringify(d.draft))
-  } catch (e) {
-    throw new BizError('草稿序列化失败: ' + e.message)
+  if (d.fromScenario == null) {
+    throw new BizError('AI 建模要从「场景包」进入：启用会用这个模型替换该场景包的业务对象')
   }
-  const recordIndex = indexRecords(d.materials)
-  for (const ss of asList(scenario.source_systems)) {
-    const sysCode = str(ss.code)
-    for (const coll of asList(ss.collections)) {
-      const records = (recordIndex[sysCode] || {})[str(coll.name)]
-      if (records == null) {
-        throw new BizError('材料里找不到 ' + sysCode + '/' + sv(coll.name) + ' 的数据记录，无法发布')
-      }
-      coll.records = records
-    }
+  const src = db.scenarios.get(d.fromScenario)
+  if (!src) throw new BizError('来源场景包不存在: ' + d.fromScenario)
+
+  // 场景包的源系统与源数据不变：模型里引用到的表必须是场景包里已有的
+  const have = new Set(asList(src.source_systems).flatMap((ss) => asList(ss.collections).map((c) => `${str(ss.code)}/${str(c.name)}`)))
+  const missing = asList(d.draft.source_systems)
+    .flatMap((ss) => asList(ss.collections).map((c) => `${str(ss.code)}/${str(c.name)}`))
+    .filter((k) => !have.has(k))
+  if (missing.length) {
+    throw new BizError(`模型引用了场景包里没有的表：${missing.join('、')}。场景包的源数据不在 AI 建模里改，请从模型里去掉这些表`)
   }
 
-  const result = await importJson(scenario)
+  const result = replaceModel(d.fromScenario, d.draft, { draftId: d.id })
   db.update(TABLE, d.id, { status: 'PUBLISHED', updatedAt: now() })
   return result
 }
@@ -222,20 +275,6 @@ function parseModelJson(text) {
   }
 }
 
-function indexRecords(materials) {
-  const index = {}
-  for (const sysObj of asList(materials.systems)) {
-    const sys = cast(sysObj)
-    const colls = {}
-    for (const collObj of asList(sys.collections)) {
-      const coll = cast(collObj)
-      colls[str(coll.name)] = asList(coll.records)
-    }
-    index[str(sys.code)] = colls
-  }
-  return index
-}
-
 /** 对应 Java 的 `o instanceof Map ? (Map) o : null` */
 function cast(o) {
   return o != null && typeof o === 'object' && !Array.isArray(o) ? o : null
@@ -247,11 +286,14 @@ function cast(o) {
 
 route('GET', '/api/ai-modeling/status', () => status())
 
-route('GET', '/api/ai-modeling/drafts', () => list())
+/** ?scenario=code：只列从该场景包建的草稿 */
+route('GET', '/api/ai-modeling/drafts', ({ query }) => list(query.scenario == null || query.scenario === '' ? null : String(query.scenario)))
 
+/** {name?, scenario?}：带 scenario 时从该场景包带入材料 */
 route('POST', '/api/ai-modeling/drafts', ({ body }) => {
   const name = body == null ? null : body.name
-  return create(name)
+  const scenario = body == null || body.scenario == null || body.scenario === '' ? null : String(body.scenario)
+  return scenario ? createFromScenario(scenario, name) : create(name)
 })
 
 route('GET', '/api/ai-modeling/drafts/:id', ({ params }) => get(params.id))
