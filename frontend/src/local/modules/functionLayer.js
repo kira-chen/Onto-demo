@@ -18,6 +18,7 @@
  */
 import { BizError, db, now } from '../db'
 import { route } from '../router'
+import { inScope } from '../shared/scope'
 import { canSee, resolveRole } from '../shared/accessPolicy'
 import { relatedObjects } from '../shared/related'
 import { asList, asMap, isBlank, isMap, objectOf, objectsOfType, propByApiName, propsOfType, sv, typeByApiName } from '../shared/repo'
@@ -195,8 +196,9 @@ export function describe(f) {
   return m
 }
 
-export function list(objectTypeApiName) {
-  let defs = db.all('functionDef')
+/** @param scope 可选：只列当前场景包的函数（见 shared/scope.js） */
+export function list(objectTypeApiName, scope = null) {
+  let defs = db.all('functionDef').filter((f) => inScope.functionDef(scope, f))
   if (objectTypeApiName != null && !isBlank(objectTypeApiName)) {
     const t = typeByApiName(objectTypeApiName)
     defs = defs.filter((f) => f.objectTypeId === t.id)
@@ -444,9 +446,13 @@ function logRun(f, input, ok, summary, latencyMs, error, performedBy, depth, out
   })
 }
 
-export function runs(apiName, limit) {
+export function runs(apiName, limit, scope = null) {
   let rows = db.all('functionRun')
   if (apiName != null && !isBlank(apiName)) rows = rows.filter((r) => r.apiName === apiName)
+  if (scope) {
+    const apis = new Set(db.all('functionDef').filter((f) => inScope.functionDef(scope, f)).map((f) => f.apiName))
+    rows = rows.filter((r) => apis.has(r.apiName))
+  }
   return [...rows]
     .sort((a, b) => b.id - a.id)
     .slice(0, limit)
@@ -470,10 +476,10 @@ export function runs(apiName, limit) {
 export const TOOL_PREFIX = 'fn_'
 
 /** 把全部启用的函数转成 OpenAI 格式工具定义 */
-export function toolDefinitions() {
+export function toolDefinitions(scope = null) {
   return db
     .all('functionDef')
-    .filter((f) => f.status === 'ACTIVE')
+    .filter((f) => f.status === 'ACTIVE' && inScope.functionDef(scope, f))
     .map((f) => {
       const properties = {}
       const required = []
@@ -532,8 +538,8 @@ export async function executeByToolName(toolName, args, roleCode) {
 }
 
 /** 给 system prompt 用的函数简表 */
-export function functionSummary() {
-  const defs = db.all('functionDef').filter((f) => f.status === 'ACTIVE')
+export function functionSummary(scope = null) {
+  const defs = db.all('functionDef').filter((f) => f.status === 'ACTIVE' && inScope.functionDef(scope, f))
   if (!defs.length) return ''
   let sb = ''
   for (const f of defs) {
@@ -639,7 +645,7 @@ backfillSources()
 
 /* ---------------- 路由（仅本地数据层，后端无对应接口） ---------------- */
 
-route('GET', '/api/functions', ({ query }) => list(query.objectType == null ? null : String(query.objectType)))
+route('GET', '/api/functions', ({ query, scope }) => list(query.objectType == null ? null : String(query.objectType), scope))
 
 route('POST', '/api/functions', ({ body }) => create(isMap(body) ? body : {}))
 
@@ -674,7 +680,7 @@ route('POST', '/api/functions/:apiName/execute', ({ params, body, role }) => {
   return execute(params.apiName, isMap(b.input) ? b.input : {}, role, performedBy)
 })
 
-route('GET', '/api/function-runs', ({ query }) => {
+route('GET', '/api/function-runs', ({ query, scope }) => {
   const limit = query.limit == null ? 50 : Math.max(1, Math.min(200, parseInt(String(query.limit), 10) || 50))
-  return runs(query.apiName == null ? null : String(query.apiName), limit)
+  return runs(query.apiName == null ? null : String(query.apiName), limit, scope)
 })

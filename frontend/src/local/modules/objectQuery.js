@@ -7,6 +7,7 @@
  */
 import { BizError, db } from '../db'
 import { route } from '../router'
+import { inScope } from '../shared/scope'
 import { canSee, describeAccess, MASK, resolveRole } from '../shared/accessPolicy'
 import { dependencies, evaluate } from '../shared/derive'
 import { targetOf } from '../shared/linkResolver'
@@ -378,13 +379,15 @@ function resolveLinks(type, obj, role) {
 }
 
 /** 检索框：任意叫法 → 别名精确命中直达，其次模糊，未命中提示 */
-export function search(q, roleCode) {
+/** @param scope 可选：只在当前场景包的对象里找（见 shared/scope.js） */
+export function search(q, roleCode, scope = null) {
   const role = resolveRole(roleCode)
   const r = { query: q }
   const hits = []
   const seen = new Set()
   const trimmed = String(q).trim()
-  for (const a of db.find('entityAlias', (x) => x.aliasValue === trimmed)) {
+  const inS = (a) => inScope.typeId(scope, a.objectTypeId)
+  for (const a of db.find('entityAlias', (x) => x.aliasValue === trimmed && inS(x))) {
     addHit(hits, seen, a, 1.0, role)
   }
   if (hits.length) {
@@ -393,11 +396,11 @@ export function search(q, roleCode) {
     return r
   }
   // 模糊：包含 或 归一化相似度
-  for (const a of db.find('entityAlias', (x) => x.aliasValue != null && String(x.aliasValue).includes(trimmed))) {
+  for (const a of db.find('entityAlias', (x) => x.aliasValue != null && String(x.aliasValue).includes(trimmed) && inS(x))) {
     addHit(hits, seen, a, 0.9, role)
   }
   if (!hits.length) {
-    for (const a of db.all('entityAlias')) {
+    for (const a of db.find('entityAlias', inS)) {
       const sim = nameSimilarity(q, a.aliasValue)
       if (sim >= 0.6) addHit(hits, seen, a, sim, role)
     }
@@ -406,7 +409,7 @@ export function search(q, roleCode) {
   r.mode = !hits.length ? 'MISS' : hits.length === 1 ? 'DIRECT' : 'CANDIDATES'
   r.hits = hits
   if (!hits.length) {
-    r.hint = '没找到叫「' + q + '」的对象。如果它确实存在，可以到「身份合并 · 叫法对照表」把这个叫法登记上，下次就能搜到了。'
+    r.hint = '没找到叫「' + q + '」的对象。如果它确实存在，可能是这个叫法还没被认过，可以到「身份合并 · 待确认」看看有没有它。'
   }
   return r
 }
@@ -502,14 +505,19 @@ function maskProps(type, o, role, sensByProp = sensitivityMap(type.id)) {
   return visible
 }
 
-/** 展示名：优先对象类型配置的 display_prop（场景包声明），否则首个有值属性，最后 ontology_id。props 为已脱敏投影 */
+/**
+ * 展示名：优先对象类型配置的 display_prop（场景包声明），否则首个有值属性；
+ * 都没有时（如从非权威源记录新建的对象）用它登记过的第一个叫法，最后才是 ontology_id。props 为已脱敏投影
+ */
 function displayOf(type, o, props) {
   if (type && type.displayProp != null) {
     const v = props[type.displayProp]
     if (v != null) return v
   }
   const first = Object.values(props).find((v) => v != null)
-  return first !== undefined ? first : o.ontologyId
+  if (first !== undefined) return first
+  const alias = db.findOne('entityAlias', (a) => a.objectTypeId === o.objectTypeId && a.ontologyId === o.ontologyId)
+  return alias ? alias.aliasValue : o.ontologyId
 }
 
 function typeBrief(t) {
@@ -528,12 +536,12 @@ route('POST', '/api/objects/:type/:ontologyId/refresh/:prop', ({ params, role })
   refreshProperty(params.type, params.ontologyId, params.prop, role)
 )
 
-route('GET', '/api/search', ({ query, role }) => {
+route('GET', '/api/search', ({ query, role, scope }) => {
   if (query.q == null) {
     // Spring 缺少必填 @RequestParam 走通用异常处理 → 500
     throw new BizError("服务内部错误: Required request parameter 'q' for method parameter type String is not present", 500)
   }
-  return search(String(query.q), role)
+  return search(String(query.q), role, scope)
 })
 
 route('GET', '/api/ontology/objects/:type/:ontologyId', ({ params, role }) =>

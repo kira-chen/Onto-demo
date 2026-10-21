@@ -37,6 +37,16 @@ http.interceptors.request.use((config) => {
   if (role) {
     config.headers['X-Onto-Role'] = role
   }
+  // 当前场景包（stores/scenario.js 写入）：数据层按它过滤列表，只做过滤显示、不做数据隔离
+  let scenario = null
+  try {
+    scenario = localStorage.getItem('onto-scenario')
+  } catch {
+    /* 同上 */
+  }
+  if (scenario) {
+    config.headers['X-Onto-Scenario'] = scenario
+  }
   return config
 })
 

@@ -379,7 +379,7 @@ async function saveWizard() {
           <el-tag size="small" :type="t.status === 'ACTIVE' ? 'success' : 'info'">{{ STATUS_TEXT[t.status] || t.status }}</el-tag>
         </li>
         <li v-if="!typesLoading && !types.length" class="type-empty">
-          还没有业务对象。到「场景包」装入一个场景，或点「新建」手工建一个，也可以用「AI 建模」自动生成
+          这个场景还没有业务对象。到「场景信息」装入场景包，或用那里的「AI 建模」自动生成；也可以点「新建」手工建一个（手工建的不属于任何场景包，各场景都会显示）
         </li>
       </ul>
     </div>

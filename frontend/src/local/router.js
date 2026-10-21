@@ -3,11 +3,13 @@
  *
  * 用法（各 module 文件顶层登记）：
  *   route('GET', '/api/objects/:type/:ontologyId', (ctx) => data)
- *   ctx = { params, query, body, headers, role }
+ *   ctx = { params, query, body, headers, role, scope }
+ *   scope：当前场景包范围（请求头 X-Onto-Scenario，见 shared/scope.js），没带为 null = 不过滤
  * handler 返回值即 ResultVO.data；抛 BizError → {code, message}；其他异常 → 500。
  * 路径参数已 decodeURIComponent。
  */
 import { BizError, db } from './db'
+import { scopeFromHeaders } from './shared/scope'
 
 const routes = []
 
@@ -39,6 +41,7 @@ export async function dispatch({ method, url, data, params, headers }) {
     }
   }
   const role = headers?.['X-Onto-Role'] || headers?.['x-onto-role'] || null
+  const scope = scopeFromHeaders(headers)
 
   for (const r of routes) {
     if (r.method !== m) continue
@@ -47,7 +50,7 @@ export async function dispatch({ method, url, data, params, headers }) {
     const paramsOut = {}
     r.keys.forEach((k, i) => (paramsOut[k] = decodeURIComponent(match[i + 1])))
     try {
-      const result = await r.handler({ params: paramsOut, query, body, headers: headers || {}, role })
+      const result = await r.handler({ params: paramsOut, query, body, headers: headers || {}, role, scope })
       db.save()
       return { code: 0, message: 'success', data: result === undefined ? null : result }
     } catch (e) {

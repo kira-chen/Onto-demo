@@ -5,6 +5,7 @@
  */
 import { BizError, db, now } from '../db'
 import { route } from '../router'
+import { inScope } from '../shared/scope'
 import { callMockSource } from '../shared/mockSource'
 import { fromBody } from '../shared/entity'
 
@@ -102,7 +103,7 @@ export function collections(id) {
   return result
 }
 
-route('GET', '/api/source-systems', () => list())
+route('GET', '/api/source-systems', ({ scope }) => list().filter((s) => inScope.sourceId(scope, s.id)))
 route('POST', '/api/source-systems', ({ body }) => create(body))
 route('PUT', '/api/source-systems/:id', ({ params, body }) => update(params.id, body))
 route('POST', '/api/source-systems/:id/probe', ({ params }) => probe(params.id))

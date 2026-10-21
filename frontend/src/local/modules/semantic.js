@@ -3,6 +3,7 @@
  */
 import { db } from '../db'
 import { route } from '../router'
+import { inScope } from '../shared/scope'
 
 export function valueTypes() {
   return db.all('valueType').map((v) => ({
@@ -60,6 +61,6 @@ function interfaceView(it) {
   return m
 }
 
-route('GET', '/api/value-types', () => valueTypes())
-route('GET', '/api/shared-property-types', () => sharedPropertyTypes())
-route('GET', '/api/interfaces', () => interfaces())
+route('GET', '/api/value-types', ({ scope }) => valueTypes().filter((v) => !scope || scope.valueTypeApis.has(v.api_name)))
+route('GET', '/api/shared-property-types', ({ scope }) => sharedPropertyTypes().filter((v) => !scope || scope.sharedPropApis.has(v.api_name)))
+route('GET', '/api/interfaces', ({ scope }) => interfaces().filter((v) => !scope || scope.interfaceApis.has(v.api_name)))

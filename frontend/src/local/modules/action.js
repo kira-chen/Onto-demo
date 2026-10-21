@@ -14,6 +14,7 @@
  */
 import { BizError, db } from '../db'
 import { route } from '../router'
+import { inScope } from '../shared/scope'
 import { resolveGroups } from './objectSet'
 import { execute as executeFunction } from './functionLayer'
 
@@ -22,7 +23,8 @@ import { asList, asMap, isBlank, objectOf, sv, typeByApiName } from '../shared/r
 
 // ---------- 查询 ----------
 
-export function list(objectTypeApiName) {
+/** @param scope 可选：只列当前场景包的动作（见 shared/scope.js） */
+export function list(objectTypeApiName, scope = null) {
   let defs
   if (objectTypeApiName == null || isBlank(objectTypeApiName)) {
     defs = db.all('actionTypeDef')
@@ -30,7 +32,7 @@ export function list(objectTypeApiName) {
     const type = typeByApiName(objectTypeApiName)
     defs = db.find('actionTypeDef', (d) => d.objectTypeId === type.id).sort((a, b) => a.id - b.id)
   }
-  return defs.map(describe)
+  return defs.filter((d) => inScope.actionDef(scope, d)).map(describe)
 }
 
 export function describe(d) {
@@ -432,9 +434,10 @@ function editView(e) {
 }
 
 /** 审计查询：按动作 / 对象类型过滤，倒序 */
-export function listEdits(actionApiName, limit) {
+export function listEdits(actionApiName, limit, scope = null) {
   let rows = db.all('ontologyEdit')
   if (actionApiName != null && !isBlank(actionApiName)) rows = rows.filter((e) => e.actionApiName === actionApiName)
+  if (scope) rows = rows.filter((e) => inScope.typeId(scope, e.objectTypeId))
   return [...rows]
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.id - a.id))
     .slice(0, limit)
@@ -444,7 +447,7 @@ export function listEdits(actionApiName, limit) {
 /* ---------------- 路由（对应 ActionController） ---------------- */
 
 /** 可用动作清单，可按对象类型过滤 */
-route('GET', '/api/action-types', ({ query }) => list(query.objectType == null ? null : String(query.objectType)))
+route('GET', '/api/action-types', ({ query, scope }) => list(query.objectType == null ? null : String(query.objectType), scope))
 
 /**
  * 执行动作。入参 {targets:[ontology_id...], object_set:{...}, params:{...}, performed_by}。
@@ -460,9 +463,9 @@ route('POST', '/api/actions/:apiName/apply', ({ params, body, role }) => {
 })
 
 /** 审计查询（仅本地数据层）：?action=&limit= */
-route('GET', '/api/ontology-edits', ({ query }) => {
+route('GET', '/api/ontology-edits', ({ query, scope }) => {
   const limit = query.limit == null ? 50 : Math.max(1, Math.min(200, parseInt(String(query.limit), 10) || 50))
-  return listEdits(query.action == null ? null : String(query.action), limit)
+  return listEdits(query.action == null ? null : String(query.action), limit, scope)
 })
 
 /** 某对象的本体编辑历史（审计） */

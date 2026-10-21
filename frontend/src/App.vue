@@ -1,50 +1,63 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useMetaStore } from './stores/meta'
+import { useScenarioStore } from './stores/scenario'
+import * as api from './api'
+import { syncNowAfterImport } from './local/scheduler'
 import ThemeToggle from './components/ThemeToggle.vue'
+import ZiloLogo from './components/ZiloLogo.vue'
 import { USE_LOCAL } from './api/http'
 import { clearAllLocalState, exportAllLocalState } from './local/persist'
 
 const route = useRoute()
+const router = useRouter()
 const meta = useMetaStore()
+const scenarios = useScenarioStore()
 
 /**
- * 侧边栏按本体分层组织（2026-10-19 重排）：
- *   ① 数据接入（场景包 → 数据接入 → 身份合并）→ ② 本体模型（语义层）→ ③ 本体使用（动力层与消费）→ ④ 其他。
+ * 侧边栏分组（2026-10-21 用户定）：语义数据 → 场景函数 → AI 工作流 → 自动化 → 对话。
+ *   访问先到入口页（场景包卡片，不带侧栏）→ 进入一个场景包后才有本侧栏，最上面是「场景信息」（不属于分组）。
+ *   - 语义数据：数据接入 / 业务对象 / 身份合并 / 对象查询（2026-10-21 数据接入调到业务对象前）
+ *   - 场景函数：函数（算）/ 动作（做）
+ *   - AI 工作流：参照天机 AIP 工作流（可视化编排数据、大模型、函数、动作），尚无页面，暂不显示
+ *   - 自动化：对应改造任务清单 T4 自动化规则，尚无页面，暂不显示
+ *   - 对话：AI 问答
+ * 只显示有页面的分组；分组标题与菜单项都不带序号（2026-10-21 去掉菜单项左侧的数字标号）。
  * item.path 走路由；item.action 触发本页动作（本地数据对话框）。
  */
-const navSections = [
+const navSections = computed(() => [
   {
-    title: '① 数据接入',
+    // 不写分组标题：上方已标着「当前场景」
+    title: '',
+    items: [{ path: scenarios.current ? `/scenarios/${scenarios.current}` : '/', label: '场景信息' }],
+  },
+  {
+    title: '语义数据',
     items: [
-      { path: '/scenarios', label: '场景包', idx: '1' },
-      { path: '/sync', label: '数据接入', idx: '2' },
-      { path: '/identity', label: '身份合并', idx: '3' },
+      { path: '/sync', label: '数据接入' },
+      { path: '/modeling', label: '业务对象' },
+      { path: '/identity', label: '身份合并' },
+      { path: '/objects', label: '对象查询' },
     ],
   },
   {
-    title: '② 本体模型',
+    title: '场景函数',
     items: [
-      { path: '/modeling', label: '业务对象', idx: '4' },
-      { path: '/ai-modeling', label: 'AI 建模', idx: '✨' },
+      { path: '/functions', label: '函数' },
+      { path: '/actions', label: '动作' },
     ],
   },
   {
-    title: '③ 本体使用',
-    items: [
-      { path: '/objects', label: '对象查询', idx: '5' },
-      { path: '/functions', label: '函数', idx: '6' },
-      { path: '/actions', label: '动作', idx: '7' },
-      { path: '/playground', label: 'AI 问答', idx: '💬' },
-    ],
+    title: '对话',
+    items: [{ path: '/playground', label: 'AI 问答' }],
   },
   {
-    title: '④ 其他',
-    items: [{ action: 'localData', label: '本地数据', idx: '⚙' }],
+    title: '其他',
+    items: [{ action: 'localData', label: '本地数据' }],
   },
-]
+])
 
 const localDataDialog = ref(false)
 
@@ -71,24 +84,69 @@ async function resetLocalData() {
   window.location.reload()
 }
 
+// ---- 当前场景包（2026-10-20：先选场景包，后续页面只显示它的内容；只过滤显示，不隔离数据） ----
+const loadingScenario = ref(false)
+
+/** 入口页（场景包卡片）不带侧栏 */
+const isPortal = computed(() => route.meta.portal === true)
+
+// 当前场景变了（入口页进入、或直接打开别的场景包地址）：跨页元数据按新场景重新加载
+watch(
+  () => scenarios.current,
+  () => {
+    meta.loadAll().catch(() => {})
+    scenarios.loadList().catch(() => {})
+  }
+)
+
+/** 当前场景包还没装入：一键装入并首次同步 */
+async function importCurrent() {
+  const row = scenarios.currentRow
+  if (!row) return
+  loadingScenario.value = true
+  try {
+    await api.importScenario(row.code)
+    const sync = syncNowAfterImport()
+    await Promise.all([scenarios.loadList(), meta.loadAll()])
+    meta.bump()
+    ElMessage.success(`已装入「${row.name}」` + (sync ? `，已同步 ${sync.stats.upserted} 条数据` : ''))
+  } catch (e) {
+    /* 拦截器已提示 */
+  } finally {
+    loadingScenario.value = false
+  }
+}
+
 const pageTitle = computed(() => route.meta.title || '')
 const pageSubtitle = computed(() => route.meta.subtitle || '')
 onMounted(() => {
   meta.loadAll().catch(() => {})
+  scenarios.loadList().catch(() => {})
 })
 </script>
 
 <template>
-  <el-container class="app-shell">
+  <router-view v-if="isPortal" />
+  <el-container v-else class="app-shell">
     <el-aside width="216px" class="sidebar">
-      <div class="logo">
-        <div class="logo-title">本体数据层</div>
-        <div class="logo-sub">把散在各系统的数据管起来</div>
+      <router-link to="/" class="logo" title="返回场景包">
+        <ZiloLogo :size="30" tagline="把各系统的数据，组织成可信的业务对象" />
+      </router-link>
+      <!-- 当前场景包：进入后所有配置都在它里面完成；换场景回入口页 -->
+      <div class="scenario-cur">
+        <div class="sc-label">当前场景</div>
+        <div class="sc-name" :title="scenarios.currentRow?.name">{{ scenarios.currentRow?.name || scenarios.current }}</div>
+        <div class="sc-meta">
+          <el-tag size="small" :type="scenarios.currentRow?.imported ? 'success' : 'info'" effect="plain">
+            {{ scenarios.currentRow?.imported ? '已装入' : '未装入' }}
+          </el-tag>
+          <router-link to="/" class="sc-back">← 返回场景包</router-link>
+        </div>
       </div>
       <nav class="nav">
-        <template v-for="(sec, si) in navSections" :key="sec.title">
+        <template v-for="(sec, si) in navSections" :key="sec.title || 'scenario'">
           <div v-if="si > 0" class="nav-divider"></div>
-          <div class="nav-section-title">{{ sec.title }}</div>
+          <div v-if="sec.title" class="nav-section-title">{{ sec.title }}</div>
           <template v-for="n in sec.items" :key="n.path || n.action">
             <router-link
               v-if="n.path"
@@ -96,17 +154,15 @@ onMounted(() => {
               class="nav-item"
               :class="{ active: route.path === n.path || route.path.startsWith(n.path + '/') }"
             >
-              <span class="nav-idx">{{ n.idx }}</span>
               <span>{{ n.label }}</span>
             </router-link>
             <a v-else class="nav-item" href="#" @click.prevent="onNavAction(n.action)">
-              <span class="nav-idx">{{ n.idx }}</span>
               <span>{{ n.label }}</span>
             </a>
           </template>
         </template>
       </nav>
-      <div class="nav-hint">装入场景包 → 数据自动接入 → 处理待确认 → 查对象、算函数、做动作，或直接问 AI</div>
+      <div class="nav-hint">装入（或 AI 建模）→ 数据自动接入 → 处理待确认 → 查对象、算函数、做动作，或直接问 AI</div>
     </el-aside>
     <el-container>
       <el-header class="topbar" height="60px">
@@ -119,7 +175,19 @@ onMounted(() => {
         </div>
       </el-header>
       <el-main class="main-area">
-        <router-view :key="route.fullPath + '#' + meta.refreshKey" />
+        <el-alert
+          v-if="scenarios.currentRow && !scenarios.currentRow.imported && !route.path.startsWith('/scenarios')"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="not-imported"
+        >
+          <template #title>
+            当前场景「{{ scenarios.currentRow.name }}」还没装入，页面里暂时没有内容。
+            <el-button size="small" type="primary" :loading="loadingScenario" class="ni-btn" @click="importCurrent">装入并同步</el-button>
+          </template>
+        </el-alert>
+        <router-view :key="route.fullPath + '#' + meta.refreshKey + '#' + scenarios.current" />
       </el-main>
     </el-container>
 
@@ -151,18 +219,49 @@ onMounted(() => {
   flex-direction: column;
 }
 .logo {
+  display: block;
   padding: var(--space-5) var(--space-4) var(--space-4);
+  text-decoration: none;
 }
-.logo-title {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-bold);
-  color: var(--c-text-strong);
-  letter-spacing: 0.5px;
+.scenario-cur {
+  margin: 0 var(--space-3) var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
 }
-.logo-sub {
+.sc-label {
   font-size: var(--fs-xs);
   color: var(--c-text-faint);
-  margin-top: var(--space-1);
+}
+.sc-name {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sc-meta {
+  margin-top: var(--space-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sc-back {
+  font-size: var(--fs-xs);
+  color: var(--c-accent);
+  text-decoration: none;
+}
+.sc-back:hover {
+  text-decoration: underline;
+}
+.not-imported {
+  margin-bottom: var(--space-3);
+}
+.ni-btn {
+  margin-left: var(--space-3);
 }
 .nav {
   padding: var(--space-2) var(--space-2);
@@ -190,22 +289,6 @@ onMounted(() => {
   background: var(--bg-active);
   color: var(--c-text-strong);
   font-weight: var(--fw-medium);
-}
-.nav-idx {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-active);
-  color: var(--c-text-muted);
-  font-size: var(--fs-xs);
-  flex-shrink: 0;
-}
-.nav-item.active .nav-idx {
-  background: var(--c-accent);
-  color: var(--c-text-on-accent);
 }
 .nav-divider {
   border-top: 1px solid var(--border-soft);

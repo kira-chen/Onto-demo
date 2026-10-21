@@ -7,6 +7,7 @@
  */
 import { db, BizError } from '../db'
 import { route } from '../router'
+import { inScope } from '../shared/scope'
 import { sv } from '../shared/repo'
 import { llmReady, llmProvider, llmModel, chat } from '../llm'
 import { aiConfig } from '../config'
@@ -20,7 +21,8 @@ export function ready() {
   return llmReady()
 }
 
-export function status() {
+/** @param scope 可选：示例问题只取当前场景包的（见 shared/scope.js） */
+export function status(scope = null) {
   const s = {}
   s.provider = llmProvider()
   s.model = llmModel()
@@ -31,6 +33,7 @@ export function status() {
   // 示例问题随已装入的场景包（scenario.json 的 sample_questions）
   s.sample_questions = db.scenarios
     .list()
+    .filter((item) => !scope || item.code === scope.code)
     .filter((item) => {
       const def = db.scenarios.get(item.code)
       return (def?.object_types || []).some((ot) => db.findOne('objectTypeDef', (x) => x.apiName === ot?.api_name))
@@ -40,7 +43,8 @@ export function status() {
 }
 
 /** 跑完整执行链路，返回最终答案 + 每个环节的输入/输出 */
-export async function run(query, roleCode) {
+/** @param scope 可选：AI 只看到、只调用当前场景包的对象 / 函数 / 动作 */
+export async function run(query, roleCode, scope = null) {
   if (query == null || String(query).trim() === '') {
     throw new BizError('请输入要体验的业务问题')
   }
@@ -50,8 +54,8 @@ export async function run(query, roleCode) {
         '（参考同目录 .env.local.example），配置后重启 npm run dev 即可体验真实执行链路'
     )
   }
-  const systemPrompt = buildSystemPrompt()
-  return runLoop(query, systemPrompt, roleCode)
+  const systemPrompt = buildSystemPrompt(scope)
+  return runLoop(query, systemPrompt, roleCode, scope)
 }
 
 /**
@@ -59,7 +63,7 @@ export async function run(query, roleCode) {
  * 链路步骤的 input 形态按 provider 与后端保持一致：
  * iflytek → 完整 prompt 快照 {request, messages, tools}；anthropic → {messages_appended}。
  */
-async function runLoop(query, systemPrompt, roleCode) {
+async function runLoop(query, systemPrompt, roleCode, scope = null) {
   const provider = llmProvider()
   const model = llmModel()
   const maxRounds = aiConfig.queryMaxRounds
@@ -75,7 +79,7 @@ async function runLoop(query, systemPrompt, roleCode) {
   const messages = []
   messages.push({ role: 'system', content: systemPrompt })
   messages.push({ role: 'user', content: query })
-  const tools = openAiTools()
+  const tools = openAiTools(scope)
   let nextLlmInput = [{ role: 'user', content: query }]
 
   for (let round = 1; round <= maxRounds; round++) {
@@ -145,7 +149,7 @@ async function runLoop(query, systemPrompt, roleCode) {
       const t1 = Date.now()
       const toolName = sv(call.tool)
       const args = call.input
-      const out = await execTool(toolName, args, roleCode)
+      const out = await execTool(toolName, args, roleCode, scope)
       steps.push(
         step(steps.length + 1, 'tool', '工具执行 · ' + toolName, { http: httpEquiv(toolName, args), args }, out, {
           latency_ms: Date.now() - t1,
@@ -188,15 +192,15 @@ function assembleResult(query, answer, systemPrompt, steps, vendor, llmCalls, to
 }
 
 /** OpenAI 格式工具定义：两个取数工具 + 函数层自动暴露的函数（fn_ 前缀） */
-function openAiTools() {
-  return [...baseTools(), ...functionTools(), ...actionTools()]
+function openAiTools(scope = null) {
+  return [...baseTools(), ...functionTools(scope), ...actionTools(scope)]
 }
 
 const ACTION_PREFIX = 'act_'
 
 /** 动作暴露为工具：参数 schema 由动作声明生成；只有用户明确要求处置时才调用（见 prompt） */
-function actionTools() {
-  return listActions(null)
+function actionTools(scope = null) {
+  return listActions(null, scope)
     .filter((a) => a.status === 'ACTIVE')
     .map((a) => {
       const properties = {
@@ -224,8 +228,8 @@ function actionTools() {
     })
 }
 
-function actionSummary() {
-  const defs = listActions(null).filter((a) => a.status === 'ACTIVE')
+function actionSummary(scope = null) {
+  const defs = listActions(null, scope).filter((a) => a.status === 'ACTIVE')
   if (!defs.length) return ''
   return defs.map((a) => `- ${ACTION_PREFIX}${a.api_name}（${a.display_name}，作用于 ${a.object_type}）${a.description ? '：' + a.description : ''}`).join('\n') + '\n'
 }
@@ -325,11 +329,11 @@ function longOf(o) {
 
 // ---------- 工具执行 ----------
 
-async function execTool(name, args, roleCode) {
+async function execTool(name, args, roleCode, scope = null) {
   try {
     switch (name) {
       case 'search_object':
-        return await search(sv(args.q), roleCode)
+        return await search(sv(args.q), roleCode, scope)
       case 'get_object':
         return await agentView(sv(args.object_type), sv(args.ontology_id), roleCode)
       case 'aggregate_objects':
@@ -374,11 +378,11 @@ function urlEncode(s) {
 
 // ---------- prompt 拼装 ----------
 
-function buildSystemPrompt() {
+function buildSystemPrompt(scope = null) {
   if (promptTemplate == null) {
     throw new BizError('prompt 模板加载失败: prompts/query-agent-prompt.md')
   }
-  return promptTemplate.split('{{today}}').join(today()).split('{{ontology}}').join(ontologySummary())
+  return promptTemplate.split('{{today}}').join(today()).split('{{ontology}}').join(ontologySummary(scope))
 }
 
 /** 对应 LocalDate.now().toString()：本地日期 yyyy-MM-dd */
@@ -389,8 +393,8 @@ function today() {
 }
 
 /** 把已启用的本体模型压成给模型看的简表：对象、字段、可跳转的关联 */
-function ontologySummary() {
-  const types = db.all('objectTypeDef').filter((t) => t.status === 'ACTIVE')
+function ontologySummary(scope = null) {
+  const types = db.all('objectTypeDef').filter((t) => t.status === 'ACTIVE' && inScope.typeId(scope, t.id))
   if (types.length === 0) {
     return '（当前没有已启用的业务对象——先在「场景」或「AI 建模」里装入模型和数据）'
   }
@@ -417,13 +421,13 @@ function ontologySummary() {
     }
     sb += '\n'
   }
-  const fns = functionSummary()
+  const fns = functionSummary(scope)
   if (fns) {
     sb +=
       '\n## 可调用的函数（已封装好的业务判断，优先用它们回答「该怎么办 / 先修哪台 / 够不够」这类问题，不要自己拼凑算法）\n' +
       fns
   }
-  const acts = actionSummary()
+  const acts = actionSummary(scope)
   if (acts) {
     sb +=
       '\n## 可执行的动作（会真的改数据：只在用户明确要求「去做」时调用，调用前先用函数或取数确认对象；只是询问时不要执行）\n' +
@@ -461,12 +465,12 @@ function excerpt(s) {
 
 // ---------- 路由（QueryPlaygroundController） ----------
 
-route('GET', '/api/playground/status', () => status())
+route('GET', '/api/playground/status', ({ scope }) => status(scope))
 
-route('POST', '/api/playground/query', ({ body, role }) => {
+route('POST', '/api/playground/query', ({ body, role, scope }) => {
   const query = body == null ? null : body.query
   if (query == null || String(query).trim() === '') {
     throw new BizError('请输入要体验的业务问题')
   }
-  return run(String(query).trim(), role)
+  return run(String(query).trim(), role, scope)
 })

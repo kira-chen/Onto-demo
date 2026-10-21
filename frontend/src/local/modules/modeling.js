@@ -4,6 +4,7 @@
  */
 import { BizError, db, now } from '../db'
 import { route } from '../router'
+import { inScope } from '../shared/scope'
 import { aggregates, dependencies, evaluate } from '../shared/derive'
 import { badRegex } from '../shared/valueType'
 import { testRunVirtual } from '../shared/virtual'
@@ -609,7 +610,7 @@ function validateIdentity(t, props, propNames) {
 
 // ---------- 路由 ----------
 
-route('GET', '/api/object-types', () => listTypes())
+route('GET', '/api/object-types', ({ scope }) => listTypes().filter((t) => inScope.typeId(scope, t.id)))
 route('POST', '/api/object-types', ({ body }) => createType(body))
 route('GET', '/api/object-types/:id', ({ params }) => db.clone(getType(params.id)))
 route('PUT', '/api/object-types/:id', ({ params, body }) => updateType(params.id, body))

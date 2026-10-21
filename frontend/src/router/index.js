@@ -1,7 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { readCurrentScenario, useScenarioStore } from '../stores/scenario'
 
 const routes = [
-  { path: '/', redirect: '/scenarios' },
+  // 访问系统先看到场景包卡片（入口页，不带侧栏）；点一个进入后才有左侧导航（2026-10-20）
+  {
+    path: '/',
+    component: () => import('../views/ScenarioListView.vue'),
+    meta: { portal: true, title: '选择场景包' },
+  },
   { path: '/sources', redirect: '/sync' },
   {
     path: '/modeling',
@@ -23,15 +29,12 @@ const routes = [
     component: () => import('../views/ObjectDetailView.vue'),
     meta: { title: '对象详情', subtitle: '这个对象的全部信息，每个字段都标了来源和新旧程度' },
   },
-  {
-    path: '/ai-modeling',
-    component: () => import('../views/AiModelingView.vue'),
-    meta: { title: 'AI 建模', subtitle: '把各系统的数据样例交给 AI，自动生成业务对象，改好后一键启用' },
-  },
+  // AI 建模是场景包的一个功能（2026-10-20），不再单独占一级菜单；旧地址回到场景包列表
+  { path: '/ai-modeling', redirect: '/scenarios' },
   {
     path: '/sync',
     component: () => import('../views/SyncMonitorView.vue'),
-    meta: { title: '数据接入', subtitle: '接了哪些业务系统、把它们的数据抓过来；抓的过程中发现的问题也在这里处理' },
+    meta: { title: '数据接入', subtitle: '源数据长什么样、怎么同步进来、同步时发现了哪些问题' },
   },
   {
     path: '/functions',
@@ -48,20 +51,43 @@ const routes = [
     component: () => import('../views/QueryPlaygroundView.vue'),
     meta: { title: 'AI 问答', subtitle: '用业务语言提问，AI 通过本体取数、调函数后作答；可以展开看它每一步做了什么' },
   },
-  {
-    path: '/scenarios',
-    component: () => import('../views/ScenarioListView.vue'),
-    meta: { title: '场景包', subtitle: '一个场景包 = 源系统 + 源数据 + 业务对象模型 + 同步任务；在这里查看、编辑和装入' },
-  },
+  { path: '/scenarios', redirect: '/' },
   {
     path: '/scenarios/:code',
-    component: () => import('../views/ScenarioDataView.vue'),
-    meta: { title: '场景包源数据', subtitle: '这个场景包里各源系统的原始表：各自的字段命名、编码与脏数据，可在本机修改' },
+    component: () => import('../views/ScenarioInfoView.vue'),
+    meta: { title: '场景信息', subtitle: '这个场景包的基本信息：简介、包含哪些来源系统、源表和业务对象；装入与 AI 建模都在这里' },
+  },
+  {
+    path: '/scenarios/:code/ai-modeling',
+    component: () => import('../views/AiModelingView.vue'),
+    meta: { title: 'AI 建模', subtitle: '用这个场景包的源数据让 AI 生成业务对象模型，改好后启用即替换这个场景包的业务对象' },
   },
   { path: '/sample-data', redirect: '/scenarios/equipment-ops' },
 ]
 
-export default createRouter({
+const router = createRouter({
   history: createWebHistory(),
   routes,
 })
+
+/**
+ * 入口页随时可去；直接打开某个场景包的地址（场景信息 / AI 建模）就以它为当前场景；
+ * 其余工作区页面要先进入一个场景包，没进入过回入口页。
+ */
+router.beforeEach((to) => {
+  if (to.meta.portal) return true
+  if (to.params.code && to.path.startsWith('/scenarios/')) {
+    const store = useScenarioStore()
+    if (store.current !== to.params.code) store.setCurrent(String(to.params.code))
+    return true
+  }
+  if (!readCurrentScenario()) return '/'
+  return true
+})
+
+/** 浏览器标签页标题：「页面名 · Zilo本体空间」 */
+router.afterEach((to) => {
+  document.title = to.meta.title && !to.meta.portal ? `${to.meta.title} · Zilo本体空间` : 'Zilo本体空间'
+})
+
+export default router

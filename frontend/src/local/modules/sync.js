@@ -6,6 +6,7 @@
  */
 import { BizError, db, now } from '../db'
 import { route } from '../router'
+import { inScope } from '../shared/scope'
 import { aggregates, dependencies, evaluate } from '../shared/derive'
 import { checkValueType } from '../shared/valueType'
 import { normalize as normalizeValue, javaString } from '../shared/valueNormalizer'
@@ -502,7 +503,7 @@ function randomInt(n) {
   return Math.floor(Math.random() * n)
 }
 
-function mint(prefix) {
+export function mint(prefix) {
   let sb = prefix == null ? 'x_' : prefix
   for (let i = 0; i < 5; i++) {
     sb += MINT_CHARS.charAt(randomInt(MINT_CHARS.length))
@@ -762,14 +763,25 @@ export function replayDqAlert(alertId) {
 
 /* ---------------- 路由登记 ---------------- */
 
-route('GET', '/api/sync-tasks', () => listTasks())
+route('GET', '/api/sync-tasks', ({ scope }) => listTasks().filter((t) => inScope.typeId(scope, t.object_type_id)))
 route('POST', '/api/sync-tasks', ({ body }) => createTask(body))
 route('PUT', '/api/sync-tasks/:id', ({ params, body }) => updateTask(params.id, body))
 // 注意：run-all 必须登记在 :id/run 之前，否则会被当成 id=run-all 命中
 route('POST', '/api/sync-tasks/run-all', () => runAll())
 route('POST', '/api/sync-tasks/reset-watermark', ({ body }) => resetWatermark(body?.taskId ?? null))
 route('POST', '/api/sync-tasks/:id/run', ({ params }) => runTask(params.id))
-route('GET', '/api/sync-runs', ({ query }) => listRuns(isBlank(query.taskId) ? null : Number(query.taskId)))
-route('GET', '/api/virtual-fetch-logs', () => listFetchLogs())
-route('GET', '/api/dq-alerts', ({ query }) => listDqAlerts(query.status == null ? null : String(query.status)))
+route('GET', '/api/sync-runs', ({ query, scope }) => {
+  if (!scope || !isBlank(query.taskId)) return listRuns(isBlank(query.taskId) ? null : Number(query.taskId))
+  // 按场景过滤要在截取最近 50 条之前做，否则本场景的记录会被别的场景挤掉
+  const taskIds = new Set(db.find('syncTask', (t) => inScope.typeId(scope, t.objectTypeId)).map((t) => t.id))
+  return sortDesc(db.find('syncRun', (r) => taskIds.has(r.taskId)), 'startedAt').slice(0, 50).map((r) => db.clone(r))
+})
+route('GET', '/api/virtual-fetch-logs', ({ scope }) =>
+  !scope
+    ? listFetchLogs()
+    : sortDesc(db.find('virtualFetchLog', (l) => inScope.propertyId(scope, l.propertyDefId)), 'fetchedAt')
+        .slice(0, 50)
+        .map((r) => db.clone(r))
+)
+route('GET', '/api/dq-alerts', ({ query, scope }) => listDqAlerts(query.status == null ? null : String(query.status)).filter((a) => inScope.propertyId(scope, a.property_def_id)))
 route('POST', '/api/dq-alerts/:id/replay', ({ params }) => replayDqAlert(params.id))
