@@ -1,7 +1,7 @@
 [
   {
     "recordId": "XJ20260801-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "K201风机",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -25,7 +25,7 @@
   },
   {
     "recordId": "XJ20260803-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "原油泵A",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -37,7 +37,7 @@
   },
   {
     "recordId": "XJ20260803-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-101A",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -85,7 +85,7 @@
   },
   {
     "recordId": "XJ20260805-002",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减压炉引风机",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -97,7 +97,7 @@
   },
   {
     "recordId": "XJ20260805-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "301A泵",
     "checkItem": "润滑油位",
     "checkResult": "正常",
@@ -121,7 +121,7 @@
   },
   {
     "recordId": "XJ20260805-005",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "K-202",
     "checkItem": "轴承温度",
     "checkResult": "正常",
@@ -157,7 +157,7 @@
   },
   {
     "recordId": "XJ20260807-002",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减顶真空泵",
     "checkItem": "工作液液位",
     "checkResult": "正常",
@@ -169,7 +169,7 @@
   },
   {
     "recordId": "XJ20260807-003",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减压炉引风机",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -229,7 +229,7 @@
   },
   {
     "recordId": "XJ20260808-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-301A",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -253,7 +253,7 @@
   },
   {
     "recordId": "XJ20260809-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "原油泵",
     "checkItem": "润滑油位",
     "checkResult": "正常",
@@ -265,7 +265,7 @@
   },
   {
     "recordId": "XJ20260810-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "301A泵",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -289,7 +289,7 @@
   },
   {
     "recordId": "XJ20260810-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-101A",
     "checkItem": "润滑油位",
     "checkResult": "异常",
@@ -313,7 +313,7 @@
   },
   {
     "recordId": "XJ20260811-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压塔底泵B",
     "checkItem": "盘车",
     "checkResult": "正常",
@@ -325,7 +325,7 @@
   },
   {
     "recordId": "XJ20260811-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压炉鼓风机",
     "checkItem": "轴承温度",
     "checkResult": "正常",
@@ -349,7 +349,7 @@
   },
   {
     "recordId": "XJ20260812-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-301A",
     "checkItem": "盘车",
     "checkResult": "异常",
@@ -361,7 +361,7 @@
   },
   {
     "recordId": "XJ20260813-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压炉鼓风机",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -385,7 +385,7 @@
   },
   {
     "recordId": "XJ20260815-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-101A",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -421,7 +421,7 @@
   },
   {
     "recordId": "XJ20260817-002",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "P-402",
     "checkItem": "电机温度",
     "checkResult": "正常",
@@ -457,7 +457,7 @@
   },
   {
     "recordId": "XJ20260818-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-301A",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -469,7 +469,7 @@
   },
   {
     "recordId": "XJ20260818-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常底泵A",
     "checkItem": "轴承温度",
     "checkResult": "异常",
@@ -481,7 +481,7 @@
   },
   {
     "recordId": "XJ20260818-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P301B",
     "checkItem": "振动",
     "checkResult": "待复查",
@@ -493,7 +493,7 @@
   },
   {
     "recordId": "XJ20260818-004",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "P-402",
     "checkItem": "泄漏",
     "checkResult": "正常",
@@ -505,7 +505,7 @@
   },
   {
     "recordId": "XJ20260819-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-101A",
     "checkItem": "轴承温度",
     "checkResult": "正常",
@@ -529,7 +529,7 @@
   },
   {
     "recordId": "XJ20260819-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常底泵B",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -541,7 +541,7 @@
   },
   {
     "recordId": "XJ20260819-004",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "原油泵",
     "checkItem": "润滑油位",
     "checkResult": "正常",
@@ -601,7 +601,7 @@
   },
   {
     "recordId": "XJ20260822-001",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "P-402",
     "checkItem": "电机温度",
     "checkResult": "异常",
@@ -613,7 +613,7 @@
   },
   {
     "recordId": "XJ20260822-002",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减压炉引风机",
     "checkItem": "皮带状态",
     "checkResult": "正常",
@@ -625,7 +625,7 @@
   },
   {
     "recordId": "XJ20260822-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常底泵A",
     "checkItem": "盘车",
     "checkResult": "正常",
@@ -637,7 +637,7 @@
   },
   {
     "recordId": "XJ20260823-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压塔底泵B",
     "checkItem": "盘车",
     "checkResult": "正常",
@@ -649,7 +649,7 @@
   },
   {
     "recordId": "XJ20260823-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-101A",
     "checkItem": "泄漏",
     "checkResult": "正常",
@@ -661,7 +661,7 @@
   },
   {
     "recordId": "XJ20260823-003",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "P-402",
     "checkItem": "工作液液位",
     "checkResult": "正常",
@@ -721,7 +721,7 @@
   },
   {
     "recordId": "XJ20260824-005",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减压炉引风机",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -757,7 +757,7 @@
   },
   {
     "recordId": "XJ20260825-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压炉鼓风机",
     "checkItem": "异响",
     "checkResult": "异常",
@@ -769,7 +769,7 @@
   },
   {
     "recordId": "XJ20260827-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压塔底泵B",
     "checkItem": "泄漏",
     "checkResult": "正常",
@@ -793,7 +793,7 @@
   },
   {
     "recordId": "XJ20260827-003",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减顶真空泵",
     "checkItem": "工作液液位",
     "checkResult": "正常",
@@ -805,7 +805,7 @@
   },
   {
     "recordId": "XJ20260827-004",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "K201风机",
     "checkItem": "皮带状态",
     "checkResult": "正常",
@@ -817,7 +817,7 @@
   },
   {
     "recordId": "XJ20260827-005",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "原油泵",
     "checkItem": "盘车",
     "checkResult": "正常",
@@ -829,7 +829,7 @@
   },
   {
     "recordId": "XJ20260827-006",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "K201风机",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -841,7 +841,7 @@
   },
   {
     "recordId": "XJ20260827-007",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常底泵A",
     "checkItem": "轴承温度",
     "checkResult": "正常",
@@ -925,7 +925,7 @@
   },
   {
     "recordId": "XJ20260830-001",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "K-202",
     "checkItem": "皮带状态",
     "checkResult": "正常",
@@ -949,7 +949,7 @@
   },
   {
     "recordId": "XJ20260830-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-301A",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -961,7 +961,7 @@
   },
   {
     "recordId": "XJ20260830-004",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常底泵A",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -973,7 +973,7 @@
   },
   {
     "recordId": "XJ20260830-005",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常底泵A",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -997,7 +997,7 @@
   },
   {
     "recordId": "XJ20260831-001",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减顶真空泵",
     "checkItem": "泄漏",
     "checkResult": "正常",
@@ -1009,7 +1009,7 @@
   },
   {
     "recordId": "XJ20260831-002",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "K-202",
     "checkItem": "轴承温度",
     "checkResult": "正常",
@@ -1021,7 +1021,7 @@
   },
   {
     "recordId": "XJ20260831-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "K201风机",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -1057,7 +1057,7 @@
   },
   {
     "recordId": "XJ20260901-003",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "P-402",
     "checkItem": "电机温度",
     "checkResult": "正常",
@@ -1069,7 +1069,7 @@
   },
   {
     "recordId": "XJ20260902-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压塔底泵B",
     "checkItem": "泄漏",
     "checkResult": "正常",
@@ -1093,7 +1093,7 @@
   },
   {
     "recordId": "XJ20260902-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "原油泵",
     "checkItem": "轴承温度",
     "checkResult": "正常",
@@ -1105,7 +1105,7 @@
   },
   {
     "recordId": "XJ20260902-004",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "K-202",
     "checkItem": "皮带状态",
     "checkResult": "正常",
@@ -1153,7 +1153,7 @@
   },
   {
     "recordId": "XJ20260903-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压塔底泵B",
     "checkItem": "轴承温度",
     "checkResult": "正常",
@@ -1165,7 +1165,7 @@
   },
   {
     "recordId": "XJ20260903-004",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "原油泵",
     "checkItem": "泄漏",
     "checkResult": "异常",
@@ -1177,7 +1177,7 @@
   },
   {
     "recordId": "XJ20260903-005",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "K-202",
     "checkItem": "轴承温度",
     "checkResult": "正常",
@@ -1213,7 +1213,7 @@
   },
   {
     "recordId": "XJ20260904-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "301A泵",
     "checkItem": "盘车",
     "checkResult": "正常",
@@ -1249,7 +1249,7 @@
   },
   {
     "recordId": "XJ20260905-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常底泵A",
     "checkItem": "泄漏",
     "checkResult": "异常",
@@ -1261,7 +1261,7 @@
   },
   {
     "recordId": "XJ20260906-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "301A泵",
     "checkItem": "轴承温度",
     "checkResult": "正常",
@@ -1285,7 +1285,7 @@
   },
   {
     "recordId": "XJ20260906-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "原油泵A",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -1297,7 +1297,7 @@
   },
   {
     "recordId": "XJ20260907-001",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减顶真空泵",
     "checkItem": "真空度",
     "checkResult": "正常",
@@ -1321,7 +1321,7 @@
   },
   {
     "recordId": "XJ20260907-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P301B",
     "checkItem": "润滑油位",
     "checkResult": "正常",
@@ -1345,7 +1345,7 @@
   },
   {
     "recordId": "XJ20260908-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "301A泵",
     "checkItem": "润滑油位",
     "checkResult": "正常",
@@ -1393,7 +1393,7 @@
   },
   {
     "recordId": "XJ20260909-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压塔底泵B",
     "checkItem": "润滑油位",
     "checkResult": "正常",
@@ -1417,7 +1417,7 @@
   },
   {
     "recordId": "XJ20260909-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常底泵B",
     "checkItem": "润滑油位",
     "checkResult": "正常",
@@ -1453,7 +1453,7 @@
   },
   {
     "recordId": "XJ20260910-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "301A泵",
     "checkItem": "润滑油位",
     "checkResult": "正常",
@@ -1465,7 +1465,7 @@
   },
   {
     "recordId": "XJ20260910-004",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减压炉引风机",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -1477,7 +1477,7 @@
   },
   {
     "recordId": "XJ20260911-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-101A",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -1489,7 +1489,7 @@
   },
   {
     "recordId": "XJ20260911-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "301A泵",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -1513,7 +1513,7 @@
   },
   {
     "recordId": "XJ20260912-001",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减压炉引风机",
     "checkItem": "振动",
     "checkResult": "正常",
@@ -1537,7 +1537,7 @@
   },
   {
     "recordId": "XJ20260912-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压炉鼓风机",
     "checkItem": "皮带状态",
     "checkResult": "正常",
@@ -1549,7 +1549,7 @@
   },
   {
     "recordId": "XJ20260912-004",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减压炉引风机",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -1585,7 +1585,7 @@
   },
   {
     "recordId": "XJ20260913-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压炉鼓风机",
     "checkItem": "皮带状态",
     "checkResult": "正常",
@@ -1597,7 +1597,7 @@
   },
   {
     "recordId": "XJ20260913-004",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减顶真空泵",
     "checkItem": "真空度",
     "checkResult": "异常",
@@ -1633,7 +1633,7 @@
   },
   {
     "recordId": "XJ20260915-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常底泵A",
     "checkItem": "振动",
     "checkResult": "异常",
@@ -1645,7 +1645,7 @@
   },
   {
     "recordId": "XJ20260915-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P-301A",
     "checkItem": "轴承温度",
     "checkResult": "正常",
@@ -1657,7 +1657,7 @@
   },
   {
     "recordId": "XJ20260915-003",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "P301B",
     "checkItem": "盘车",
     "checkResult": "正常",
@@ -1669,7 +1669,7 @@
   },
   {
     "recordId": "XJ20260915-004",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "原油泵",
     "checkItem": "润滑油位",
     "checkResult": "正常",
@@ -1681,7 +1681,7 @@
   },
   {
     "recordId": "XJ20260915-005",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减顶真空泵",
     "checkItem": "泄漏",
     "checkResult": "正常",
@@ -1693,7 +1693,7 @@
   },
   {
     "recordId": "XJ20260915-006",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "减压炉引风机",
     "checkItem": "轴承温度",
     "checkResult": "异常",
@@ -1705,7 +1705,7 @@
   },
   {
     "recordId": "XJ20260915-007",
-    "routeName": "常减压外操B线",
+    "routeName": "常减压外操二线",
     "deviceName": "K201风机",
     "checkItem": "异响",
     "checkResult": "正常",
@@ -1789,7 +1789,7 @@
   },
   {
     "recordId": "XJ20260917-001",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "301A泵",
     "checkItem": "振动",
     "checkResult": "异常",
@@ -1801,7 +1801,7 @@
   },
   {
     "recordId": "XJ20260917-002",
-    "routeName": "常减压外操A线",
+    "routeName": "常减压外操一线",
     "deviceName": "常压塔底泵B",
     "checkItem": "启动前检查",
     "checkResult": "正常",
