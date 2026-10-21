@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as api from '../api'
 import FunctionResult from '../components/FunctionResult.vue'
+import ActionApplyDialog from '../components/ActionApplyDialog.vue'
 import { relativeTime, cellText, MODE_TAG } from '../utils/format'
 
 // 取数方式的通俗叫法（仅展示用）
@@ -83,9 +84,7 @@ const objectActions = ref([])
 const edits = ref([])
 const actionDialog = ref(false)
 const actionDef = ref(null)
-const actionForm = ref({})
-const actionRunning = ref(false)
-const actionResult = ref(null)
+const actionPreset = ref({})
 
 async function loadActions() {
   try {
@@ -107,10 +106,7 @@ function draftActionFor(f) {
 
 function openAction(a, preset = {}) {
   actionDef.value = a
-  actionResult.value = null
-  const form = {}
-  for (const p of a.params || []) form[p.name] = preset[p.name] ?? ''
-  actionForm.value = form
+  actionPreset.value = preset
   actionDialog.value = true
 }
 
@@ -121,31 +117,10 @@ function useDraft(f, params) {
   openAction(a, params)
 }
 
-async function runAction() {
-  const a = actionDef.value
-  if (!a) return
-  for (const p of a.params || []) {
-    const v = actionForm.value[p.name]
-    if (p.required && !a.params_from?.map?.[p.name] && (v == null || String(v).trim() === '')) {
-      ElMessage.warning(`请填写「${p.label || p.name}」`)
-      return
-    }
-  }
-  const params = {}
-  for (const [k, v] of Object.entries(actionForm.value)) if (v != null && String(v).trim() !== '') params[k] = v
-  actionRunning.value = true
-  try {
-    const res = await api.applyAction(a.api_name, { targets: [idParam.value], params, performed_by: 'FDE' })
-    actionResult.value = res.results?.[0] || null
-    if (actionResult.value?.ok) {
-      ElMessage.success(actionResult.value.created ? `已新建 ${actionResult.value.created.object_type_display} ${actionResult.value.created.ontology_id}` : '已执行')
-      await load()
-    }
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    actionRunning.value = false
-  }
+/** 对这一个对象执行动作；成功后刷新详情（字段与处置记录都可能变了） */
+async function runAction(params) {
+  const res = await api.applyAction(actionDef.value.api_name, { targets: [idParam.value], params, performed_by: 'FDE' })
+  return res.results?.[0] || null
 }
 
 function diffText(e) {
@@ -370,50 +345,7 @@ async function openAgentView() {
     </template>
 
     <!-- 动作执行对话框 -->
-    <el-dialog v-model="actionDialog" :title="actionDef ? `${actionDef.display_name} — ${detail?.display}` : ''" width="560px">
-      <template v-if="actionDef">
-        <div class="act-desc">{{ actionDef.description }}</div>
-        <div v-if="actionDef.params_from" class="act-hint">
-          没填的参数会按函数「{{ actionDef.params_from.function }}」的建议自动补齐。
-        </div>
-        <el-form label-position="top">
-          <el-form-item v-for="p in actionDef.params" :key="p.name">
-            <template #label>
-              {{ p.label || p.name }}
-              <span v-if="p.required && !actionDef.params_from?.map?.[p.name]" class="req">必填</span>
-              <span v-else-if="actionDef.params_from?.map?.[p.name]" class="dim-hint">可留空，按函数建议</span>
-            </template>
-            <el-select v-if="p.options" v-model="actionForm[p.name]" clearable style="width: 100%">
-              <el-option v-for="o in p.options" :key="o.value" :value="String(o.value)" :label="`${o.label}（${o.value}）`" />
-            </el-select>
-            <el-input v-else-if="p.data_type === 'DATE'" v-model="actionForm[p.name]" placeholder="yyyy-MM-dd" />
-            <el-input v-else v-model="actionForm[p.name]" />
-          </el-form-item>
-        </el-form>
-        <div v-if="actionDef.rules?.length" class="act-rules">
-          执行前会检查：
-          <span v-for="(r, i) in actionDef.rules" :key="i" class="rule">{{ r.message }}</span>
-        </div>
-        <div v-if="actionResult" class="act-result" :class="{ ok: actionResult.ok, fail: !actionResult.ok }">
-          <template v-if="actionResult.ok">
-            <div><b>已执行。</b>
-              <template v-if="actionResult.created">
-                新建了 {{ actionResult.created.object_type_display }}
-                <a href="#" class="edit-link" @click.prevent="goTarget(actionResult.created.object_type, actionResult.created.ontology_id)">{{ actionResult.created.ontology_id }}</a>
-              </template>
-              <template v-else>{{ diffText(actionResult) }}</template>
-            </div>
-            <div v-if="actionResult.params_from_function" class="dim-hint">参数由函数「{{ actionResult.params_from_function.function }}」补齐：{{ Object.entries(actionResult.params_from_function.picked || {}).map(([k, v]) => `${k}=${v}`).join('，') }}</div>
-            <div class="dim-hint">回写：{{ actionResult.writeback?.detail }}</div>
-          </template>
-          <template v-else><b>没有执行：</b>{{ actionResult.error }}</template>
-        </div>
-      </template>
-      <template #footer>
-        <el-button @click="actionDialog = false">{{ actionResult?.ok ? '关闭' : '取消' }}</el-button>
-        <el-button v-if="!actionResult?.ok" type="primary" :loading="actionRunning" @click="runAction">执行</el-button>
-      </template>
-    </el-dialog>
+    <ActionApplyDialog v-model="actionDialog" :action="actionDef" :target-label="detail?.display" :preset="actionPreset" :run="runAction" @done="load" />
 
     <!-- agent 视角对话框 -->
     <el-dialog v-model="agentVisible" title="给 AI 看的版本 — AI 取数时拿到的就是这份带来源说明的数据" width="720px" top="5vh">
@@ -488,46 +420,6 @@ async function openAgentView() {
   font-size: 12px;
   text-decoration: none;
   margin-left: 4px;
-}
-.act-desc {
-  font-size: var(--fs-sm);
-  color: var(--c-text-muted);
-  margin-bottom: var(--space-3);
-  line-height: 1.6;
-}
-.act-hint,
-.dim-hint {
-  font-size: var(--fs-xs);
-  color: var(--c-text-faint);
-  margin-bottom: var(--space-2);
-}
-.req {
-  margin-left: 6px;
-  font-size: var(--fs-xs);
-  color: var(--c-warning);
-}
-.act-rules {
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-}
-.act-rules .rule {
-  display: inline-block;
-  margin: 2px 6px 0 0;
-  padding: 0 6px;
-  background: var(--bg-sunken);
-  border-radius: 3px;
-}
-.act-result {
-  margin-top: var(--space-3);
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  font-size: var(--fs-sm);
-}
-.act-result.ok {
-  background: var(--c-success-soft);
-}
-.act-result.fail {
-  background: var(--c-danger-soft);
 }
 .head-card {
   background: var(--bg-surface);

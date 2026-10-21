@@ -4,8 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useMetaStore } from './stores/meta'
 import { useScenarioStore } from './stores/scenario'
+import { useTodoStore } from './stores/todo'
 import * as api from './api'
-import { syncNowAfterImport } from './local/scheduler'
+import { onSyncState, syncNowAfterImport } from './local/scheduler'
 import ThemeToggle from './components/ThemeToggle.vue'
 import ZiloLogo from './components/ZiloLogo.vue'
 import { USE_LOCAL } from './api/http'
@@ -15,6 +16,7 @@ const route = useRoute()
 const router = useRouter()
 const meta = useMetaStore()
 const scenarios = useScenarioStore()
+const todoStore = useTodoStore()
 
 /**
  * 侧边栏分组（2026-10-21 用户定）：语义数据 → 场景函数 → AI 工作流 → 自动化 → 对话。
@@ -22,7 +24,7 @@ const scenarios = useScenarioStore()
  *   - 语义数据：数据接入 / 业务对象 / 身份合并 / 对象查询（2026-10-21 数据接入调到业务对象前）
  *   - 场景函数：函数（算）/ 动作（做）
  *   - AI 工作流：参照天机 AIP 工作流（可视化编排数据、大模型、函数、动作），尚无页面，暂不显示
- *   - 自动化：对应改造任务清单 T4 自动化规则，尚无页面，暂不显示
+ *   - 自动化：T4 自动化规则（2026-10-21 上线）：待办（带未处理数角标）/ 规则
  *   - 对话：AI 问答
  * 只显示有页面的分组；分组标题与菜单项都不带序号（2026-10-21 去掉菜单项左侧的数字标号）。
  * item.path 走路由；item.action 触发本页动作（本地数据对话框）。
@@ -47,6 +49,13 @@ const navSections = computed(() => [
     items: [
       { path: '/functions', label: '函数' },
       { path: '/actions', label: '动作' },
+    ],
+  },
+  {
+    title: '自动化',
+    items: [
+      { path: '/todos', label: '待办', badge: todoStore.open },
+      { path: '/automations', label: '规则' },
     ],
   },
   {
@@ -96,8 +105,25 @@ watch(
   () => {
     meta.loadAll().catch(() => {})
     scenarios.loadList().catch(() => {})
+    todoStore.refresh()
   }
 )
+
+// 待办角标：切页面时、同步后自动化规则跑完时刷新（入口页没有侧栏，不取）
+watch(
+  () => route.path,
+  () => {
+    if (!isPortal.value && scenarios.current) todoStore.refresh()
+  }
+)
+let lastAutomationAt = null
+onSyncState((s) => {
+  const at = s.lastAutomation?.at ?? null
+  if (at && at !== lastAutomationAt) {
+    lastAutomationAt = at
+    if (scenarios.current) todoStore.refresh()
+  }
+})
 
 /** 当前场景包还没装入：一键装入并首次同步 */
 async function importCurrent() {
@@ -155,6 +181,7 @@ onMounted(() => {
               :class="{ active: route.path === n.path || route.path.startsWith(n.path + '/') }"
             >
               <span>{{ n.label }}</span>
+              <span v-if="n.badge" class="nav-badge">{{ n.badge > 99 ? '99+' : n.badge }}</span>
             </router-link>
             <a v-else class="nav-item" href="#" @click.prevent="onNavAction(n.action)">
               <span>{{ n.label }}</span>
@@ -289,6 +316,18 @@ onMounted(() => {
   background: var(--bg-active);
   color: var(--c-text-strong);
   font-weight: var(--fw-medium);
+}
+.nav-badge {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--c-danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  line-height: 18px;
+  text-align: center;
 }
 .nav-divider {
   border-top: 1px solid var(--border-soft);

@@ -130,3 +130,19 @@ export const listObjectEdits = (typeApiName, ontologyId) =>
 // 仅本地数据模式：按动作查审计
 export const listActionEdits = (action, limit = 50) =>
   http.get('/api/ontology-edits', { params: { ...(action ? { action } : {}), limit } })
+
+// ---------- 自动化规则与待办（T4，仅本地数据模式提供） ----------
+export const listAutomations = () => http.get('/api/automations')
+export const setAutomationEnabled = (apiName, enabled) => http.put(`/api/automations/${apiName}/enabled`, { enabled })
+/** 立即运行：传 apiName 只跑这一条（停用的也能试跑），不传跑全部启用的 */
+export const runAutomations = (apiName) =>
+  http.post('/api/automations/run', apiName ? { api_name: apiName } : {}, { timeout: 120000 })
+export const listAutomationRuns = (rule, limit = 30) =>
+  http.get('/api/automation-runs', { params: { ...(rule ? { rule } : {}), limit } })
+/** status：OPEN（默认）/ DONE / DISMISSED / ALL */
+export const listTodos = (status = 'OPEN') => http.get('/api/todos', { params: { status } })
+export const todoSummary = () => http.get('/api/todos/summary')
+/** 采纳建议：按确认后的参数执行建议动作，成功即完成 */
+export const adoptTodo = (id, params) => http.post(`/api/todos/${id}/adopt`, { params, performed_by: 'FDE' }, { timeout: 120000 })
+/** 不执行动作直接结束：DONE 已线下处理 / DISMISSED 忽略 */
+export const closeTodo = (id, status, note) => http.post(`/api/todos/${id}/close`, { status, note, performed_by: 'FDE' })

@@ -46,6 +46,17 @@ const routes = [
     component: () => import('../views/ActionView.vue'),
     meta: { title: '动作', subtitle: '对本体对象做一件事：改字段或新建关联对象；每次执行都有前置校验与留痕' },
   },
+  // 自动化（T4，2026-10-21）：待办 + 规则
+  {
+    path: '/todos',
+    component: () => import('../views/TodoView.vue'),
+    meta: { title: '待办', subtitle: '规则在同步后发现需要处理的情况：写明处理谁、为什么、建议怎么做，采纳即执行动作' },
+  },
+  {
+    path: '/automations',
+    component: () => import('../views/AutomationView.vue'),
+    meta: { title: '规则', subtitle: '数据有新变化时自动跑函数、生成待办：每条规则写明什么时候触发、处理谁、做什么' },
+  },
   {
     path: '/playground',
     component: () => import('../views/QueryPlaygroundView.vue'),
