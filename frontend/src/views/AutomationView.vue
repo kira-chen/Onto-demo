@@ -1,8 +1,9 @@
 <script setup>
 import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
+import AiBuilderDialog from '../components/AiBuilderDialog.vue'
 import { useTodoStore } from '../stores/todo'
 import { relativeTime, fmtTime } from '../utils/format'
 
@@ -93,6 +94,28 @@ function whenText(w) {
   return `${w.path_display || w.path} ${OP_TEXT[w.op] || w.op} ${valueText(w.value) ?? ''}`
 }
 
+const aiDialog = ref(false)
+async function onAiCreated(list) {
+  const r = list.find((c) => c.kind === 'AUTOMATION')
+  if (r) focus.value = r.api_name
+  await load()
+}
+
+async function removeRule(r) {
+  try {
+    await ElMessageBox.confirm(`删除「${r.display_name}」后不再自动运行，它已经生成的待办会保留。`, '删除规则', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+  } catch {
+    return
+  }
+  try {
+    await api.deleteAutomation(r.api_name)
+    ElMessage.success('已删除')
+    await load()
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
 function goTodos() {
   router.push('/todos')
 }
@@ -102,15 +125,19 @@ function goTodos() {
   <div v-loading="loading" class="auto-page">
     <div class="toolbar">
       <div class="toolbar-hint">规则在每轮同步后自动运行，只看这一轮新发生的变化；同一对象的待办没处理前不会重复生成。</div>
-      <el-button size="small" type="primary" plain :loading="running === '*'" :disabled="!rules.length" @click="runNow()">立即运行全部规则</el-button>
+      <div class="toolbar-actions">
+        <el-button size="small" type="primary" @click="aiDialog = true">用一句话新建</el-button>
+        <el-button size="small" type="primary" plain :loading="running === '*'" :disabled="!rules.length" @click="runNow()">立即运行全部规则</el-button>
+      </div>
     </div>
 
-    <el-empty v-if="!loading && !rules.length" description="这个场景包没有声明自动化规则。规则写在场景包的 automations 里，装入后出现在这里。" />
+    <el-empty v-if="!loading && !rules.length" description="还没有规则。装入带规则的场景包，或者点右上角「用一句话新建」。" />
 
     <section v-for="r in rules" :id="'rule-' + r.api_name" :key="r.api_name" class="rule" :class="{ off: !r.enabled, focus: focus === r.api_name }">
       <header class="rule-head">
         <div class="rule-name">{{ r.display_name }}</div>
         <code class="rule-api">{{ r.api_name }}</code>
+        <el-tag v-if="!r.builtin" size="small" type="info" effect="plain">自建</el-tag>
         <div class="rule-switch">
           <span class="dim">{{ r.enabled ? '启用中' : '已停用' }}</span>
           <el-switch :model-value="r.enabled" size="small" @change="(v) => toggle(r, v)" />
@@ -168,6 +195,7 @@ function goTodos() {
         <span :title="fmtTime(r.stats.last_fired_at)">最近触发 {{ relativeTime(r.stats.last_fired_at) }}</span>
         <span :title="fmtTime(r.stats.last_evaluated_at)" class="dim">最近判断 {{ relativeTime(r.stats.last_evaluated_at) }}</span>
         <el-button size="small" class="run-one" :loading="running === r.api_name" @click="runNow(r)">{{ r.enabled ? '立即运行' : '试跑一次' }}</el-button>
+        <el-button v-if="!r.builtin" size="small" type="danger" plain @click="removeRule(r)">删除</el-button>
       </footer>
     </section>
 
@@ -205,6 +233,7 @@ function goTodos() {
       </el-table>
       <div v-else class="dim">还没有触发过。规则会在下一轮同步后运行，也可以点上方「立即运行」。</div>
     </section>
+    <AiBuilderDialog v-model="aiDialog" @done="onAiCreated" />
   </div>
 </template>
 
@@ -225,6 +254,13 @@ function goTodos() {
 .toolbar-hint {
   font-size: var(--fs-xs);
   color: var(--c-text-faint);
+}
+.toolbar-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+.toolbar-actions .el-button + .el-button {
+  margin-left: 0;
 }
 .rule,
 .panel {

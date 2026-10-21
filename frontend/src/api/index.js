@@ -146,3 +146,13 @@ export const todoSummary = () => http.get('/api/todos/summary')
 export const adoptTodo = (id, params) => http.post(`/api/todos/${id}/adopt`, { params, performed_by: 'FDE' }, { timeout: 120000 })
 /** 不执行动作直接结束：DONE 已线下处理 / DISMISSED 忽略 */
 export const closeTodo = (id, status, note) => http.post(`/api/todos/${id}/close`, { status, note, performed_by: 'FDE' })
+
+// ---------- 场景函数 · 用一句话新建（AI 试点，仅本地数据模式） ----------
+export const aiBuilderStatus = () => http.get('/api/ai-builder/status')
+/** 一句话 → 草稿（已在沙箱里试过）；模型调用可能要几十秒 */
+export const aiBuilderPlan = (request) => http.post('/api/ai-builder/plan', { request }, { timeout: 240000 })
+/** 进阶里改过声明后重新试一遍 */
+export const aiBuilderTrial = (items) => http.post('/api/ai-builder/trial', { items }, { timeout: 120000 })
+export const aiBuilderApply = (items) => http.post('/api/ai-builder/apply', { items })
+export const deleteAction = (apiName) => http.delete(`/api/action-types/${apiName}`)
+export const deleteAutomation = (apiName) => http.delete(`/api/automations/${apiName}`)

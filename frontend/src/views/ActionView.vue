@@ -1,16 +1,19 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
+import AiBuilderDialog from '../components/AiBuilderDialog.vue'
 import { relativeTime } from '../utils/format'
 
 /**
  * 动作页：动力层里「做」的那一半。
  * 左栏列出场景包声明的动作（按对象类型分组）；右侧展示它的声明（作用对象、参数、前置规则、副作用、参数来源函数）
  * 与最近的执行留痕（对象、前后值、新建的对象、回写意图、发起人）。
- * 动作在对象详情页上对具体对象执行；这里不做在线编辑（动作声明在 demo 里没有改动场景，随场景包维护）。
+ * 动作在对象详情页上对具体对象执行。新建走「用一句话新建」（2026-10-21 AI 试点）；自建的动作可以删除，场景包自带的不能删。
  */
 
+const route = useRoute()
 const router = useRouter()
 const actions = ref([])
 const loading = ref(false)
@@ -28,11 +31,17 @@ const grouped = computed(() => {
   return [...groups.entries()].map(([title, items]) => ({ title, items }))
 })
 
+async function reload(wanted) {
+  actions.value = await api.listActions()
+  const a = (wanted && actions.value.find((x) => x.api_name === wanted)) || actions.value[0]
+  if (a) await select(a)
+  else selected.value = null
+}
+
 onMounted(async () => {
   loading.value = true
   try {
-    actions.value = await api.listActions()
-    if (actions.value[0]) await select(actions.value[0])
+    await reload(route.query.action)
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -49,6 +58,27 @@ async function select(a) {
     edits.value = []
   } finally {
     editsLoading.value = false
+  }
+}
+
+const aiDialog = ref(false)
+async function onAiCreated(list) {
+  const a = list.find((c) => c.kind === 'ACTION')
+  await reload(a?.api_name ?? selected.value?.api_name)
+}
+
+async function removeAction(a) {
+  try {
+    await ElMessageBox.confirm(`删除「${a.display_name}」后不能再执行它，已有的执行留痕会保留。`, '删除动作', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+  } catch {
+    return
+  }
+  try {
+    await api.deleteAction(a.api_name)
+    ElMessage.success('已删除')
+    await reload()
+  } catch {
+    /* 拦截器已提示 */
   }
 }
 
@@ -84,14 +114,21 @@ function goObject(type, id) {
 
 <template>
   <div v-loading="loading" class="act-page">
-    <el-empty v-if="!loading && !actions.length" description="还没有动作。装入一个带动作声明的场景包，或在场景包 JSON 的 action_types 里声明。" />
+    <div v-if="!loading && !actions.length" class="empty-box">
+      <el-empty description="还没有动作。装入带动作的场景包，或者用一句话新建一个。" />
+      <el-button type="primary" @click="aiDialog = true">用一句话新建</el-button>
+    </div>
 
     <div v-else class="layout">
       <aside class="side">
+        <el-button type="primary" size="small" class="new-btn" @click="aiDialog = true">用一句话新建</el-button>
         <div v-for="g in grouped" :key="g.title" class="group">
           <div class="group-title">{{ g.title }}</div>
           <div v-for="a in g.items" :key="a.api_name" class="act-item" :class="{ active: selected?.api_name === a.api_name }" @click="select(a)">
-            <div class="act-name">{{ a.display_name }}</div>
+            <div class="act-name">
+              {{ a.display_name }}
+              <el-tag v-if="!a.builtin" size="small" type="info" effect="plain">自建</el-tag>
+            </div>
             <div class="act-api">⚡ {{ a.api_name }}</div>
           </div>
         </div>
@@ -103,7 +140,10 @@ function goObject(type, id) {
 
       <main v-if="selected" class="main">
         <div class="panel">
-          <div class="panel-title">{{ selected.display_name }}</div>
+          <div class="panel-title">
+            {{ selected.display_name }}
+            <el-button v-if="!selected.builtin" size="small" type="danger" plain class="del-btn" @click="removeAction(selected)">删除</el-button>
+          </div>
           <div class="panel-sub">{{ selected.description }}</div>
           <div class="decl">
             <div class="decl-row"><span class="k">作用对象</span>{{ selected.object_type_display }}（{{ selected.object_type }}）</div>
@@ -141,7 +181,7 @@ function goObject(type, id) {
               <template v-else-if="selected.effect?.type === 'SET_PROPERTY'">
                 改目标对象的字段：
                 <ul class="plain">
-                  <li v-for="a in selected.effect.assignments" :key="a.prop"><code>{{ a.prop }}</code> ← 参数「{{ a.from_param }}」</li>
+                  <li v-for="a in selected.effect.assignments" :key="a.prop"><code>{{ a.prop }}</code> ← {{ assignmentText(a) }}</li>
                 </ul>
               </template>
               <span v-else class="dim">{{ selected.effect?.type || '无' }}</span>
@@ -185,11 +225,22 @@ function goObject(type, id) {
       </main>
     </div>
   </div>
+  <AiBuilderDialog v-model="aiDialog" @done="onAiCreated" />
 </template>
 
 <style scoped>
 .act-page {
   min-height: 300px;
+}
+.empty-box {
+  text-align: center;
+}
+.new-btn {
+  width: 100%;
+  margin-bottom: var(--space-3);
+}
+.del-btn {
+  float: right;
 }
 .layout {
   display: grid;

@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import FunctionResult from '../components/FunctionResult.vue'
 import FunctionInputForm from '../components/FunctionInputForm.vue'
+import AiBuilderDialog from '../components/AiBuilderDialog.vue'
 import { useMetaStore } from '../stores/meta'
 import { relativeTime } from '../utils/format'
 
@@ -78,7 +79,8 @@ const grouped = computed(() => {
 const dirty = computed(() => {
   if (!draft.value) return false
   if (creating.value) return true
-  return JSON.stringify(toDecl(draft.value)) !== JSON.stringify(toDecl(selected.value))
+  // 两边都过一遍 cloneDraft 再比：缺省值在表单里是文本（'10'），声明里是数字（10），直接比会误判为未保存
+  return JSON.stringify(toDecl(draft.value)) !== JSON.stringify(toDecl(cloneDraft(selected.value)))
 })
 
 const sourceLines = computed(() => (draft.value?.source || '').split('\n').length)
@@ -105,6 +107,15 @@ watch(
     }
   }
 )
+
+/* 用一句话新建（AI 试点）：启用后刷新清单，选中新建的第一个函数 */
+const aiDialog = ref(false)
+async function onAiCreated(list) {
+  await reloadList()
+  const fn = list.find((c) => c.kind === 'FUNCTION')
+  const f = fn && functions.value.find((x) => x.api_name === fn.api_name)
+  if (f) await select(f)
+}
 
 async function reloadList() {
   try {
@@ -420,7 +431,8 @@ function cancelEdit() {
     <div class="layout">
       <!-- 左：函数清单 -->
       <aside class="side">
-        <el-button type="primary" plain size="small" class="new-btn" @click="startCreate">+ 新建函数</el-button>
+        <el-button type="primary" size="small" class="new-btn" @click="aiDialog = true">用一句话新建</el-button>
+        <el-button size="small" text class="new-btn manual-btn" @click="startCreate">手写代码新建（进阶）</el-button>
         <el-empty v-if="!functions.length && !creating" :image-size="60" description="还没有函数。装入一个带函数声明的场景包，或者直接新建一个。" />
         <div v-for="g in grouped" :key="g.title" class="group">
           <div class="group-title">{{ g.title }}</div>
@@ -646,6 +658,7 @@ function cancelEdit() {
       </main>
     </div>
   </div>
+  <AiBuilderDialog v-model="aiDialog" @done="onAiCreated" />
 </template>
 
 <style scoped>
@@ -669,6 +682,10 @@ function cancelEdit() {
 .new-btn {
   width: 100%;
   margin-bottom: var(--space-3);
+}
+.manual-btn {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-3);
+  font-size: var(--fs-xs);
 }
 .group + .group {
   margin-top: var(--space-3);
