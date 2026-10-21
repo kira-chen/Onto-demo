@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Zilo本体空间：四个节点、三条连线组成的 Z（对象 + 关系），见 src/components/ZiloLogo.vue -->
+  <rect width="32" height="32" rx="8" fill="#059669"/>
+  <path d="M9 10.5 H23 L9 21.5 H23" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#ffffff">
+    <circle cx="9" cy="10.5" r="2.6"/>
+    <circle cx="23" cy="10.5" r="2.6"/>
+    <circle cx="9" cy="21.5" r="2.6"/>
+    <circle cx="23" cy="21.5" r="2.6"/>
+  </g>
+</svg>
