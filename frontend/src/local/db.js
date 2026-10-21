@@ -6,7 +6,7 @@
  * aliasCandidate / ontObject / syncTask / syncRun / dqAlert / virtualFetchLog / modelDraft /
  * actionTypeDef / ontologyEdit / valueType / sharedPropertyType / interfaceType / interfaceProperty /
  * objectTypeInterface / functionDef / functionRun（函数层，2026-10-13 起仅本地数据层）/
- * automationRule / automationRun / todo（自动化规则与待办，2026-10-21 T4，仅本地数据层）。
+ * automationRule / automationRun / todo（自动化规则与待办，2026-10-21 T4，仅本地数据层）/ simulation（情景模拟，T5）。
  *
  * 另有两块非表数据：
  * - scenarios：场景包定义（code -> {def, origin}），内置场景每次启动从打包资源重新登记，导入的持久化；
@@ -40,6 +40,7 @@ export const TABLES = [
   'automationRule',
   'automationRun',
   'todo',
+  'simulation',
 ]
 
 /** 没有 updatedAt 列的表（与后端 schema 一致，避免多出字段） */

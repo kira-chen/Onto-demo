@@ -14,6 +14,15 @@ const PLACEHOLDER = /\{([A-Za-z0-9_]+)\}/g
 const cache = new Map()
 /** 最后成功值（LAST_KNOWN 降级用），页面内保留 */
 const lastKnown = new Map()
+/**
+ * 情景模拟里的假设值（T5）：key = propId:ontologyId → value。只在沙箱推演期间设置，推演结束清空；
+ * 有假设值时直接返回它，不穿透源系统、不进缓存。
+ */
+let overrides = null
+
+export function setVirtualOverrides(map) {
+  overrides = map && map.size ? map : null
+}
 
 /**
  * 解析一个对象实例的虚拟属性值。
@@ -22,6 +31,9 @@ const lastKnown = new Map()
  */
 export async function resolveVirtual(prop, ontologyId, objectProps, forceRefresh, opts = {}) {
   const log = opts.log !== false
+  if (overrides && overrides.has(`${prop.id}:${ontologyId}`)) {
+    return { status: 'OK', value: overrides.get(`${prop.id}:${ontologyId}`), fetched_at: now(), cache_hit: false, simulated: true }
+  }
   const cfg = prop.resolverConfig
   if (!cfg) throw new BizError(`虚拟属性 ${prop.apiName} 缺少 resolver_config`)
   const key = `${prop.id}:${ontologyId}`

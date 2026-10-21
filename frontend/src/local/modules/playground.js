@@ -15,6 +15,7 @@ import { search, agentView } from './objectQuery'
 import { toolDefinitions as functionTools, isToolName as isFunctionTool, executeByToolName as executeFunctionTool, functionSummary } from './functionLayer'
 import { list as listActions, apply as applyAction } from './action'
 import { aggregate as aggregateObjects } from './aggregate'
+import { normalizeStep, simulate, suggestCompare } from './simulation'
 import promptTemplate from '../assets/prompts/query-agent-prompt.md?raw'
 
 export function ready() {
@@ -239,6 +240,44 @@ function baseTools() {
     {
       type: 'function',
       function: {
+        name: 'simulate',
+        description:
+          '情景推演（不改正式数据）：回答「如果……会怎样」。在沙箱里按顺序执行一串假设的改动，再和正式数据对比函数结果。' +
+          '步骤 kind=ACTION 执行一个已有动作（targets 为对象编号，params 为动作参数，码值写原始码）；kind=SET 假设某字段的值（含实时字段，如振动）。' +
+          'functions 不传时自动挑选：不需入参的全局函数 + 以被改对象为输入的函数。用户只是问「如果」时用它，不要用 act_ 工具真的去改。',
+        parameters: {
+          type: 'object',
+          properties: {
+            steps: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  kind: { type: 'string', enum: ['ACTION', 'SET'] },
+                  action: { type: 'string', description: 'kind=ACTION：动作 api 名（不带 act_ 前缀）' },
+                  targets: { type: 'array', items: { type: 'string' } },
+                  params: { type: 'object', description: '动作参数（参数名见动作声明，码值写原始码）；说明类参数可省略' },
+                  object_type: { type: 'string', description: 'kind=SET：对象类型' },
+                  ontology_id: { type: 'string' },
+                  prop: { type: 'string' },
+                  value: { description: '假设值' },
+                },
+                required: ['kind'],
+              },
+            },
+            functions: {
+              type: 'array',
+              description: '可选：要对比的函数 [{function, input}]',
+              items: { type: 'object', properties: { function: { type: 'string' }, input: { type: 'object' } } },
+            },
+          },
+          required: ['steps'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
         name: 'aggregate_objects',
         description:
           '对一批对象做分组统计（数量 / 合计 / 平均 / 最大 / 最小），回答「各……有多少」「按……分布」「各……的平均」这类问题。' +
@@ -338,6 +377,21 @@ async function execTool(name, args, roleCode, scope = null) {
         return await agentView(sv(args.object_type), sv(args.ontology_id), roleCode)
       case 'aggregate_objects':
         return await aggregateObjects({ definition: args.definition, group_by: args.group_by, metrics: args.metrics }, roleCode)
+      case 'simulate': {
+        const steps = (Array.isArray(args.steps) ? args.steps : []).map((s, i) => normalizeStep(s, i))
+        if (!steps.length) return { error: '没有给出任何假设步骤' }
+        // 模型常把工具名（fn_ 前缀）当函数名传进来，两种写法都认
+        const compare = Array.isArray(args.functions) && args.functions.length ? args.functions.map((f) => ({ function: sv(f.function).replace(/^fn_/, ''), input: f.input || {} })) : suggestCompare(steps, scope)
+        const r = await simulate(steps, compare, 'AI 推演')
+        // 给模型的精简版：每个函数只回结论和主结果，表格只留前 10 行
+        const brief = (x) => (x.ok ? { summary: x.output.summary, result: x.output.result ?? null, rows: Array.isArray(x.output.rows) ? x.output.rows.slice(0, 10) : undefined } : { error: x.error })
+        return {
+          note: '以下是沙箱推演结果，正式数据没有改动',
+          steps: r.steps.map((s) => ({ text: s.text, ok: s.ok, error: s.error ?? undefined })),
+          comparisons: r.comparisons.map((c) => ({ function: c.label, changed: c.changed, official: brief(c.official), scenario: brief(c.scenario) })),
+          changes: r.changes.map((c) => `${c.display} · ${c.prop_display}：${c.official ?? '—'} → ${c.scenario ?? '—'}`),
+        }
+      }
       default:
         if (isFunctionTool(name)) return await executeFunctionTool(name, args, roleCode)
         if (name.startsWith(ACTION_PREFIX)) {
@@ -361,6 +415,9 @@ function httpEquiv(name, args) {
   }
   if (name === 'aggregate_objects') {
     return 'POST /api/object-sets/aggregate'
+  }
+  if (name === 'simulate') {
+    return 'POST /api/simulations（临时情景，不保存）'
   }
   if (isFunctionTool(name)) {
     return 'POST /api/functions/' + name.slice(3) + '/execute'
@@ -427,6 +484,7 @@ function ontologySummary(scope = null) {
       '\n## 可调用的函数（已封装好的业务判断，优先用它们回答「该怎么办 / 先修哪台 / 够不够」这类问题，不要自己拼凑算法）\n' +
       fns
   }
+  sb += '\n## 情景推演\n用户问「如果……会怎样 / 假设……」时，用 simulate 工具在沙箱里推演并对比，不要用 act_ 工具真的去改数据。\n'
   const acts = actionSummary(scope)
   if (acts) {
     sb +=

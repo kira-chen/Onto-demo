@@ -13,6 +13,27 @@ export function sandboxBusy() {
   return busy > 0
 }
 
+/**
+ * 真正写入的多步操作（如情景提交：把一串动作在正式数据上执行一遍）：成功保留，任一步失败整体还原。
+ * 期间同样让调度器跳过，免得失败还原时吞掉同步的写入。
+ */
+export async function withTransaction(fn) {
+  const snapshot = TABLES.map((t) => [t, db.clone(db.all(t))])
+  busy++
+  try {
+    return await fn()
+  } catch (e) {
+    for (const [t, rows] of snapshot) {
+      const live = db.all(t)
+      live.splice(0, live.length, ...rows)
+    }
+    db.touch()
+    throw e
+  } finally {
+    busy--
+  }
+}
+
 export async function withSandbox(fn) {
   const snapshot = TABLES.map((t) => [t, db.clone(db.all(t))])
   busy++
