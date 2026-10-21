@@ -46,6 +46,11 @@ const routes = [
     component: () => import('../views/ActionView.vue'),
     meta: { title: '动作', subtitle: '对本体对象做一件事：改字段或新建关联对象；每次执行都有前置校验与留痕' },
   },
+  {
+    path: '/simulations',
+    component: () => import('../views/SimulationView.vue'),
+    meta: { title: '情景模拟', subtitle: '试「如果……会怎样」：在沙箱里执行动作、假设数值，和正式数据对比结果；满意了再把动作提交' },
+  },
   // 自动化（T4，2026-10-21）：待办 + 规则
   {
     path: '/todos',

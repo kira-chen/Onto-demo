@@ -73,7 +73,7 @@ const rowType = computed(() => {
         <el-tag v-if="h.tag" :type="h.tag" effect="dark" size="small">{{ h.value }}</el-tag>
         <span v-else class="hl-value" :class="{ big: h.big }">{{ h.value }}</span>
       </div>
-      <span class="hl-meta">{{ meta.latency_ms }} ms</span>
+      <span v-if="meta.latency_ms != null" class="hl-meta">{{ meta.latency_ms }} ms</span>
     </div>
 
     <!-- 分项得分 -->

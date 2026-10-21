@@ -156,3 +156,16 @@ export const aiBuilderTrial = (items) => http.post('/api/ai-builder/trial', { it
 export const aiBuilderApply = (items) => http.post('/api/ai-builder/apply', { items })
 export const deleteAction = (apiName) => http.delete(`/api/action-types/${apiName}`)
 export const deleteAutomation = (apiName) => http.delete(`/api/automations/${apiName}`)
+
+// ---------- 情景模拟（T5，仅本地数据模式） ----------
+export const listSimulations = () => http.get('/api/simulations')
+export const createSimulation = (data) => http.post('/api/simulations', data)
+export const getSimulation = (id) => http.get(`/api/simulations/${id}`)
+/** 改名称 / 说明 / 步骤 / 对比清单（compare 传 null = 恢复自动挑选） */
+export const updateSimulation = (id, data) => http.put(`/api/simulations/${id}`, data)
+export const deleteSimulation = (id) => http.delete(`/api/simulations/${id}`)
+export const runSimulation = (id) => http.post(`/api/simulations/${id}/run`, {}, { timeout: 120000 })
+export const commitSimulation = (id) => http.post(`/api/simulations/${id}/commit`, { performed_by: 'FDE' }, { timeout: 120000 })
+export const discardSimulation = (id) => http.post(`/api/simulations/${id}/discard`)
+/** 一句话描述假设 → 步骤草稿（不保存） */
+export const simulationAiSteps = (request) => http.post('/api/simulations/ai-steps', { request }, { timeout: 180000 })
