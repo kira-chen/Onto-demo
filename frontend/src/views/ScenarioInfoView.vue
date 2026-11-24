@@ -144,7 +144,6 @@ async function resetModelIt() {
         <el-tag v-if="anyEdited" size="small" type="warning" effect="plain">源数据在本机改过</el-tag>
       </div>
       <div class="actions">
-        <el-button size="small" @click="router.push(`/scenarios/${code}/ai-modeling`)">AI 建模</el-button>
         <el-button v-if="scenario?.model_override" size="small" :loading="busy === 'reset-model'" @click="resetModelIt">恢复出厂模型</el-button>
         <el-button v-if="scenario && !imported" size="small" type="primary" :loading="busy === 'import'" @click="importIt">装入并同步</el-button>
       </div>
@@ -191,9 +190,7 @@ async function resetModelIt() {
     <!-- 概况 -->
     <div class="stats">
       <div class="stat"><span class="num">{{ systems.length }}</span><span class="label">来源系统</span></div>
-      <div class="stat link" title="查看源数据" @click="openTable()">
-        <span class="num">{{ tableCount }}</span><span class="label">源表</span><span class="go">查看源数据 →</span>
-      </div>
+      <div class="stat"><span class="num">{{ tableCount }}</span><span class="label">源表</span></div>
       <div class="stat"><span class="num">{{ recordCount }}</span><span class="label">条记录</span></div>
       <div class="stat" :class="{ dim: !imported }"><span class="num">{{ objectTypes.length }}</span><span class="label">类业务对象</span></div>
     </div>
@@ -203,7 +200,7 @@ async function resetModelIt() {
       <section class="panel">
         <div class="panel-head">
           <span class="panel-title">来源系统与源表</span>
-          <a href="#" class="more" @click.prevent="openTable()">看源数据 →</a>
+          <a href="#" class="more" @click.prevent="openTable()">查看数据源 →</a>
         </div>
         <div v-for="s in systems" :key="s.code" class="sys">
           <div class="sys-name">{{ s.name }} <span v-if="s.style" class="sys-style">{{ s.style }}</span></div>
@@ -219,8 +216,11 @@ async function resetModelIt() {
       <section class="panel">
         <div class="panel-head">
           <span class="panel-title">业务对象<span class="panel-sub">{{ scenario?.model_override ? '（AI 建模启用的模型）' : '（场景包自带的模型）' }}</span></span>
-          <router-link v-if="imported" to="/modeling" class="more">到业务对象查看 →</router-link>
+          <!-- 还没有业务对象时用 AI 建模生成；有了之后只留查看入口 -->
+          <el-button v-if="scenario && !objectTypes.length" size="small" type="primary" @click="router.push(`/scenarios/${code}/ai-modeling`)">AI 建模</el-button>
+          <router-link v-else-if="imported" to="/modeling" class="more">到业务对象查看 →</router-link>
         </div>
+        <div v-if="scenario && !objectTypes.length" class="empty-obj">还没有业务对象，点「AI 建模」用这个场景包的源数据生成。</div>
         <div class="objects">
           <div v-for="ot in objectTypes" :key="ot.api_name" class="obj">
             <span class="obj-name">{{ ot.display_name || ot.api_name }}</span>
@@ -329,20 +329,9 @@ async function resetModelIt() {
   align-items: baseline;
   gap: var(--space-2);
 }
-.stat.link {
-  cursor: pointer;
-}
-.stat.link .num {
-  color: var(--c-accent);
-}
-.stat.link .go {
-  margin-left: auto;
+.empty-obj {
   font-size: var(--fs-sm);
-  color: var(--c-accent);
-}
-.stat.link:hover {
-  border-color: var(--c-accent);
-  background: var(--c-accent-fill);
+  color: var(--c-text-faint);
 }
 .stat.dim {
   border-style: dashed;
