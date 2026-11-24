@@ -12,5 +12,22 @@ const initialTable = computed(() => (typeof route.query.table === 'string' ? rou
 </script>
 
 <template>
+  <div class="back-bar">
+    <router-link :to="`/scenarios/${code}`" class="back">← 返回场景信息</router-link>
+  </div>
   <SourceTables :key="code" :code="code" :initial-table="initialTable" />
 </template>
+
+<style scoped>
+.back-bar {
+  margin-bottom: var(--space-3);
+}
+.back {
+  color: var(--c-accent);
+  text-decoration: none;
+  font-size: var(--fs-sm);
+}
+.back:hover {
+  text-decoration: underline;
+}
+</style>

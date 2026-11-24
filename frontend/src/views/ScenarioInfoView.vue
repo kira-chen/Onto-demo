@@ -191,7 +191,9 @@ async function resetModelIt() {
     <!-- 概况 -->
     <div class="stats">
       <div class="stat"><span class="num">{{ systems.length }}</span><span class="label">来源系统</span></div>
-      <div class="stat link" title="查看源数据" @click="openTable()"><span class="num">{{ tableCount }}</span><span class="label">源表</span></div>
+      <div class="stat link" title="查看源数据" @click="openTable()">
+        <span class="num">{{ tableCount }}</span><span class="label">源表</span><span class="go">查看源数据 →</span>
+      </div>
       <div class="stat"><span class="num">{{ recordCount }}</span><span class="label">条记录</span></div>
       <div class="stat" :class="{ dim: !imported }"><span class="num">{{ objectTypes.length }}</span><span class="label">类业务对象</span></div>
     </div>
@@ -330,8 +332,17 @@ async function resetModelIt() {
 .stat.link {
   cursor: pointer;
 }
+.stat.link .num {
+  color: var(--c-accent);
+}
+.stat.link .go {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  color: var(--c-accent);
+}
 .stat.link:hover {
   border-color: var(--c-accent);
+  background: var(--c-accent-fill);
 }
 .stat.dim {
   border-style: dashed;
