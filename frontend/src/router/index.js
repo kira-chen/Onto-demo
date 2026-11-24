@@ -9,10 +9,13 @@ const routes = [
     meta: { portal: true, title: '选择场景包' },
   },
   { path: '/sources', redirect: '/sync' },
+  // 业务对象 2026-11-24 起收进「场景信息」，旧地址转到当前场景包下（保留查询参数，如定位到某个字段）
   {
     path: '/modeling',
-    component: () => import('../views/ModelingView.vue'),
-    meta: { title: '业务对象', subtitle: '定义系统里有哪些业务对象、每个对象有哪些字段、字段的数据从哪来' },
+    redirect: (to) => {
+      const code = readCurrentScenario()
+      return code ? { path: `/scenarios/${code}/objects`, query: to.query } : '/'
+    },
   },
   {
     path: '/identity',
@@ -72,6 +75,12 @@ const routes = [
     path: '/scenarios/:code',
     component: () => import('../views/ScenarioInfoView.vue'),
     meta: { title: '场景信息', subtitle: '这个场景包的基本信息：简介、包含哪些来源系统、源表和业务对象；装入与 AI 建模都在这里' },
+  },
+  {
+    path: '/scenarios/:code/objects',
+    component: () => import('../views/ObjectTypesView.vue'),
+    props: true,
+    meta: { title: '业务对象', subtitle: '定义系统里有哪些业务对象、每个对象有哪些字段、字段的数据从哪来' },
   },
   {
     path: '/scenarios/:code/sources',
