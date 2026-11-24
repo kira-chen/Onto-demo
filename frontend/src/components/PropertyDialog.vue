@@ -395,7 +395,8 @@ async function save() {
           </el-form-item>
         </el-col>
       </el-row>
-      <el-row :gutter="12">
+      <!-- 管道提供的字段：类型、必填属于写入规则，在数据管道里设（2026-11-24），这里不出现 -->
+      <el-row v-if="form.mode !== 'MATERIALIZED'" :gutter="12">
         <el-col :span="12">
           <el-form-item label="类型">
             <el-select v-model="form.dataType" style="width: 100%">
@@ -411,7 +412,7 @@ async function save() {
         </el-col>
       </el-row>
       <el-form-item v-if="form.mode === 'MATERIALIZED'" label="取数方式">
-        <div class="mode-hint">数据管道提供：来自哪张表、哪一列，在「数据管道」里配</div>
+        <div class="mode-hint">数据管道提供：来自哪张表哪一列，以及类型、格式、必填，都在「数据管道」里设置；这里维护字段名{{ form.dataType === 'ENUM' ? '和码表' : '' }}</div>
       </el-form-item>
       <el-form-item v-else label="取数方式">
         <div class="mode-wrap">
@@ -542,7 +543,7 @@ async function save() {
 
       <!-- ============ ENUM 码表映射编辑器 ============ -->
       <template v-if="form.dataType === 'ENUM'">
-        <el-divider content-position="left">代码翻译表</el-divider>
+        <el-divider content-position="left">码表</el-divider>
         <el-form-item label-width="0">
           <div class="codemap-box">
             <div class="codemap-hint">

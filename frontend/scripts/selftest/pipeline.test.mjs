@@ -43,5 +43,28 @@ assert(r.failed.length === 0 && r.upserted > 0, `运行管道：写入 ${r.upser
 p = await call('GET', `/api/pipelines/${t.id}`)
 assert(p.preview.rows.some((x) => x.values.name && x.values.balance != null), 'ERP 的应收余额按税号认人后合到 CRM 的同一行')
 
+console.log('== 列的写入规则（类型 / 剥单位 / 必填）')
+const bal = p.inputs[1].columns.find((c) => c.source_field === 'balance')
+p = await call('PUT', `/api/pipelines/${t.id}/columns/${bal.prop_id}`, { dataType: 'MONEY', unitStrip: ['元'], required: true })
+const bal2 = p.inputs[1].columns.find((c) => c.source_field === 'balance')
+assert(bal2.data_type === 'MONEY' && bal2.unit_strip[0] === '元' && bal2.required, '应收余额：金额、剥「元」、必填')
+p = await call('PUT', `/api/pipelines/${t.id}/columns/${bal.prop_id}`, { dataType: 'STRING', unitStrip: ['元'], required: false })
+assert(p.inputs[1].columns.find((c) => c.source_field === 'balance').unit_strip.length === 0, '改回文本后剥单位规则去掉')
+assert((await call('GET', `/api/pipelines/${t.id}`)).object_type.status === 'DRAFT', '改写入规则后对象回到草稿')
+
+console.log('== 非主表多行取共同值（设备：DCS 测点 / 点检记录）')
+await call('POST', '/api/demo/reset')
+await call('POST', '/api/scenarios/equipment-ops/import')
+await call('POST', '/api/sync-tasks/run-all')
+const eqRow = async (id) => (await call('GET', '/api/objects/Equipment')).rows.find((x) => x.ontology_id === id).props
+assert((await eqRow('10004301')).dcs_area === '常压区' && (await eqRow('10004301')).insp_route === '常减压外操一线', '常压塔底泵A：DCS 区域、巡检路线都写入（各行一致）')
+const k = (await call('GET', '/api/identity/candidates')).find((c) => c.alias_value === 'K201风机')
+await call('POST', `/api/identity/candidates/${k.id}/decide`, { accept: true, target_ontology_id: '10004350', decided_by: '测试' })
+const multi = (await call('GET', '/api/dq-alerts?status=OPEN')).filter((a) => a.rule === 'MULTI_VALUE')
+assert((await eqRow('10004350')).insp_route == null && multi.length === 1 && multi[0].raw_value.includes(' / '), `认定「K201风机」是常压炉鼓风机后，巡检路线不一致（${multi[0]?.raw_value}）→ 不写入，记数据问题`)
+await call('POST', '/api/sync-tasks/reset-watermark', {})
+await call('POST', '/api/sync-tasks/run-all')
+assert((await call('GET', '/api/dq-alerts?status=OPEN')).filter((a) => a.rule === 'MULTI_VALUE').length === 1, '整表重拉后结果不变，不重复记')
+
 await call('POST', '/api/demo/reset')
 console.log('\n数据管道通过')

@@ -205,6 +205,8 @@ function doRun(task, type, source, c) {
     }
   }
   c.watermarkTo = maxSeen
+  /** 本轮写入过的对象（非主表多行取值要对它们重新核对） */
+  const touched = new Set()
 
   for (const record of records) {
     c.fetched++
@@ -237,6 +239,7 @@ function doRun(task, type, source, c) {
     // 2. 物化落库 + DQ
     c.dqAlerts += applyRecordToObject(type, source, allProps, ontologyId, record)
     c.upserted++
+    touched.add(ontologyId)
 
     // 3. 附加别名（如 CRM 简称/全名也进户口本）
     if (Array.isArray(cfg.alias_fields)) {
@@ -248,6 +251,59 @@ function doRun(task, type, source, c) {
       }
     }
   }
+
+  // 4. 非主表多行取共同值
+  if (!authority && !(type.pkStrategy === 'MINT' && cfg.is_creator === true)) {
+    c.dqAlerts += reconcileMultiRows(type, source, allProps, allRecords, recordKeyField, touched)
+  }
+}
+
+/**
+ * 非主表一个对象常对应多行（如一台设备的多个测点、多条点检记录）：字段取「这张表里属于该对象的所有行的共同值」。
+ * 各行一致就保留；不一致就不写（字段留空）并记一条「多行取值不一致」，等源系统改正后下次运行自动写入并关闭。
+ * 每次都按整张表核对，结果不受增量拉取顺序影响；主表每个编号只有一行，不走这里。
+ * @returns {number} 本次新增的数据问题数
+ */
+function reconcileMultiRows(type, source, allProps, allRecords, recordKeyField, touched) {
+  const props = allProps.filter((p) => p.mode === 'MATERIALIZED' && idEq(source.id, p.sourceSystemId) && p.sourceField != null)
+  if (!props.length || !touched.size) return 0
+  const rowsByObject = new Map()
+  for (const r of allRecords) {
+    const a = findAlias(type.id, source.code, sv(r[recordKeyField]))
+    if (!a || !touched.has(a.ontologyId)) continue
+    if (!rowsByObject.has(a.ontologyId)) rowsByObject.set(a.ontologyId, [])
+    rowsByObject.get(a.ontologyId).push(r)
+  }
+  let added = 0
+  for (const [ontologyId, rows] of rowsByObject) {
+    const obj = findObject(type.id, ontologyId)
+    if (!obj) continue
+    let props2 = null
+    for (const p of props) {
+      const values = [...new Set(rows.map((r) => r[p.sourceField]).filter((v) => v != null && String(v).trim() !== '').map(String))]
+      const conflict = values.length > 1 ? values.join(' / ') : null
+      for (const a of openAlertsOf(p.id, ontologyId)) {
+        if (a.rule === 'MULTI_VALUE' && a.rawValue !== conflict) db.update('dqAlert', a.id, { status: 'RESOLVED', resolvedAt: now() })
+      }
+      if (conflict == null) continue
+      if (openAlert(p.id, ontologyId, conflict, 'MULTI_VALUE')) added++
+      if (obj.props && Object.prototype.hasOwnProperty.call(obj.props, p.apiName)) {
+        props2 ||= { ...obj.props }
+        delete props2[p.apiName]
+      }
+    }
+    if (props2) db.update('ontObject', obj.id, { props: props2 })
+  }
+  return added
+}
+
+/** 人工认定某条记录属于某对象后，按同一口径重新核对这个对象在该来源表里的多行取值（身份合并裁决时调用） */
+export function reconcileObject(type, source, ontologyId) {
+  if (type.pkStrategy === 'BORROW' && idEq(source.id, type.pkSourceSystemId)) return 0
+  const task = db.findOne('syncTask', (t) => idEq(t.objectTypeId, type.id) && idEq(t.sourceSystemId, source.id))
+  const cfg = task?.config
+  if (!cfg?.collection || !cfg?.record_key_field) return 0
+  return reconcileMultiRows(type, source, propsOfType(type.id), db.mock.records(source.code, sv(cfg.collection)), sv(cfg.record_key_field), new Set([ontologyId]))
 }
 
 /**
@@ -739,13 +795,18 @@ export function replayDqAlert(alertId) {
       '重新同步一次，值合格了会自动核销。'
     return r
   }
+  if (alert.rule === 'MULTI_VALUE') {
+    r.resolved = false
+    r.message = '这类问题不用手动核销：源系统里这些行改成一致后，下次运行管道会自动写入并关闭。'
+    return r
+  }
   if (alert.rule !== 'UNKNOWN_ENUM') {
     throw new BizError('未知的问题类型: ' + alert.rule)
   }
   const tr = displayEnum(prop, alert.rawValue)
   if (tr.unknownCode) {
     r.resolved = false
-    r.message = '代码 ' + alert.rawValue + ' 还没翻译。先到「业务对象」页把它加进这个字段的代码翻译表，再回来核销。'
+    r.message = '代码 ' + alert.rawValue + ' 还没翻译。先到「业务对象」页把它加进这个字段的码表，再回来核销。'
     return r
   }
   let closed = 0

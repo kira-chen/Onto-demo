@@ -91,6 +91,8 @@ export function updateType(id, body) {
     // 归户策略变了，等于「谁和谁是同一个实体」的判定变了，属契约级改动，需重新发布
     changes.identityConfig = patch.identityConfig
     changes.status = 'DRAFT'
+    // 认人规则变了，之前没认出来的行要按新规则重新认：清掉这个对象各输入表的增量水位，下次整表重读
+    for (const k of db.find('syncTask', (x) => x.objectTypeId === t.id)) db.update('syncTask', k.id, { lastWatermark: null })
   }
   if (patch.pkStrategy != null) {
     changes.pkStrategy = patch.pkStrategy

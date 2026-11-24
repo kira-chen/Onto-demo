@@ -678,7 +678,7 @@ function applyRaw() {
                   <!-- ENUM 代码翻译表 / DERIVED 计算公式 -->
                   <template v-for="(p, pi) in ot.properties" :key="'extra-' + pi">
                     <div v-if="p.data_type === 'ENUM'" class="prop-extra">
-                      <div class="prop-extra-title">代码翻译表 — {{ p.display_name || p.api_name }}</div>
+                      <div class="prop-extra-title">码表 — {{ p.display_name || p.api_name }}</div>
                       <div v-for="(r, ri) in getEnumRows(p)" :key="ri" class="enum-row">
                         <el-input v-model="r.code" size="small" class="enum-code" placeholder="原始代码，如 01"
                                   @input="syncEnum(p)" />

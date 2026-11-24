@@ -4,7 +4,7 @@
 import { BizError, db, now } from '../db'
 import { route } from '../router'
 import { inScope } from '../shared/scope'
-import { applyRecordToObject, mint } from './sync'
+import { applyRecordToObject, mint, reconcileObject } from './sync'
 import { javaString } from '../shared/valueNormalizer'
 import * as NameSimilarity from '../shared/nameSimilarity'
 import { aliasSystemName } from '../shared/repo'
@@ -261,6 +261,8 @@ export function decide(candidateId, accept, targetOntologyId, decidedBy, createN
     const source = db.findOne('sourceSystem', (s) => s.code === c.aliasSystem)
     if (source) {
       applyRecordToObject(type, source, propsOfType(type.id), ontologyId, c.rawRecord)
+      // 认进来的这条记录可能和该对象已有的行取值不一致：按「多行取共同值」重新核对
+      reconcileObject(type, source, ontologyId)
     }
   }
   db.update('aliasCandidate', c.id, { decidedBy, decidedAt: now(), status: 'ACCEPTED' })

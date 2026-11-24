@@ -19,7 +19,7 @@ const route = useRoute()
 const TABS = ['sync', 'issues']
 const tab = ref(TABS.includes(route.query.tab) ? route.query.tab : 'sync')
 watch(tab, (t) => {
-  if (route.query.tab !== t) router.replace({ query: { ...route.query, tab: t } })
+  if (route.query.tab !== t) router.replace({ query: { tab: t } })
 })
 const openAlertCount = computed(() => alerts.value.filter((a) => a.status === 'OPEN').length)
 const meta = useMetaStore()
@@ -96,6 +96,15 @@ const RULE_TEXT = {
   REQUIRED_MISSING: '必填字段是空的',
   TYPE_ERROR: '格式不对',
   CONSTRAINT_VIOLATION: '不符合值类型约束',
+  MULTI_VALUE: '多行取值不一致',
+}
+
+/**
+ * 类型 / 必填问题：规则在管道的列设置里——切到「管道」页签、选中这个对象并打开那一列。
+ * 目标放在地址栏（?object=&column=）：换地址时页面会重新挂载，靠组件实例传不过去。
+ */
+function goColumnRule(row) {
+  router.replace({ query: { tab: 'sync', object: row.object_type_id, column: row.property_def_id } })
 }
 
 onMounted(async () => {
@@ -195,7 +204,7 @@ async function replay(row) {
       <div class="sync-tip">增量同步：每轮只拉取自上次同步以来有变化的记录，按「权威源先跑」的顺序整体执行。装入场景包后会自动全量同步一次。</div>
     </div>
 
-    <PipelinePanel ref="panel" @changed="loadAlerts" />
+    <PipelinePanel ref="panel" :initial-object="Number(route.query.object) || null" :initial-column="Number(route.query.column) || null" @changed="loadAlerts" />
 
       </el-tab-pane>
 
@@ -226,9 +235,9 @@ async function replay(row) {
             <code>{{ row.ontology_id }}</code>
           </template>
         </el-table-column>
-        <el-table-column label="问题值" width="100">
+        <el-table-column label="问题值" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-tag size="small" type="danger" effect="plain">{{ row.raw_value }}</el-tag>
+            <el-tag size="small" type="danger" effect="plain">{{ row.raw_value ?? '（空）' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="是什么问题" width="160">
@@ -242,11 +251,17 @@ async function replay(row) {
         <el-table-column label="时间" width="120">
           <template #default="{ row }">{{ relativeTime(row.created_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <template v-if="row.status === 'OPEN'">
-              <el-button size="small" type="warning" plain @click="goFixCodeMap(row)">{{ row.rule === 'UNKNOWN_ENUM' ? '去翻译这个代码' : '去看字段定义' }}</el-button>
-              <el-button size="small" type="primary" plain :loading="row._replaying" @click="replay(row)">补好了，核销</el-button>
+              <!-- 按规则所在的位置给去处：码表、值类型在业务对象；类型、必填在管道的列设置；多行不一致要等源系统改正 -->
+              <template v-if="row.rule === 'UNKNOWN_ENUM'">
+                <el-button size="small" type="warning" plain @click="goFixCodeMap(row)">去补码表</el-button>
+                <el-button size="small" type="primary" plain :loading="row._replaying" @click="replay(row)">补好了，核销</el-button>
+              </template>
+              <el-button v-else-if="row.rule === 'CONSTRAINT_VIOLATION'" size="small" type="warning" plain @click="goFixCodeMap(row)">去看值类型</el-button>
+              <el-button v-else-if="row.rule === 'TYPE_ERROR' || row.rule === 'REQUIRED_MISSING'" size="small" type="warning" plain @click="goColumnRule(row)">去看列设置</el-button>
+              <span v-else class="dim">源系统改正后，运行管道自动关闭</span>
             </template>
             <span v-else class="dim">已解决 {{ relativeTime(row.resolved_at) }}</span>
           </template>

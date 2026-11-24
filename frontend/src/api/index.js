@@ -178,4 +178,6 @@ export const addPipelineInput = (objectTypeId, data) => http.post(`/api/pipeline
 export const removePipelineInput = (objectTypeId, taskId) => http.delete(`/api/pipelines/${objectTypeId}/inputs/${taskId}`)
 /** 从某张输入表取一列：{taskId, sourceField, displayName?} */
 export const addPipelineColumn = (objectTypeId, data) => http.post(`/api/pipelines/${objectTypeId}/columns`, data)
+/** 改一列的写入规则：{dataType, unitStrip[], dateFormat, required} */
+export const updatePipelineColumn = (objectTypeId, propId, data) => http.put(`/api/pipelines/${objectTypeId}/columns/${propId}`, data)
 export const runPipeline = (objectTypeId) => http.post(`/api/pipelines/${objectTypeId}/run`, {}, { timeout: 120000 })

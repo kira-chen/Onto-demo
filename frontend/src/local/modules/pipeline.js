@@ -16,7 +16,7 @@ import { BizError, db } from '../db'
 import { route } from '../router'
 import { inScope } from '../shared/scope'
 import { isBlank, objectsOfType, propsOfType } from '../shared/repo'
-import { createProperty, updateType } from './modeling'
+import { createProperty, updateProperty, updateType } from './modeling'
 import { createTask, orderedTasks, runTask } from './sync'
 
 function typeOf(id) {
@@ -35,6 +35,35 @@ function lastRun(taskId) {
     .find('syncRun', (x) => x.taskId === taskId)
     .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))[0]
   return r ? { status: r.status, started_at: r.startedAt, error: r.errorMsg ?? null, stats: db.clone(r.stats) || {} } : null
+}
+
+/**
+ * 规则变了，已经拉过的行也要按新规则重新过一遍：清掉相关输入表的增量水位，下次运行整表重读。
+ * 不清的话增量只拉变化过的行——新取的列补不上值、新设的必填 / 类型检查碰不到老数据。
+ */
+function rereadTables(typeId, sourceSystemId = null) {
+  for (const k of db.find('syncTask', (x) => x.objectTypeId === typeId && (sourceSystemId == null || Number(x.sourceSystemId) === Number(sourceSystemId)))) {
+    db.update('syncTask', k.id, { lastWatermark: null })
+  }
+}
+
+/** 一列的写入规则（类型 / 格式统一 / 必填归管道），以及只读带出的本体侧规则（码表、值类型） */
+function columnView(p) {
+  const tc = p.transformConfig || {}
+  const vtId = p.valueTypeId ?? (p.sharedPropertyTypeId != null ? db.get('sharedPropertyType', p.sharedPropertyTypeId)?.valueTypeId : null)
+  return {
+    prop_id: p.id,
+    api_name: p.apiName,
+    display_name: p.displayName,
+    source_field: p.sourceField,
+    data_type: p.dataType,
+    required: p.isRequired === true,
+    unit_strip: Array.isArray(tc.unit_strip) ? tc.unit_strip : [],
+    date_format: tc.date_format ?? null,
+    codes: tc.code_map && typeof tc.code_map === 'object' ? Object.keys(tc.code_map).length : 0,
+    unknown_pass: tc.unknown_policy === 'PASS',
+    value_type: vtId != null ? db.get('valueType', vtId)?.displayName ?? null : null,
+  }
 }
 
 function counts(t) {
@@ -87,7 +116,7 @@ export function detail(id) {
       alias_fields: (cfg.alias_fields || []).map((a) => a.field),
       columns: props
         .filter((p) => p.mode === 'MATERIALIZED' && Number(p.sourceSystemId) === Number(k.sourceSystemId))
-        .map((p) => ({ prop_id: p.id, api_name: p.apiName, display_name: p.displayName, source_field: p.sourceField })),
+        .map(columnView),
       last_run: lastRun(k.id),
     }
   })
@@ -166,12 +195,34 @@ export function addColumn(id, body) {
   createProperty(t.id, {
     apiName,
     displayName: isBlank(body?.displayName) ? field : String(body.displayName),
-    dataType: 'STRING',
+    dataType: TYPES.includes(body?.dataType) ? body.dataType : 'STRING',
     mode: 'MATERIALIZED',
     sourceSystemId: k.sourceSystemId,
     sourceField: field,
     sortOrder: props.length + 1,
   })
+  rereadTables(t.id, k.sourceSystemId)
+  return detail(t.id)
+}
+
+const TYPES = ['STRING', 'INT', 'DECIMAL', 'MONEY', 'DATE', 'BOOL', 'ENUM']
+
+/**
+ * 改一列的写入规则：类型、剥掉的单位、日期格式、必填。码表与值类型是本体侧的含义，不在这里改（原样保留）。
+ */
+export function updateColumn(id, propId, body) {
+  const t = typeOf(id)
+  const p = db.mustGet('propertyDef', propId, '列不存在')
+  if (p.objectTypeId !== t.id || p.mode !== 'MATERIALIZED') throw new BizError('这一列不在这条管道里')
+  const dataType = TYPES.includes(body?.dataType) ? body.dataType : p.dataType
+  const tc = { ...(p.transformConfig || {}) }
+  const units = Array.isArray(body?.unitStrip) ? body.unitStrip.map((u) => String(u).trim()).filter(Boolean) : []
+  if (units.length && ['INT', 'DECIMAL', 'MONEY'].includes(dataType)) tc.unit_strip = units
+  else delete tc.unit_strip
+  if (!isBlank(body?.dateFormat) && dataType === 'DATE') tc.date_format = String(body.dateFormat).trim()
+  else delete tc.date_format
+  updateProperty(p.id, { dataType, isRequired: body?.required === true, transformConfig: Object.keys(tc).length ? tc : null })
+  rereadTables(t.id, p.sourceSystemId)
   return detail(t.id)
 }
 
@@ -197,4 +248,5 @@ route('GET', '/api/pipelines/:id', ({ params }) => detail(params.id))
 route('POST', '/api/pipelines/:id/inputs', ({ params, body }) => addInput(params.id, body))
 route('DELETE', '/api/pipelines/:id/inputs/:taskId', ({ params }) => removeInput(params.id, params.taskId))
 route('POST', '/api/pipelines/:id/columns', ({ params, body }) => addColumn(params.id, body))
+route('PUT', '/api/pipelines/:id/columns/:propId', ({ params, body }) => updateColumn(params.id, params.propId, body))
 route('POST', '/api/pipelines/:id/run', ({ params }) => run(params.id))

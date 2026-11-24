@@ -9,10 +9,17 @@ import { relativeTime } from '../utils/format'
 
 /**
  * 数据管道（2026-11-24，与本体映射拆开）：每类业务对象一条管道，讲清「多张源表怎么合成一行」——
- *   ① 输入表（主表的主键列 = 对象编号）→ ② 认人（其他表的行属于哪个对象）→ ③ 取哪些列 → ④ 合并结果。
- * 字段叫什么、类型、码表、关联在「业务对象」页（本体映射）里配，这里不碰。
+ *   ① 输入表（主表的主键列 = 对象编号）→ ② 认人（其他表的行属于哪个对象）→ ③ 取哪些列（含每列的写入规则）→ ④ 合并结果。
+ * 写入时起作用的规则在这里：类型、格式统一（剥单位 / 日期格式）、必填；非主表多行取共同值（不一致记数据问题）。
+ * 值的含义在「业务对象」页（本体映射）：字段名、码表、值类型、关联——这里只读带出。
  */
 const emit = defineEmits(['changed'])
+const props0 = defineProps({
+  /** 打开时先选中的业务对象（从「数据问题」跳过来） */
+  initialObject: { type: Number, default: null },
+  /** 打开时直接打开设置的列（属性 id） */
+  initialColumn: { type: Number, default: null },
+})
 const meta = useMetaStore()
 const scenarios = useScenarioStore()
 
@@ -25,6 +32,8 @@ const props = ref([])
 const tableMeta = ref({})
 
 const RUN_TEXT = { SUCCESS: '成功', FAILED: '失败', RUNNING: '进行中' }
+const TYPE_TEXT = { STRING: '文本', INT: '整数', DECIMAL: '小数', MONEY: '金额', DATE: '日期', BOOL: '是 / 否', ENUM: '码值' }
+const NUMERIC = ['INT', 'DECIMAL', 'MONEY']
 
 async function loadList() {
   list.value = (await api.listPipelines()) || []
@@ -67,7 +76,12 @@ onMounted(async () => {
     tableMeta.value = {}
   }
   await loadList()
+  if (props0.initialObject && list.value.some((x) => x.id === props0.initialObject)) selectedId.value = props0.initialObject
   await loadDetail()
+  if (props0.initialColumn) {
+    const c = pl.value?.inputs.flatMap((i) => i.columns.map((x) => ({ ...x, input: i }))).find((x) => x.prop_id === props0.initialColumn)
+    if (c) openRule(c.input, c)
+  }
 })
 
 const tableOf = (sys, coll) => tableMeta.value[`${sys}_${coll}`]
@@ -178,11 +192,50 @@ async function saveIdentity() {
 }
 
 /* ---------------- ③ 取哪些列 ---------------- */
+/** 列标签上的规则摘要：类型 + 剥单位 + 必填（文本且无规则时不显示） */
+function ruleSummary(c) {
+  const parts = []
+  if (c.data_type !== 'STRING') parts.push(TYPE_TEXT[c.data_type] || c.data_type)
+  if (c.unit_strip.length) parts.push('剥 ' + c.unit_strip.join(' '))
+  if (c.required) parts.push('必填')
+  return parts.join(' · ')
+}
+
+const ruleDialog = ref(false)
+const ruleSaving = ref(false)
+const ruleForm = reactive({ input: null, col: null, dataType: 'STRING', units: '', dateFormat: '', required: false })
+function openRule(i, c) {
+  Object.assign(ruleForm, { input: i, col: c, dataType: c.data_type, units: c.unit_strip.join(', '), dateFormat: c.date_format || '', required: c.required })
+  ruleDialog.value = true
+}
+async function saveRule() {
+  ruleSaving.value = true
+  try {
+    await api.updatePipelineColumn(selectedId.value, ruleForm.col.prop_id, {
+      dataType: ruleForm.dataType,
+      unitStrip: ruleForm.units.split(/[,，\s]+/).filter(Boolean),
+      dateFormat: ruleForm.dateFormat,
+      required: ruleForm.required,
+    })
+    ruleDialog.value = false
+    ElMessage.success('已保存，对象回到草稿，启用后运行管道生效')
+    await refresh()
+    await meta.loadObjectTypes()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    ruleSaving.value = false
+  }
+}
+const ontologyLink = computed(() =>
+  ruleForm.col ? { path: `/scenarios/${scenarios.current}/objects`, query: { objectTypeId: selectedId.value, propertyId: ruleForm.col.prop_id } } : '/'
+)
+
 const colDialog = ref(false)
-const colForm = reactive({ input: null, sourceField: '', displayName: '' })
+const colForm = reactive({ input: null, sourceField: '', displayName: '', dataType: 'STRING' })
 const colFields = ref([])
 async function openColumn(i) {
-  Object.assign(colForm, { input: i, sourceField: '', displayName: '' })
+  Object.assign(colForm, { input: i, sourceField: '', displayName: '', dataType: 'STRING' })
   const cols = (await api.listCollections(i.system.id)) || []
   const taken = new Set(i.columns.map((c) => c.source_field))
   colFields.value = (cols.find((c) => c.name === i.collection)?.fields || []).filter((f) => !taken.has(f))
@@ -194,7 +247,7 @@ function onColField() {
 async function saveColumn() {
   if (!colForm.sourceField) return ElMessage.warning('选一列')
   try {
-    await api.addPipelineColumn(selectedId.value, { taskId: colForm.input.task_id, sourceField: colForm.sourceField, displayName: colForm.displayName })
+    await api.addPipelineColumn(selectedId.value, { taskId: colForm.input.task_id, sourceField: colForm.sourceField, displayName: colForm.displayName, dataType: colForm.dataType })
     colDialog.value = false
     ElMessage.success('已加入，对象回到草稿，启用后运行管道就有值了')
     await refresh()
@@ -279,6 +332,7 @@ function cell(v) {
           <div v-for="i in others" :key="i.task_id" class="rule-line">
             <el-tag size="small" effect="plain">{{ i.system.name }}</el-tag>
             {{ tableTitle(i.system.code, i.collection) }} 按 <code>{{ i.record_key_field }}</code> 认：先查叫法对照，查不到再按下面的规则
+            <span v-if="i.columns.length" class="dim">；同一个{{ pl.object_type.display_name }}有多行时，各行取值一致才写入，不一致记数据问题</span>
           </div>
           <div v-if="others.length" class="rules">
             <template v-if="!identityEditing">
@@ -324,14 +378,15 @@ function cell(v) {
 
       <!-- ③ 取哪些列 -->
       <section class="step">
-        <div class="step-head"><span class="no">3</span><span class="step-title">取哪些列</span><span class="step-sub">每张表各出几列，按对象编号合到同一行</span></div>
+        <div class="step-head"><span class="no">3</span><span class="step-title">取哪些列</span><span class="step-sub">每张表各出几列，按对象编号合到同一行；点一列设置它的类型、格式和必填</span></div>
         <div v-for="i in pl.inputs" :key="i.task_id" class="cols-row">
           <div class="cols-table">{{ tableTitle(i.system.code, i.collection) }}</div>
           <div class="cols">
             <span v-if="i.main" class="col-chip pk-chip" title="主表的这一列是对象编号"><code>{{ pl.key.field }}</code> → 编号 <span class="pk-tag">主键</span></span>
-            <span v-for="c in i.columns" :key="c.prop_id" class="col-chip">
+            <span v-for="c in i.columns" :key="c.prop_id" class="col-chip clickable" title="点开设置写入规则" @click="openRule(i, c)">
               <code>{{ c.source_field }}</code> → {{ c.display_name }}
-              <a href="#" class="x" title="不取这一列" @click.prevent="removeColumn(c)">×</a>
+              <span v-if="ruleSummary(c)" class="rule-sum">{{ ruleSummary(c) }}</span>
+              <a href="#" class="x" title="不取这一列" @click.prevent.stop="removeColumn(c)">×</a>
             </span>
             <span v-if="!i.columns.length" class="dim">不取列，只用来认人</span>
             <a href="#" class="link small" @click.prevent="openColumn(i)">+ 取一列</a>
@@ -395,6 +450,39 @@ function cell(v) {
       </template>
     </el-dialog>
 
+    <!-- 一列的写入规则 -->
+    <el-dialog v-model="ruleDialog" :title="ruleForm.col ? `${ruleForm.col.source_field} → ${ruleForm.col.display_name}` : ''" width="480px">
+      <el-form v-if="ruleForm.col" label-width="90px">
+        <el-form-item label="来自">{{ tableTitle(ruleForm.input.system.code, ruleForm.input.collection) }} · {{ ruleForm.col.source_field }}</el-form-item>
+        <el-form-item label="类型">
+          <el-select v-model="ruleForm.dataType" style="width: 100%">
+            <el-option v-for="(t, k) in TYPE_TEXT" :key="k" :label="t" :value="k" />
+          </el-select>
+          <div class="dim small">转不成这个类型的值不写入，记一条数据问题</div>
+        </el-form-item>
+        <el-form-item v-if="NUMERIC.includes(ruleForm.dataType)" label="剥掉单位">
+          <el-input v-model="ruleForm.units" placeholder="如 h, 元（多个用逗号分隔）" />
+        </el-form-item>
+        <el-form-item v-if="ruleForm.dataType === 'DATE'" label="日期格式">
+          <el-input v-model="ruleForm.dateFormat" placeholder="不填自动识别常见写法；特殊写法填如 dd-MM-yyyy" />
+        </el-form-item>
+        <el-form-item label="必填">
+          <el-switch v-model="ruleForm.required" />
+          <span class="dim small sw-hint">为空时记一条数据问题</span>
+        </el-form-item>
+        <el-form-item v-if="ruleForm.dataType === 'ENUM'" label="码表">
+          <span class="dim">{{ ruleForm.col.codes }} 个码，码表外的值{{ ruleForm.col.unknown_pass ? '直接放行' : '记数据问题' }}。码值代表什么在<router-link :to="ontologyLink" class="link">业务对象</router-link>里维护</span>
+        </el-form-item>
+        <el-form-item v-if="ruleForm.col.value_type" label="值类型">
+          <span class="dim">按「{{ ruleForm.col.value_type }}」校验，不符合的记数据问题；在业务对象里维护</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="ruleDialog = false">取消</el-button>
+        <el-button type="primary" :loading="ruleSaving" @click="saveRule">保存</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 取一列 -->
     <el-dialog v-model="colDialog" title="取一列" width="440px">
       <el-form v-if="colForm.input" label-width="90px">
@@ -406,6 +494,11 @@ function cell(v) {
         </el-form-item>
         <el-form-item label="叫什么">
           <el-input v-model="colForm.displayName" placeholder="在业务对象上的字段名" />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-select v-model="colForm.dataType" style="width: 100%">
+            <el-option v-for="(t, k) in TYPE_TEXT" :key="k" :label="t" :value="k" />
+          </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -628,6 +721,20 @@ function cell(v) {
   font-size: 11px;
   line-height: 16px;
   font-weight: var(--fw-medium);
+}
+.col-chip.clickable {
+  cursor: pointer;
+}
+.col-chip.clickable:hover {
+  background: var(--bg-hover);
+}
+.rule-sum {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--c-text-faint);
+}
+.sw-hint {
+  margin-left: var(--space-2);
 }
 .col-chip .x {
   margin-left: 4px;
