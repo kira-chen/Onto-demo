@@ -9,7 +9,8 @@ import { relativeTime } from '../utils/format'
 
 /**
  * 数据管道（2026-11-24，与本体映射拆开）：每类业务对象一条管道，讲清「多张源表怎么合成一行」——
- *   ① 输入表（主表的主键列 = 对象编号）→ ② 认人（其他表的行属于哪个对象）→ ③ 取哪些列（含每列的写入规则）→ ④ 合并结果。
+ *   ① 输入表（主表的主键列 = 对象编号）→ ② 取列与清洗（每列的写入规则）→ ③ 认人（其他表的行属于哪个对象）→ ④ 合并结果。
+ * 顺序与引擎一致：先清洗（认人用的列为空的行就此停下），再认人，认不出的进「认人」页签等人选，最后按编号合成一行。
  * 写入时起作用的规则在这里：类型、格式统一（剥单位 / 日期格式）、必填；非主表多行取共同值（不一致记数据问题）。
  * 值的含义在「业务对象」页（本体映射）：字段名、码表、值类型、关联——这里只读带出。
  */
@@ -294,7 +295,7 @@ function cell(v) {
         <el-tag size="small" :type="pl.object_type.status === 'ACTIVE' ? 'success' : 'info'" effect="plain">{{ pl.object_type.status === 'ACTIVE' ? '已启用' : '草稿' }}</el-tag>
         <span class="pl-counts">
           {{ pl.counts.objects }} 个对象
-          <router-link v-if="pl.counts.pending" to="/identity"> · {{ pl.counts.pending }} 条待确认</router-link>
+          <router-link v-if="pl.counts.pending" :to="{ path: '/sync', query: { tab: 'identity' } }"> · {{ pl.counts.pending }} 条待确认</router-link>
           <span v-if="pl.counts.issues"> · {{ pl.counts.issues }} 个数据问题</span>
         </span>
         <el-button type="primary" size="small" class="run-btn" :loading="running" :disabled="!pl.inputs.length" @click="runIt">运行这条管道</el-button>
@@ -320,9 +321,28 @@ function cell(v) {
         </div>
       </section>
 
-      <!-- ② 认人 -->
+      <!-- ② 取列与清洗（清洗在认人之前） -->
       <section class="step">
-        <div class="step-head"><span class="no">2</span><span class="step-title">认人</span><span class="step-sub">每张表的每一行，属于哪个{{ pl.object_type.display_name }}</span></div>
+        <div class="step-head"><span class="no">2</span><span class="step-title">取列与清洗</span><span class="step-sub">每张表取哪几列；点一列设置类型、格式、必填，不合规的值不写入、记数据问题</span></div>
+        <div v-for="i in pl.inputs" :key="i.task_id" class="cols-row">
+          <div class="cols-table">{{ tableTitle(i.system.code, i.collection) }}</div>
+          <div class="cols">
+            <span v-if="i.main" class="col-chip pk-chip" title="主表的这一列是对象编号"><code>{{ pl.key.field }}</code> → 编号 <span class="pk-tag">主键</span></span>
+            <span v-for="c in i.columns" :key="c.prop_id" class="col-chip clickable" title="点开设置写入规则" @click="openRule(i, c)">
+              <code>{{ c.source_field }}</code> → {{ c.display_name }}
+              <span v-if="ruleSummary(c)" class="rule-sum">{{ ruleSummary(c) }}</span>
+              <a href="#" class="x" title="不取这一列" @click.prevent.stop="removeColumn(c)">×</a>
+            </span>
+            <span v-if="!i.columns.length" class="dim">不取列，只用来认人</span>
+            <a href="#" class="link small" @click.prevent="openColumn(i)">+ 取一列</a>
+          </div>
+        </div>
+        <div v-if="pl.orphan_columns.length" class="dim small">另有 {{ pl.orphan_columns.length }} 个字段的来源系统没有接入管道：{{ pl.orphan_columns.map((c) => c.display_name).join('、') }}</div>
+      </section>
+
+      <!-- ③ 认人 -->
+      <section class="step">
+        <div class="step-head"><span class="no">3</span><span class="step-title">认人</span><span class="step-sub">每张表的每一行属于哪个{{ pl.object_type.display_name }}；认人用的列为空的行停在清洗，记数据问题</span></div>
         <div v-if="!main" class="dim">先加一张主表，它的主键列会成为对象编号。</div>
         <template v-else>
           <div class="rule-line">
@@ -339,7 +359,7 @@ function cell(v) {
               <ul v-if="identityText.length">
                 <li v-for="(t, k) in identityText" :key="k">{{ t }}</li>
               </ul>
-              <div v-else class="dim">还没设规则：认不出的行都会进「身份合并 · 待确认」，由人来认。</div>
+              <div v-else class="dim">还没设规则：认不出的行都会进「认人」页签的待确认，由人来认。</div>
               <a href="#" class="link" @click.prevent="identityEditing = true">修改规则</a>
             </template>
             <el-form v-else label-width="96px" class="rule-form">
@@ -374,25 +394,6 @@ function cell(v) {
             </el-form>
           </div>
         </template>
-      </section>
-
-      <!-- ③ 取哪些列 -->
-      <section class="step">
-        <div class="step-head"><span class="no">3</span><span class="step-title">取哪些列</span><span class="step-sub">每张表各出几列，按对象编号合到同一行；点一列设置它的类型、格式和必填</span></div>
-        <div v-for="i in pl.inputs" :key="i.task_id" class="cols-row">
-          <div class="cols-table">{{ tableTitle(i.system.code, i.collection) }}</div>
-          <div class="cols">
-            <span v-if="i.main" class="col-chip pk-chip" title="主表的这一列是对象编号"><code>{{ pl.key.field }}</code> → 编号 <span class="pk-tag">主键</span></span>
-            <span v-for="c in i.columns" :key="c.prop_id" class="col-chip clickable" title="点开设置写入规则" @click="openRule(i, c)">
-              <code>{{ c.source_field }}</code> → {{ c.display_name }}
-              <span v-if="ruleSummary(c)" class="rule-sum">{{ ruleSummary(c) }}</span>
-              <a href="#" class="x" title="不取这一列" @click.prevent.stop="removeColumn(c)">×</a>
-            </span>
-            <span v-if="!i.columns.length" class="dim">不取列，只用来认人</span>
-            <a href="#" class="link small" @click.prevent="openColumn(i)">+ 取一列</a>
-          </div>
-        </div>
-        <div v-if="pl.orphan_columns.length" class="dim small">另有 {{ pl.orphan_columns.length }} 个字段的来源系统没有接入管道：{{ pl.orphan_columns.map((c) => c.display_name).join('、') }}</div>
       </section>
 
       <!-- ④ 合并结果 -->

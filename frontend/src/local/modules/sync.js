@@ -207,10 +207,19 @@ function doRun(task, type, source, c) {
   c.watermarkTo = maxSeen
   /** 本轮写入过的对象（非主表多行取值要对它们重新核对） */
   const touched = new Set()
+  const rowKeyField = db.mock.keyField(source.code, collection)
 
   for (const record of records) {
     c.fetched++
-    const recordKey = sv(record[recordKeyField])
+    // 0. 清洗在认人之前：认人用的列先去掉首尾空白；为空就认不了，整行停在这一步、记数据问题，不进待确认
+    const rawKey = record[recordKeyField]
+    const recordKey = rawKey == null ? '' : String(rawKey).trim()
+    const rowId = sv(rowKeyField == null ? null : record[rowKeyField])
+    if (recordKey === '') {
+      if (openKeyMissing(type, collection, recordKeyField, rowId)) c.dqAlerts++
+      continue
+    }
+    closeKeyMissing(type, collection, rowId)
 
     // 1. 身份归户
     const hit = findAlias(type.id, source.code, recordKey)
@@ -527,6 +536,26 @@ function openAlert(propId, ontologyId, rawValue, rule) {
   return true
 }
 
+/**
+ * 「认人用的列为空」：这一行认不出是谁、也不知道属于哪个字段，挂在对象类型上（propertyDefId 为空），
+ * rawValue 记源表行号，sourceCollection / sourceField 记是哪张表的哪一列。同一行不重复记；源系统补上后下次拉到这一行自动关闭。
+ */
+function openKeyMissing(type, collection, field, rowId) {
+  const exists = db.findOne(
+    'dqAlert',
+    (a) => a.rule === 'KEY_MISSING' && a.status === 'OPEN' && idEq(a.objectTypeId, type.id) && a.sourceCollection === collection && a.rawValue === rowId
+  )
+  if (exists) return false
+  db.insert('dqAlert', { propertyDefId: null, objectTypeId: type.id, sourceCollection: collection, sourceField: field, ontologyId: null, rawValue: rowId, rule: 'KEY_MISSING', status: 'OPEN', resolvedAt: null })
+  return true
+}
+
+function closeKeyMissing(type, collection, rowId) {
+  for (const a of db.find('dqAlert', (x) => x.rule === 'KEY_MISSING' && x.status === 'OPEN' && idEq(x.objectTypeId, type.id) && x.sourceCollection === collection && x.rawValue === rowId)) {
+    db.update('dqAlert', a.id, { status: 'RESOLVED', resolvedAt: now() })
+  }
+}
+
 /** 同步拿到合格值后，自动核销该字段该对象此前的类型/必填工单（未知码值仍走人工核销通道） */
 function autoResolve(propId, ontologyId) {
   for (const a of openAlertsOf(propId, ontologyId)) {
@@ -762,13 +791,18 @@ export function listDqAlerts(status) {
     const row = {}
     row.id = a.id
     row.property_def_id = a.propertyDefId
-    const p = db.get('propertyDef', a.propertyDefId)
+    const p = a.propertyDefId == null ? null : db.get('propertyDef', a.propertyDefId)
     if (p) {
       row.property = { api_name: p.apiName, display_name: p.displayName }
       row.object_type_id = p.objectTypeId
-      const t = db.get('objectTypeDef', p.objectTypeId)
-      if (t) row.object_type = { api_name: t.apiName, display_name: t.displayName }
+    } else if (a.rule === 'KEY_MISSING') {
+      // 认人用的列为空：没有对应字段，显示源表的哪一列、哪一行
+      row.property = { api_name: a.sourceField, display_name: '认人用的列' }
+      row.object_type_id = a.objectTypeId
+      row.source_row = `${a.sourceCollection} · ${a.rawValue}`
     }
+    const t = row.object_type_id == null ? null : db.get('objectTypeDef', row.object_type_id)
+    if (t) row.object_type = { api_name: t.apiName, display_name: t.displayName }
     row.ontology_id = a.ontologyId
     row.raw_value = a.rawValue ?? null
     row.rule = a.rule
@@ -786,8 +820,13 @@ export function listDqAlerts(status) {
  */
 export function replayDqAlert(alertId) {
   const alert = db.mustGet('dqAlert', alertId, '告警不存在: ' + alertId)
-  const prop = db.mustGet('propertyDef', alert.propertyDefId, '告警关联属性已删除')
   const r = {}
+  if (alert.rule === 'KEY_MISSING') {
+    r.resolved = false
+    r.message = '这类问题不用手动核销：源系统给这一行补上认人用的列后，下次运行管道自动关闭。'
+    return r
+  }
+  const prop = db.mustGet('propertyDef', alert.propertyDefId, '告警关联属性已删除')
   if (alert.rule === 'TYPE_ERROR' || alert.rule === 'REQUIRED_MISSING' || alert.rule === 'CONSTRAINT_VIOLATION') {
     r.resolved = false
     r.message =
@@ -795,7 +834,7 @@ export function replayDqAlert(alertId) {
       '重新同步一次，值合格了会自动核销。'
     return r
   }
-  if (alert.rule === 'MULTI_VALUE') {
+  if (alert.rule === 'MULTI_VALUE' || alert.rule === 'KEY_MISSING') {
     r.resolved = false
     r.message = '这类问题不用手动核销：源系统里这些行改成一致后，下次运行管道会自动写入并关闭。'
     return r
@@ -844,5 +883,9 @@ route('GET', '/api/virtual-fetch-logs', ({ scope }) =>
         .slice(0, 50)
         .map((r) => db.clone(r))
 )
-route('GET', '/api/dq-alerts', ({ query, scope }) => listDqAlerts(query.status == null ? null : String(query.status)).filter((a) => inScope.propertyId(scope, a.property_def_id)))
+route('GET', '/api/dq-alerts', ({ query, scope }) =>
+  listDqAlerts(query.status == null ? null : String(query.status)).filter((a) =>
+    a.property_def_id == null ? inScope.typeId(scope, a.object_type_id) : inScope.propertyId(scope, a.property_def_id)
+  )
+)
 route('POST', '/api/dq-alerts/:id/replay', ({ params }) => replayDqAlert(params.id))

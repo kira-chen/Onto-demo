@@ -71,7 +71,7 @@ function counts(t) {
   return {
     objects: db.count('ontObject', (o) => o.objectTypeId === t.id),
     pending: db.count('aliasCandidate', (c) => c.objectTypeId === t.id && c.status === 'PENDING'),
-    issues: db.count('dqAlert', (a) => propIds.has(a.propertyDefId) && a.status === 'OPEN'),
+    issues: db.count('dqAlert', (a) => a.status === 'OPEN' && (propIds.has(a.propertyDefId) || (a.propertyDefId == null && a.objectTypeId === t.id))),
   }
 }
 

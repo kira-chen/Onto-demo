@@ -17,11 +17,8 @@ const routes = [
       return code ? { path: `/scenarios/${code}/objects`, query: to.query } : '/'
     },
   },
-  {
-    path: '/identity',
-    component: () => import('../views/IdentityView.vue'),
-    meta: { title: '身份合并', subtitle: '同一个客户在不同系统里编号和叫法不同，这里把它们认成同一个' },
-  },
+  // 身份合并 2026-11-24 收进「数据管道 · 认人」页签（管道第 ③ 步认不出的行在那里处理），旧地址转过去
+  { path: '/identity', redirect: { path: '/sync', query: { tab: 'identity' } } },
   {
     path: '/objects',
     component: () => import('../views/ObjectBrowserView.vue'),
@@ -37,7 +34,7 @@ const routes = [
   {
     path: '/sync',
     component: () => import('../views/SyncMonitorView.vue'),
-    meta: { title: '数据管道', subtitle: '各业务系统的源表怎么合成一行一个业务对象：输入表 → 认人 → 取哪些列 → 合并结果' },
+    meta: { title: '数据管道', subtitle: '各业务系统的源表怎么合成一行一个业务对象：输入表 → 取列与清洗 → 认人 → 合并结果' },
   },
   {
     path: '/functions',

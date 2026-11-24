@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
 import PipelinePanel from '../components/PipelinePanel.vue'
+import IdentityView from './IdentityView.vue'
 import { relativeTime } from '../utils/format'
 import { getSyncState, onSyncState, runOnce, setEnabled, SYNC_INTERVAL_MS } from '../local/scheduler'
 
@@ -12,16 +13,28 @@ const router = useRouter()
 const route = useRoute()
 
 /**
- * 数据管道（2026-11-24 由「数据接入」改名，与本体映射拆开）：两个页签——管道（每类业务对象一条：输入表 → 认人 → 取哪些列 → 合并结果，
- * 见 components/PipelinePanel.vue）→ 数据问题。顶部是全局同步（自动 / 立即全部同步 / 整表重拉）。当前页签记在地址栏 ?tab=。
+ * 数据管道（2026-11-24 由「数据接入」改名，与本体映射拆开）：三个页签按管道的步骤排——
+ *   管道（每类业务对象一条：输入表 → 取列与清洗 → 认人 → 合并结果，见 components/PipelinePanel.vue）
+ *   → 认人（认不出是谁的行，等人选；原「身份合并」页，2026-11-24 收进来）
+ *   → 数据问题（字段值不合规、认人用的列为空、多行取值不一致）。
+ * 顶部是全局同步（自动 / 立即全部同步 / 整表重拉）。当前页签记在地址栏 ?tab=。
  * 源数据在「场景信息 → 源数据」（/scenarios/:code/sources）。
  */
-const TABS = ['sync', 'issues']
+const TABS = ['sync', 'identity', 'issues']
 const tab = ref(TABS.includes(route.query.tab) ? route.query.tab : 'sync')
 watch(tab, (t) => {
   if (route.query.tab !== t) router.replace({ query: { tab: t } })
 })
 const openAlertCount = computed(() => alerts.value.filter((a) => a.status === 'OPEN').length)
+/** 认人页签上的待确认数 */
+const pendingCount = ref(0)
+async function loadPending() {
+  try {
+    pendingCount.value = ((await api.identityCandidates()) || []).length
+  } catch {
+    /* 取不到不影响页面 */
+  }
+}
 const meta = useMetaStore()
 const panel = ref(null)
 
@@ -97,6 +110,7 @@ const RULE_TEXT = {
   TYPE_ERROR: '格式不对',
   CONSTRAINT_VIOLATION: '不符合值类型约束',
   MULTI_VALUE: '多行取值不一致',
+  KEY_MISSING: '认人用的列为空，这一行没进认人',
 }
 
 /**
@@ -110,6 +124,7 @@ function goColumnRule(row) {
 onMounted(async () => {
   if (!meta.objectTypes.length) await meta.loadObjectTypes().catch(() => {})
   loadAlerts()
+  loadPending()
   // 自动同步在后台跑，跑完刷新本页数据
   let lastSeen = syncState.value.lastRunAt
   unsubscribe = onSyncState((next) => {
@@ -118,6 +133,7 @@ onMounted(async () => {
       lastSeen = next.lastRunAt
       panel.value?.refresh()
       loadAlerts()
+      loadPending()
       meta.bump()
     }
   })
@@ -194,7 +210,7 @@ async function replay(row) {
               <template v-if="(lastSummary.stats.fetched ?? 0) === 0">，扫描 {{ lastSummary.stats.scanned ?? 0 }} 条，没有新增或变化</template>
               <template v-else>
                 ，{{ lastSummary.stats.fetched }} 条有变化，写入 {{ lastSummary.stats.upserted }} 条
-                <template v-if="lastSummary.stats.unmatched_to_candidates">，<router-link to="/identity">{{ lastSummary.stats.unmatched_to_candidates }} 条待确认 →</router-link></template>
+                <template v-if="lastSummary.stats.unmatched_to_candidates">，<a href="#" @click.prevent="tab = 'identity'">{{ lastSummary.stats.unmatched_to_candidates }} 条待确认 →</a></template>
                 <template v-if="lastSummary.stats.dq_alerts">，{{ lastSummary.stats.dq_alerts }} 条数据问题</template>
               </template>
             </template>
@@ -208,12 +224,16 @@ async function replay(row) {
 
       </el-tab-pane>
 
+      <el-tab-pane :label="pendingCount ? `认人（${pendingCount}）` : '认人'" name="identity">
+        <IdentityView v-if="tab === 'identity'" @changed="loadPending" />
+      </el-tab-pane>
+
       <el-tab-pane :label="alertFilter === 'OPEN' && openAlertCount ? `数据问题（${openAlertCount}）` : '数据问题'" name="issues">
     <!-- DQ 告警 -->
     <el-card shadow="never" class="block">
       <template #header>
         <div class="card-head">
-          <span>数据问题（同步时发现的异常，不悄悄放过，都记在这里等人处理）</span>
+          <span>数据问题：字段值不合规、认人用的列为空、同一对象多行取值不一致</span>
           <el-radio-group v-model="alertFilter" size="small" @change="loadAlerts">
             <el-radio-button value="OPEN">只看待处理</el-radio-button>
             <el-radio-button value="ALL">全部</el-radio-button>
@@ -230,9 +250,10 @@ async function replay(row) {
             <code class="dim">{{ row.property?.api_name }}</code>
           </template>
         </el-table-column>
-        <el-table-column prop="ontology_id" label="统一编号" width="130">
+        <el-table-column prop="ontology_id" label="编号" width="150">
           <template #default="{ row }">
-            <code>{{ row.ontology_id }}</code>
+            <code v-if="row.ontology_id">{{ row.ontology_id }}</code>
+            <span v-else-if="row.source_row" class="dim">源表行 {{ row.source_row }}</span>
           </template>
         </el-table-column>
         <el-table-column label="问题值" min-width="140" show-overflow-tooltip>

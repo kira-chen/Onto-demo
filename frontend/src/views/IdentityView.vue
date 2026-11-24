@@ -7,6 +7,9 @@ import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
 import { cellText } from '../utils/format'
 
+/** changed：待确认数变了（数据管道页「认人」页签上的数字跟着刷新） */
+const emit = defineEmits(['changed'])
+
 const meta = useMetaStore()
 
 const stats = ref([])
@@ -270,6 +273,7 @@ async function decideNew(cand) {
 /** 一条裁决完：移出队列、刷新统计与台账 */
 function afterDecided(cand) {
   candidates.value = candidates.value.filter((c) => c.id !== cand.id)
+  emit('changed')
   // 删掉当前这条后，光标原地即指向下一条；越界由 watch 兜底
   if (deferredIds.value.has(cand.id)) {
     const next = new Set(deferredIds.value)

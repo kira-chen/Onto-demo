@@ -117,6 +117,8 @@ export function deleteType(id) {
   db.remove('entityAlias', (x) => x.objectTypeId === tid)
   db.remove('aliasCandidate', (x) => x.objectTypeId === tid)
   db.remove('ontObject', (x) => x.objectTypeId === tid)
+  // 挂在对象类型上的数据问题（认人用的列为空）不随属性级联，单独清
+  db.remove('dqAlert', (a) => a.propertyDefId == null && a.objectTypeId === tid)
   const taskIds = new Set(db.find('syncTask', (x) => x.objectTypeId === tid).map((x) => x.id))
   db.remove('syncRun', (r) => taskIds.has(r.taskId))
   db.remove('syncTask', (x) => x.objectTypeId === tid)
