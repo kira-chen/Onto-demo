@@ -117,6 +117,20 @@ function sourceSummary(p) {
   return '—'
 }
 
+/** 字段表第一行固定是编号（主键）：值由数据管道的主表决定，本页只展示 */
+const tableRows = computed(() => {
+  const t = current.value
+  if (!t) return properties.value
+  const sys = t.pkSourceSystemId != null ? sourceMap.value[t.pkSourceSystemId]?.name : null
+  const pkText =
+    t.pkStrategy === 'BORROW' && t.pkSourceField
+      ? `主表 ${sys || '来源系统'} 的 ${t.pkSourceField}`
+      : t.pkStrategy === 'MINT'
+        ? `平台生成（前缀 ${t.pkPrefix || ''}）`
+        : '还没定：到数据管道加一张主表'
+  return [{ __pk: true, id: '__pk', displayName: '编号', pkText }, ...properties.value]
+})
+
 /** 本对象指出去的关联：字段 → 对方对象 */
 const outLinks = computed(() => links.value.filter((l) => l.fromObjectTypeId === selectedId.value))
 const linkByProp = computed(() => Object.fromEntries(outLinks.value.map((l) => [l.joinRule?.from_prop, l])))
@@ -289,19 +303,29 @@ async function saveWizard() {
           <span class="sec-sub">每个字段的值怎么来；来源表与列在<router-link to="/sync" class="sec-link">数据管道</router-link>里配</span>
           <el-button size="small" class="sec-btn" @click="openPropDialog(null)">新增字段</el-button>
         </div>
-        <el-table :data="properties" size="small" class="prop-table" @row-click="openPropDialog">
+        <el-table :data="tableRows" size="small" class="prop-table" @row-click="(row) => !row.__pk && openPropDialog(row)">
           <el-table-column label="字段" min-width="160">
-            <template #default="{ row }">{{ row.displayName }}</template>
+            <template #default="{ row }">
+              {{ row.displayName }}
+              <el-tag v-if="row.__pk" size="small" type="success" effect="dark" class="pk-tag">主键</el-tag>
+            </template>
           </el-table-column>
           <el-table-column label="数据从哪来" min-width="240" show-overflow-tooltip>
             <template #default="{ row }">
-              <el-tag size="small" :type="MODE_TAG[row.mode] || 'info'" class="mode-tag">{{ MODE_TEXT[row.mode] || row.mode }}</el-tag>
-              {{ sourceSummary(row) }}
+              <template v-if="row.__pk">
+                <el-tag size="small" :type="MODE_TAG.MATERIALIZED" class="mode-tag">数据管道</el-tag>
+                {{ row.pkText }}
+              </template>
+              <template v-else>
+                <el-tag size="small" :type="MODE_TAG[row.mode] || 'info'" class="mode-tag">{{ MODE_TEXT[row.mode] || row.mode }}</el-tag>
+                {{ sourceSummary(row) }}
+              </template>
             </template>
           </el-table-column>
           <el-table-column label="指向" min-width="150">
             <template #default="{ row }">
-              <span v-if="linkByProp[row.apiName]" class="link-to" @click.stop>
+              <span v-if="row.__pk" class="dim-text">—</span>
+              <span v-else-if="linkByProp[row.apiName]" class="link-to" @click.stop>
                 → {{ typeMap[linkByProp[row.apiName].toObjectTypeId]?.displayName }}
                 <a href="#" class="link-x" title="取消关联" @click.prevent="removeLink(linkByProp[row.apiName])">×</a>
               </span>
@@ -497,6 +521,12 @@ async function saveWizard() {
 }
 .prop-table :deep(tr) {
   cursor: pointer;
+}
+.pk-tag {
+  margin-left: 6px;
+}
+.dim-text {
+  color: var(--c-text-faint);
 }
 .mode-tag {
   margin-right: 6px;

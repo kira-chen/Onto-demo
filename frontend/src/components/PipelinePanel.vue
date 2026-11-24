@@ -328,6 +328,7 @@ function cell(v) {
         <div v-for="i in pl.inputs" :key="i.task_id" class="cols-row">
           <div class="cols-table">{{ tableTitle(i.system.code, i.collection) }}</div>
           <div class="cols">
+            <span v-if="i.main" class="col-chip pk-chip" title="主表的这一列是对象编号"><code>{{ pl.key.field }}</code> → 编号 <span class="pk-tag">主键</span></span>
             <span v-for="c in i.columns" :key="c.prop_id" class="col-chip">
               <code>{{ c.source_field }}</code> → {{ c.display_name }}
               <a href="#" class="x" title="不取这一列" @click.prevent="removeColumn(c)">×</a>
@@ -347,7 +348,10 @@ function cell(v) {
           <table class="grid">
             <thead>
               <tr>
-                <th>编号</th>
+                <th>
+                  <div>编号 <span class="pk-tag">主键</span></div>
+                  <div v-if="main" class="th-src">{{ tableTitle(main.system.code, main.collection) }} · {{ pl.key.field }}</div>
+                </th>
                 <th v-for="c in pl.preview.columns" :key="c.api_name">
                   <div>{{ c.display_name }}</div>
                   <div class="th-src">{{ tableTitle(c.sys_code, c.collection) }} · {{ c.source_field }}</div>
@@ -610,6 +614,20 @@ function cell(v) {
   border-radius: 10px;
   background: var(--bg-sunken);
   line-height: 24px;
+}
+.pk-chip {
+  background: var(--c-accent-fill);
+}
+.pk-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--c-accent);
+  color: var(--c-text-on-accent);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: var(--fw-medium);
 }
 .col-chip .x {
   margin-left: 4px;
