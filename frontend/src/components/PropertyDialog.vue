@@ -34,7 +34,8 @@ function emptyForm() {
     apiName: '',
     displayName: '',
     dataType: 'STRING',
-    mode: 'MATERIALIZED',
+    // 定时同步字段由「数据管道 · 取一列」产生（2026-11-24 拆分），这里新增默认实时获取
+    mode: 'VIRTUAL',
     sourceSystemId: null,
     sourceField: '',
     resolverConfig: { call: '', extract: '', cache_ttl_s: 60, on_error: 'LAST_KNOWN' },
@@ -48,15 +49,13 @@ function emptyForm() {
 }
 const form = reactive(emptyForm())
 
-// ---- 物化：collection / 字段 / 样例 ----
+// ---- 物化：所在表的样例（只用于码表编辑器汇总出现过的码值；来源选择在数据管道里） ----
 const collections = ref([])
 const collectionName = ref('')
 const collectionsLoading = ref(false)
 const currentCollection = computed(
   () => collections.value.find((c) => c.name === collectionName.value) || null
 )
-const fieldOptions = computed(() => currentCollection.value?.fields || [])
-const sampleRows = computed(() => (currentCollection.value?.sample || []).slice(0, 5))
 
 // ---- ENUM 码表编辑器 ----
 const codeRows = ref([]) // {code, value, observed}
@@ -411,10 +410,12 @@ async function save() {
           </el-form-item>
         </el-col>
       </el-row>
-      <el-form-item label="取数方式">
+      <el-form-item v-if="form.mode === 'MATERIALIZED'" label="取数方式">
+        <div class="mode-hint">数据管道提供：来自哪张表、哪一列，在「数据管道」里配</div>
+      </el-form-item>
+      <el-form-item v-else label="取数方式">
         <div class="mode-wrap">
           <el-radio-group v-model="form.mode">
-            <el-radio-button value="MATERIALIZED">定时同步</el-radio-button>
             <el-radio-button value="VIRTUAL">实时获取</el-radio-button>
             <el-radio-button value="DERIVED">自动计算</el-radio-button>
             <el-radio-button value="FUNCTION">函数算出</el-radio-button>
@@ -423,67 +424,6 @@ async function save() {
         </div>
       </el-form-item>
 
-      <!-- ============ 物化 ============ -->
-      <template v-if="form.mode === 'MATERIALIZED'">
-        <el-row :gutter="12">
-          <el-col :span="12">
-            <el-form-item label="选哪个系统" required>
-              <el-select
-                v-model="form.sourceSystemId"
-                placeholder="值从哪个系统来"
-                style="width: 100%"
-                @change="onSourceSystemChange"
-              >
-                <el-option v-for="s in sourceSystems" :key="s.id" :label="`${s.name}（${s.code}）`" :value="s.id" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="哪张数据表">
-              <el-select
-                v-model="collectionName"
-                :loading="collectionsLoading"
-                placeholder="选一张数据表"
-                style="width: 100%"
-              >
-                <el-option
-                  v-for="c in collections"
-                  :key="c.name"
-                  :label="`${c.name}（${c.total} 条）`"
-                  :value="c.name"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-row :gutter="12">
-          <el-col :span="12">
-            <el-form-item label="对应哪个字段" required>
-              <el-select v-model="form.sourceField" placeholder="选择表里的字段" filterable style="width: 100%">
-                <el-option v-for="f in fieldOptions" :key="f" :label="f" :value="f" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-form-item v-if="sampleRows.length" label="样例数据">
-          <div class="sample-box">
-            <div class="sample-title">来源系统里的真实数据长这样：</div>
-            <el-table :data="sampleRows" size="small" border max-height="180">
-              <el-table-column
-                v-for="f in fieldOptions"
-                :key="f"
-                :label="f"
-                min-width="100"
-                show-overflow-tooltip
-              >
-                <template #default="{ row }">
-                  <span :class="{ 'field-hit': f === form.sourceField }">{{ cellText(row[f]) }}</span>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-        </el-form-item>
-      </template>
 
       <!-- ============ 虚拟 ============ -->
       <template v-if="form.mode === 'VIRTUAL'">
@@ -656,18 +596,6 @@ async function save() {
   font-size: var(--fs-xs);
   color: var(--c-text-muted);
   line-height: 1.5;
-}
-.sample-box {
-  width: 100%;
-}
-.sample-title {
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-  margin-bottom: var(--space-1);
-}
-.field-hit {
-  color: var(--c-accent);
-  font-weight: var(--fw-semibold);
 }
 .test-line {
   display: flex;

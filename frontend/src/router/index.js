@@ -37,7 +37,7 @@ const routes = [
   {
     path: '/sync',
     component: () => import('../views/SyncMonitorView.vue'),
-    meta: { title: '数据接入', subtitle: '源数据怎么同步进来、同步时发现了哪些问题' },
+    meta: { title: '数据管道', subtitle: '各业务系统的源表怎么合成一行一个业务对象：输入表 → 认人 → 取哪些列 → 合并结果' },
   },
   {
     path: '/functions',

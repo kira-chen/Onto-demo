@@ -8,18 +8,17 @@ import { MODE_TAG, pascalSuggest } from '../utils/format'
 import PropertyDialog from '../components/PropertyDialog.vue'
 
 // 取数方式 / 状态的通俗叫法（仅展示用）
-const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
+const MODE_TEXT = { MATERIALIZED: '数据管道', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
 const STATUS_TEXT = { ACTIVE: '已启用', DRAFT: '草稿' }
 
 const route = useRoute()
 const meta = useMetaStore()
 
 /**
- * 业务对象页（2026-11-24 简化）：一个对象只讲三件事——
- *   ① 字段：每个字段的数据从哪来（指向别的对象的字段直接标「→ 对方」，关联并入字段表，不再单列页签）；
- *   ② 被哪些对象指向（入边关联，一行列出）；
- *   ③ 怎么认出同一个（归户规则，只在对象从多个系统取数时显示，默认一句话，点「修改」展开）。
- * 英文标识、类型、必填、删除等附属信息不在主界面展示（编辑字段弹窗里仍有）。
+ * 业务对象页 = 本体映射（2026-11-24 与数据管道拆开）：只管对象有哪些字段、怎么取值、指向谁。
+ *   ① 字段：管道提供的字段只标「数据管道提供」，来源表、列、编号、认人规则都在「数据管道」里配；
+ *     本页可新增的是实时获取 / 自动计算 / 函数算出这类不经管道的字段；指向别的对象的字段标「→ 对方」；
+ *   ② 被哪些对象指向（入边关联，一行列出）。
  */
 
 const typesLoading = ref(false)
@@ -28,10 +27,8 @@ const detailLoading = ref(false)
 
 const properties = ref([])
 const links = ref([])
-const tasks = ref([])
 /** 函数 apiName → 中文名（「函数算出」的字段显示用） */
 const fnNames = ref({})
-const identityEditing = ref(false)
 const publishProblems = ref([])
 const publishing = ref(false)
 
@@ -49,35 +46,16 @@ const linkDialogVisible = ref(false)
 const linkSaving = ref(false)
 const linkForm = reactive({ toObjectTypeId: null, fromProp: '', via: 'direct', aliasSystem: '' })
 
-// ---- 主键策略 ----
-// 归户规则：靠哪些字段把多个源系统里的记录认成同一个实体（语义层事实，挂在对象类型上）
-const identityForm = reactive({ strong: [], fuzzy: { prop: '', field: '', threshold: 0.6 } })
-const identitySaving = ref(false)
 
 // ---- 新建向导 ----
 const wizardVisible = ref(false)
 const wizardSaving = ref(false)
 const wizardApiTouched = ref(false)
-const wizardCollections = ref([])
-const wizard = reactive({
-  displayName: '',
-  apiName: '',
-  pkStrategy: 'BORROW',
-  pkSourceSystemId: null,
-  pkSourceField: '',
-  pkPrefix: '',
-  description: '',
-})
+const wizard = reactive({ displayName: '', apiName: '', description: '' })
 watch(
   () => wizard.displayName,
   (v) => {
     if (!wizardApiTouched.value) wizard.apiName = pascalSuggest(v)
-  }
-)
-watch(
-  () => wizard.pkSourceSystemId,
-  async (id) => {
-    wizardCollections.value = id ? await api.listCollections(id).catch(() => []) : []
   }
 )
 
@@ -114,17 +92,14 @@ async function loadDetail() {
   if (!selectedId.value) return
   detailLoading.value = true
   try {
-    const [props, lks, tks, fns] = await Promise.all([
+    const [props, lks, fns] = await Promise.all([
       api.listProperties(selectedId.value),
       api.listLinks(selectedId.value),
-      api.listSyncTasks(),
       api.listFunctions().catch(() => []),
     ])
     fnNames.value = Object.fromEntries((fns || []).map((f) => [f.api_name, f.display_name]))
     properties.value = props || []
     links.value = lks || []
-    tasks.value = (tks || []).filter((t) => t.object_type_id === selectedId.value)
-    syncPkForm()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -132,62 +107,10 @@ async function loadDetail() {
   }
 }
 
-function syncPkForm() {
-  if (!current.value) return
-  syncIdentityForm()
-}
-
-/** 头部只读展示的编号规则（建完不再改：主键策略是契约级改动，demo 里没有改它的场景） */
-function pkSummary(t) {
-  if (!t) return ''
-  if (t.pkStrategy === 'BORROW') {
-    const sys = meta.sourceMap[t.pkSourceSystemId]
-    return `编号沿用 ${sys ? sys.name : '来源系统'} 的 ${t.pkSourceField || '?'}`
-  }
-  return `编号由平台生成，前缀 ${t.pkPrefix || ''}`
-}
-
-function syncIdentityForm() {
-  const cfg = current.value?.identityConfig || {}
-  identityForm.strong = (cfg.strong || []).map((r) => ({ prop: r.prop || '', field: r.field || '' }))
-  identityForm.fuzzy = {
-    prop: cfg.fuzzy?.prop || '',
-    field: cfg.fuzzy?.field || '',
-    threshold: cfg.fuzzy?.threshold ?? 0.6,
-  }
-}
-
-function addStrongRule() {
-  identityForm.strong.push({ prop: '', field: '' })
-}
-
-async function saveIdentity() {
-  const strong = identityForm.strong.filter((r) => r.prop && r.field)
-  const f = identityForm.fuzzy
-  // 全空即「不跨源归户」，传空对象让后端把策略清掉，而不是留着半条规则
-  const identityConfig = {}
-  if (strong.length) identityConfig.strong = strong
-  if (f.prop && f.field) {
-    identityConfig.fuzzy = { prop: f.prop, field: f.field, threshold: Number(f.threshold) || 0.6 }
-  }
-  identitySaving.value = true
-  try {
-    await api.updateObjectType(selectedId.value, { identityConfig })
-    ElMessage({ type: 'success', duration: 6000, message: '归户规则已保存，对象回到草稿态，需重新启用；启用后到「数据接入」重新同步，才能在「身份合并」里看到效果' })
-    await meta.loadObjectTypes()
-    syncIdentityForm()
-    identityEditing.value = false
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    identitySaving.value = false
-  }
-}
-
 /** 「数据从哪来」的大白话 */
 function sourceSummary(p) {
   const src = p.sourceSystemId ? sourceMap.value[p.sourceSystemId]?.name || '来源系统' : ''
-  if (p.mode === 'MATERIALIZED') return src ? `${src} · ${p.sourceField || '-'}` : p.sourceField || '—'
+  if (p.mode === 'MATERIALIZED') return ''
   if (p.mode === 'VIRTUAL') return `${src || '来源系统'} · 查看时实时取`
   if (p.mode === 'DERIVED') return '由其他字段计算'
   if (p.mode === 'FUNCTION') return `函数「${fnNames.value[p.functionConfig?.function] || p.functionConfig?.function || ''}」算出`
@@ -202,18 +125,7 @@ const inNames = computed(() => [
   ...new Set(links.value.filter((l) => l.toObjectTypeId === selectedId.value && l.fromObjectTypeId !== selectedId.value).map((l) => typeMap.value[l.fromObjectTypeId]?.displayName).filter(Boolean)),
 ])
 
-/** 编号来源之外还从哪些系统取数：只有这时才需要「怎么认出同一个」 */
-const otherSources = computed(() => {
-  const pk = current.value?.pkSourceSystemId
-  return [...new Set(tasks.value.filter((t) => t.source_system_id !== pk).map((t) => t.source_system?.name).filter(Boolean))]
-})
 const propName = (api) => properties.value.find((p) => p.apiName === api)?.displayName || api
-const identityText = computed(() => {
-  const cfg = current.value?.identityConfig || {}
-  const parts = (cfg.strong || []).map((r) => `${propName(r.prop)} 和对方的 ${r.field} 相同 → 自动认定`)
-  if (cfg.fuzzy?.prop) parts.push(`${propName(cfg.fuzzy.prop)} 和对方的 ${cfg.fuzzy.field} 相似（≥ ${cfg.fuzzy.threshold ?? 0.6}）→ 进待确认`)
-  return parts
-})
 
 function openPropDialog(p) {
   editingProperty.value = p || null
@@ -298,15 +210,7 @@ async function removeLink(l) {
 
 // ---- 新建向导 ----
 function openWizard() {
-  Object.assign(wizard, {
-    displayName: '',
-    apiName: '',
-    pkStrategy: 'BORROW',
-    pkSourceSystemId: null,
-    pkSourceField: '',
-    pkPrefix: '',
-    description: '',
-  })
+  Object.assign(wizard, { displayName: '', apiName: '', description: '' })
   wizardApiTouched.value = false
   wizardVisible.value = true
 }
@@ -316,26 +220,14 @@ async function saveWizard() {
     ElMessage.warning('请填写对象名称与英文标识')
     return
   }
-  if (wizard.pkStrategy === 'BORROW' && (!wizard.pkSourceSystemId || !wizard.pkSourceField)) {
-    ElMessage.warning('沿用来源系统编号时，需要选择是哪个系统、用它的哪个字段')
-    return
-  }
-  if (wizard.pkStrategy === 'MINT' && !wizard.pkPrefix) {
-    ElMessage.warning('平台自动生成编号时，需要填一个前缀，如 c_')
-    return
-  }
   wizardSaving.value = true
   try {
     const created = await api.createObjectType({
       apiName: wizard.apiName,
       displayName: wizard.displayName,
-      pkStrategy: wizard.pkStrategy,
-      pkSourceSystemId: wizard.pkStrategy === 'BORROW' ? wizard.pkSourceSystemId : null,
-      pkSourceField: wizard.pkStrategy === 'BORROW' ? wizard.pkSourceField : null,
-      pkPrefix: wizard.pkStrategy === 'MINT' ? wizard.pkPrefix : null,
       description: wizard.description || null,
     })
-    ElMessage.success('已创建，先存为草稿，配好字段后再启用')
+    ElMessage.success('已创建（草稿）。下一步到「数据管道」给它加输入表、取列，再回来启用')
     wizardVisible.value = false
     await meta.loadObjectTypes()
     if (created?.id) selectType(created.id)
@@ -382,7 +274,6 @@ async function saveWizard() {
               <el-tag size="small" :type="current.status === 'ACTIVE' ? 'success' : 'info'">{{ STATUS_TEXT[current.status] || current.status }}</el-tag>
             </div>
             <div v-if="current.description" class="detail-desc">{{ current.description }}</div>
-            <div class="detail-desc">{{ pkSummary(current) }}</div>
           </div>
           <el-button v-if="current.status !== 'ACTIVE'" type="primary" :loading="publishing" @click="publish">启用</el-button>
         </div>
@@ -395,7 +286,7 @@ async function saveWizard() {
         <!-- ① 字段：数据从哪来；指向别的对象的字段直接标出 -->
         <div class="sec-head">
           <span class="sec-title">字段</span>
-          <span class="sec-sub">每个字段的数据从哪来</span>
+          <span class="sec-sub">每个字段的值怎么来；来源表与列在<router-link to="/sync" class="sec-link">数据管道</router-link>里配</span>
           <el-button size="small" class="sec-btn" @click="openPropDialog(null)">新增字段</el-button>
         </div>
         <el-table :data="properties" size="small" class="prop-table" @row-click="openPropDialog">
@@ -422,50 +313,6 @@ async function saveWizard() {
         <!-- ② 被哪些对象指向 -->
         <div v-if="inNames.length" class="in-line"><span class="k">被这些对象指向</span>{{ inNames.join('、') }}</div>
 
-        <!-- ③ 怎么认出同一个：只在还从其他系统取数时需要 -->
-        <template v-if="otherSources.length">
-          <div class="sec-head">
-            <span class="sec-title">怎么认出同一个</span>
-            <span class="sec-sub">{{ otherSources.join('、') }} 的记录，靠什么认成是哪个{{ current.displayName }}</span>
-            <el-button v-if="!identityEditing" size="small" class="sec-btn" @click="identityEditing = true">修改</el-button>
-          </div>
-          <template v-if="!identityEditing">
-            <ul v-if="identityText.length" class="rule-list">
-              <li v-for="(t, i) in identityText" :key="i">{{ t }}</li>
-            </ul>
-            <div v-else class="dim">还没设规则：这些系统的记录都会进「身份合并 · 待确认」，由人来认。</div>
-          </template>
-          <el-form v-else :model="identityForm" label-width="100px" class="pk-form">
-            <el-form-item label="相同即认定">
-              <div class="identity-rules">
-                <div v-for="(r, i) in identityForm.strong" :key="i" class="identity-rule">
-                  <el-select v-model="r.prop" placeholder="本对象的字段" filterable style="width: 190px">
-                    <el-option v-for="p in properties" :key="p.id" :label="p.displayName" :value="p.apiName" />
-                  </el-select>
-                  <span class="identity-eq">＝</span>
-                  <el-input v-model="r.field" placeholder="对方系统里的字段名" style="width: 190px" />
-                  <el-button link type="danger" @click="identityForm.strong.splice(i, 1)">删除</el-button>
-                </div>
-                <el-button size="small" @click="addStrongRule">加一条</el-button>
-              </div>
-            </el-form-item>
-            <el-form-item label="相似交人认">
-              <div class="identity-rule">
-                <el-select v-model="identityForm.fuzzy.prop" placeholder="本对象的字段" filterable clearable style="width: 190px">
-                  <el-option v-for="p in properties" :key="p.id" :label="p.displayName" :value="p.apiName" />
-                </el-select>
-                <span class="identity-eq">≈</span>
-                <el-input v-model="identityForm.fuzzy.field" placeholder="对方系统里的字段名" style="width: 190px" />
-                <span class="identity-label">相似度 ≥</span>
-                <el-input-number v-model="identityForm.fuzzy.threshold" :min="0.1" :max="1" :step="0.05" size="small" />
-              </div>
-            </el-form-item>
-            <el-form-item>
-              <el-button type="primary" :loading="identitySaving" @click="saveIdentity">保存</el-button>
-              <el-button @click="identityEditing = false; syncIdentityForm()">取消</el-button>
-            </el-form-item>
-          </el-form>
-        </template>
       </template>
       <el-empty v-else description="从左边选一个业务对象，或新建一个" />
     </div>
@@ -520,34 +367,6 @@ async function saveWizard() {
             placeholder="系统内部用，如 Customer"
             @input="wizardApiTouched = true"
           />
-        </el-form-item>
-        <el-form-item label="编号规则">
-          <el-radio-group v-model="wizard.pkStrategy">
-            <el-radio-button value="BORROW">沿用来源系统的编号</el-radio-button>
-            <el-radio-button value="MINT">平台自动生成编号</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <template v-if="wizard.pkStrategy === 'BORROW'">
-          <el-form-item label="编号来自哪个系统" required>
-            <el-select v-model="wizard.pkSourceSystemId" placeholder="这类对象在哪个系统里「出生」" style="width: 100%">
-              <el-option
-                v-for="s in meta.sourceSystems"
-                :key="s.id"
-                :label="`${s.name}（${s.code}）`"
-                :value="s.id"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="用它的哪个字段" required>
-            <el-select v-model="wizard.pkSourceField" placeholder="选择字段" filterable style="width: 100%">
-              <el-option-group v-for="c in wizardCollections" :key="c.name" :label="c.name">
-                <el-option v-for="f in c.fields" :key="c.name + '.' + f" :label="f" :value="f" />
-              </el-option-group>
-            </el-select>
-          </el-form-item>
-        </template>
-        <el-form-item v-else label="编号前缀" required>
-          <el-input v-model="wizard.pkPrefix" placeholder="如 c_（生成 c_a8f3x 这样的编号）" />
         </el-form-item>
         <el-form-item label="这个对象是什么">
           <el-input v-model="wizard.description" type="textarea" :rows="2" placeholder="一句话说明，给人看，也给 AI 看" />
@@ -669,6 +488,10 @@ async function saveWizard() {
   font-size: var(--fs-xs);
   color: var(--c-text-faint);
 }
+.sec-link {
+  color: var(--c-accent);
+  text-decoration: none;
+}
 .sec-btn {
   margin-left: auto;
 }
@@ -708,12 +531,6 @@ async function saveWizard() {
   color: var(--c-text-faint);
   margin-right: var(--space-2);
 }
-.rule-list {
-  margin: 0;
-  padding-left: 18px;
-  font-size: var(--fs-sm);
-  line-height: 1.9;
-}
 .dim {
   font-size: var(--fs-sm);
   color: var(--c-text-faint);
@@ -722,29 +539,6 @@ async function saveWizard() {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-}
-.pk-form {
-  max-width: 620px;
-  margin-top: var(--space-2);
-}
-.identity-rules {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  align-items: flex-start;
-}
-.identity-rule {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.identity-eq {
-  color: var(--c-text-muted);
-}
-.identity-label {
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-  white-space: nowrap;
 }
 code {
   font-family: var(--font-mono);

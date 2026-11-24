@@ -218,7 +218,7 @@ const glyph = (row) => String(row.name || row.code || '?').trim().charAt(0)
           />
         </div>
 
-        <p class="note">一个场景包 = 各业务系统的源数据 + 一套业务对象。进入后，业务对象、数据接入、身份合并、查询与 AI 问答都只针对这个场景包。</p>
+        <p class="note">一个场景包 = 各业务系统的源数据 + 一套业务对象。进入后，业务对象、数据管道、身份合并、查询与 AI 问答都只针对这个场景包。</p>
       </section>
     </main>
   </div>

@@ -265,7 +265,7 @@ function onSortChange({ prop, order }) {
         </el-table-column>
       </el-table>
       <div v-if="!tableLoading && !rows.length" class="empty-hint">
-        还没有数据——到<router-link to="/sync">数据接入</router-link>点「立即全部同步」抓一批过来
+        还没有数据——到<router-link to="/sync">数据管道</router-link>点「立即全部同步」抓一批过来
       </div>
     </el-card>
 

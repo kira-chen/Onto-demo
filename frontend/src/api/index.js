@@ -169,3 +169,13 @@ export const commitSimulation = (id) => http.post(`/api/simulations/${id}/commit
 export const discardSimulation = (id) => http.post(`/api/simulations/${id}/discard`)
 /** 一句话描述假设 → 步骤草稿（不保存） */
 export const simulationAiSteps = (request) => http.post('/api/simulations/ai-steps', { request }, { timeout: 180000 })
+
+// ---------- 数据管道（2026-11-24，与本体映射拆开；仅本地数据模式） ----------
+export const listPipelines = () => http.get('/api/pipelines')
+export const getPipeline = (objectTypeId) => http.get(`/api/pipelines/${objectTypeId}`)
+/** 加一张输入表：{sourceSystemId, collection, keyField}；没有主表时它就是主表 */
+export const addPipelineInput = (objectTypeId, data) => http.post(`/api/pipelines/${objectTypeId}/inputs`, data)
+export const removePipelineInput = (objectTypeId, taskId) => http.delete(`/api/pipelines/${objectTypeId}/inputs/${taskId}`)
+/** 从某张输入表取一列：{taskId, sourceField, displayName?} */
+export const addPipelineColumn = (objectTypeId, data) => http.post(`/api/pipelines/${objectTypeId}/columns`, data)
+export const runPipeline = (objectTypeId) => http.post(`/api/pipelines/${objectTypeId}/run`, {}, { timeout: 120000 })

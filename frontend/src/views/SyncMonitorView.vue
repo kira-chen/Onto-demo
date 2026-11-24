@@ -1,19 +1,20 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
-import { useScenarioStore } from '../stores/scenario'
-import { fmtTime, relativeTime, durationMs } from '../utils/format'
+import PipelinePanel from '../components/PipelinePanel.vue'
+import { relativeTime } from '../utils/format'
 import { getSyncState, onSyncState, runOnce, setEnabled, SYNC_INTERVAL_MS } from '../local/scheduler'
 
 const router = useRouter()
 const route = useRoute()
 
 /**
- * 两个页签：同步（来源系统 + 同步任务）→ 数据问题。当前页签记在地址栏 ?tab=。
- * 源数据 2026-11-24 移到「场景信息 → 源数据」（/scenarios/:code/sources）。
+ * 数据管道（2026-11-24 由「数据接入」改名，与本体映射拆开）：两个页签——管道（每类业务对象一条：输入表 → 认人 → 取哪些列 → 合并结果，
+ * 见 components/PipelinePanel.vue）→ 数据问题。顶部是全局同步（自动 / 立即全部同步 / 整表重拉）。当前页签记在地址栏 ?tab=。
+ * 源数据在「场景信息 → 源数据」（/scenarios/:code/sources）。
  */
 const TABS = ['sync', 'issues']
 const tab = ref(TABS.includes(route.query.tab) ? route.query.tab : 'sync')
@@ -22,73 +23,11 @@ watch(tab, (t) => {
 })
 const openAlertCount = computed(() => alerts.value.filter((a) => a.status === 'OPEN').length)
 const meta = useMetaStore()
-const scenarioCode = computed(() => useScenarioStore().current)
-
-const tasks = ref([])
-const tasksLoading = ref(false)
-const runsMap = reactive({}) // taskId -> runs[]
-const runsLoading = reactive({})
+const panel = ref(null)
 
 const alerts = ref([])
 const alertsLoading = ref(false)
 const alertFilter = ref('OPEN')
-
-/* ---------------- 来源系统（原「数据来源」页并入，2026-10-19） ---------------- */
-const sources = ref([])
-const sourcesLoading = ref(false)
-/** 来源 code -> 场景包 code（「看源数据」链接用） */
-const sourceScenario = ref({})
-
-async function loadSources() {
-  sourcesLoading.value = true
-  try {
-    sources.value = (await api.listSourceSystems()) || []
-    meta.sourceSystems = sources.value
-    const map = {}
-    await Promise.all(
-      sources.value.map(async (s) => {
-        try {
-          const cols = (await api.listCollections(s.id)) || []
-          const hit = cols.find((c) => c.scenario_code)
-          if (hit) map[s.code] = hit.scenario_code
-        } catch {
-          /* 没有可预览的表就没有链接 */
-        }
-      })
-    )
-    sourceScenario.value = map
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    sourcesLoading.value = false
-  }
-}
-
-/** el-switch before-change：停用前确认（下游：对象详情页里来自该系统的实时字段会降级显示最后一次取到的值） */
-function beforeToggleSource(row) {
-  return async () => {
-    if (row.status === 'ACTIVE') {
-      try {
-        await ElMessageBox.confirm(
-          `停用「${row.name}」后，同步任务会跳过它，对象详情里来自这个系统的实时字段会取不到新值（显示最后一次取到的值）。确定停用吗？`,
-          '停用业务系统',
-          { type: 'warning', confirmButtonText: '确定停用', cancelButtonText: '取消' }
-        )
-      } catch {
-        return false
-      }
-    }
-    const next = row.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'
-    try {
-      await api.updateSourceSystem(row.id, { status: next })
-      ElMessage.success(next === 'ACTIVE' ? '已启用' : '已停用')
-      await Promise.all([loadSources(), loadTasks()])
-      return true
-    } catch (e) {
-      return false
-    }
-  }
-}
 
 /* ---------------- 自动同步 / 全局同步 ---------------- */
 const syncState = ref(getSyncState())
@@ -147,13 +86,11 @@ async function runAllNow() {
   const msg = parts.join('，')
   if (failed) ElMessage.warning(msg)
   else ElMessage.success(msg)
-  await Promise.all([loadTasks(), loadAlerts()])
+  await Promise.all([panel.value?.refresh(), loadAlerts()])
   meta.bump()
 }
 
-const RUN_STATUS_TAG = { SUCCESS: 'success', FAILED: 'danger', RUNNING: 'warning' }
-// 展示用：运行状态 / 问题类型的大白话
-const RUN_STATUS_TEXT = { SUCCESS: '成功', FAILED: '失败', RUNNING: '进行中' }
+// 展示用：问题类型的大白话
 const RULE_TEXT = {
   UNKNOWN_ENUM: '出现没见过的代码',
   REQUIRED_MISSING: '必填字段是空的',
@@ -163,8 +100,6 @@ const RULE_TEXT = {
 
 onMounted(async () => {
   if (!meta.objectTypes.length) await meta.loadObjectTypes().catch(() => {})
-  loadSources()
-  loadTasks()
   loadAlerts()
   // 自动同步在后台跑，跑完刷新本页数据
   let lastSeen = syncState.value.lastRunAt
@@ -172,7 +107,7 @@ onMounted(async () => {
     syncState.value = next
     if (next.lastRunAt && next.lastRunAt !== lastSeen) {
       lastSeen = next.lastRunAt
-      loadTasks()
+      panel.value?.refresh()
       loadAlerts()
       meta.bump()
     }
@@ -184,80 +119,6 @@ onUnmounted(() => {
   if (unsubscribe) unsubscribe()
   if (ticker) clearInterval(ticker)
 })
-
-async function loadTasks() {
-  tasksLoading.value = true
-  try {
-    tasks.value = (await api.listSyncTasks()) || []
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    tasksLoading.value = false
-  }
-}
-
-/** 一次运行的摘要。增量口径：扫描 = 源表总行数，新增/变化 = 本轮真正拉取的 */
-function statsSummary(stats) {
-  if (!stats) return '—'
-  const scanned = stats.scanned ?? stats.fetched ?? 0
-  const fetched = stats.fetched ?? 0
-  if (fetched === 0) return `扫描 ${scanned} 条，没有新增或变化`
-  const parts = [`扫描 ${scanned} 条，其中 ${fetched} 条有变化`, `入库 ${stats.upserted ?? 0}`]
-  if (stats.unmatched_to_candidates) parts.push(`待确认 ${stats.unmatched_to_candidates}`)
-  if (stats.dq_alerts) parts.push(`数据问题 ${stats.dq_alerts}`)
-  return parts.join(' · ')
-}
-
-async function onExpand(row, expandedRows) {
-  if (expandedRows.some((r) => r.id === row.id)) await loadRuns(row.id)
-}
-
-async function loadRuns(taskId) {
-  runsLoading[taskId] = true
-  try {
-    runsMap[taskId] = (await api.listSyncRuns(taskId)) || []
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    runsLoading[taskId] = false
-  }
-}
-
-async function toggleTask(row, enabled) {
-  try {
-    await api.updateSyncTask(row.id, { enabled })
-    ElMessage.success(enabled ? '任务已启用' : '任务已停用')
-    await loadTasks()
-  } catch (e) {
-    await loadTasks()
-  }
-}
-
-async function runNow(row) {
-  row._running = true
-  try {
-    const run = await api.runSyncTask(row.id)
-    const s = run?.stats || {}
-    if (run?.status === 'FAILED') {
-      ElMessage.error(`同步失败：${run.errorMsg || '未知错误'}`)
-    } else {
-      const scanned = s.scanned ?? s.fetched ?? 0
-      const msg =
-        (s.fetched ?? 0) === 0
-          ? `扫描 ${scanned} 条，自上次同步以来没有新增或变化，本轮无需入库。`
-          : `扫描 ${scanned} 条，其中 ${s.fetched} 条有变化：认出 ${s.matched ?? 0} 条，入库 ${s.upserted ?? 0} 条，` +
-            `${s.unmatched_to_candidates ?? 0} 条待人工确认，发现 ${s.dq_alerts ?? 0} 个数据问题。`
-      ElMessageBox.alert(msg, '同步完成', { confirmButtonText: '知道了' }).catch(() => {})
-    }
-    await loadTasks()
-    if (runsMap[row.id]) await loadRuns(row.id)
-    await loadAlerts()
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    row._running = false
-  }
-}
 
 async function loadAlerts() {
   alertsLoading.value = true
@@ -302,41 +163,7 @@ async function replay(row) {
 <template>
   <div>
     <el-tabs v-model="tab" class="ingest-tabs">
-      <el-tab-pane label="同步" name="sync">
-    <!-- 来源系统 -->
-    <el-card shadow="never" class="block">
-      <template #header>
-        <div class="card-head">
-          <span>来源系统（随场景包登记；停用后同步任务跳过它、实时字段降级）</span>
-        </div>
-      </template>
-      <el-table v-loading="sourcesLoading" :data="sources" size="small" stripe>
-        <el-table-column label="系统" min-width="200">
-          <template #default="{ row }">
-            <b>{{ row.name }}</b>
-            <code class="dim src-code">{{ row.code }}</code>
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="110">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.status === 'ACTIVE' ? 'success' : 'danger'">{{ row.status === 'ACTIVE' ? '启用中' : '已停用' }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="启停" width="90">
-          <template #default="{ row }">
-            <el-switch :model-value="row.status === 'ACTIVE'" :before-change="beforeToggleSource(row)" />
-          </template>
-        </el-table-column>
-        <el-table-column label="源数据" min-width="160">
-          <template #default="{ row }">
-            <router-link v-if="sourceScenario[row.code]" :to="`/scenarios/${sourceScenario[row.code]}`">到场景包里看它的表 →</router-link>
-            <span v-else class="dim">—</span>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div v-if="!sourcesLoading && !sources.length" class="empty-hint">还没有来源系统，先到<router-link :to="`/scenarios/${scenarioCode}`">场景信息</router-link>装入这个场景包</div>
-    </el-card>
-
+      <el-tab-pane label="管道" name="sync">
     <!-- 全局同步 -->
     <div class="sync-bar">
       <div class="sync-main">
@@ -368,92 +195,7 @@ async function replay(row) {
       <div class="sync-tip">增量同步：每轮只拉取自上次同步以来有变化的记录，按「权威源先跑」的顺序整体执行。装入场景包后会自动全量同步一次。</div>
     </div>
 
-    <!-- 同步任务 -->
-    <el-card shadow="never" class="block">
-      <template #header>
-        <div class="card-head">
-          <span>同步任务（随场景包或 AI 建模生成：一个业务对象 × 一个来源系统）</span>
-        </div>
-      </template>
-      <el-table v-loading="tasksLoading" :data="tasks" stripe row-key="id" @expand-change="onExpand">
-        <el-table-column type="expand">
-          <template #default="{ row }">
-            <div class="runs-box" v-loading="runsLoading[row.id]">
-              <div class="runs-title">历史同步记录</div>
-              <el-table :data="runsMap[row.id] || []" size="small" border>
-                <el-table-column label="开始时间" width="170">
-                  <template #default="{ row: r }">{{ fmtTime(r.startedAt) }}</template>
-                </el-table-column>
-                <el-table-column label="状态" width="100">
-                  <template #default="{ row: r }">
-                    <el-tooltip :content="r.errorMsg || ''" :disabled="!r.errorMsg" placement="top">
-                      <el-tag size="small" :type="RUN_STATUS_TAG[r.status] || 'info'">{{ RUN_STATUS_TEXT[r.status] || r.status }}</el-tag>
-                    </el-tooltip>
-                  </template>
-                </el-table-column>
-                <el-table-column label="有变化" width="80">
-                  <template #default="{ row: r }">
-                    <span :class="{ 'zero-change': (r.stats?.fetched ?? 0) === 0 }">{{ r.stats?.fetched ?? '—' }}</span>
-                  </template>
-                </el-table-column>
-                <el-table-column label="入库" width="70">
-                  <template #default="{ row: r }">{{ r.stats?.upserted ?? '—' }}</template>
-                </el-table-column>
-                <el-table-column label="待确认" width="80">
-                  <template #default="{ row: r }">{{ r.stats?.unmatched_to_candidates ?? '—' }}</template>
-                </el-table-column>
-                <el-table-column label="数据问题" width="90">
-                  <template #default="{ row: r }">{{ r.stats?.dq_alerts ?? '—' }}</template>
-                </el-table-column>
-                <el-table-column label="耗时" width="80">
-                  <template #default="{ row: r }">{{ durationMs(r.startedAt, r.finishedAt) }}</template>
-                </el-table-column>
-              </el-table>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="业务对象 × 数据来源" min-width="180">
-          <template #default="{ row }">
-            <b>{{ row.object_type?.display_name }}</b>
-            <span class="dim"> × {{ row.source_system?.name }}</span>
-            <el-tag v-if="row.source_system?.status !== 'ACTIVE'" size="small" type="danger" class="src-off">来源系统已停用</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="增量水位" width="150">
-          <template #header>
-            <el-tooltip content="只拉取源记录变更时间晚于这个时刻的数据。清空水位即可整表重拉。" placement="top">
-              <span>增量水位</span>
-            </el-tooltip>
-          </template>
-          <template #default="{ row }">
-            <template v-if="row.last_watermark">
-              <div>{{ fmtTime(row.last_watermark) }}</div>
-              <div class="dim wm-sub">之后变的才拉</div>
-            </template>
-            <span v-else class="dim">未同步（下轮全量）</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="上次同步结果" min-width="260">
-          <template #default="{ row }">
-            <template v-if="row.last_run">
-              <el-tag size="small" :type="RUN_STATUS_TAG[row.last_run.status] || 'info'">{{ RUN_STATUS_TEXT[row.last_run.status] || row.last_run.status }}</el-tag>
-              <span class="dim run-stats">{{ statsSummary(row.last_run.stats) }}</span>
-            </template>
-            <span v-else class="dim">还没同步过</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="启用" width="80">
-          <template #default="{ row }">
-            <el-switch :model-value="!!row.enabled" @change="(v) => toggleTask(row, v)" />
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="140" fixed="right">
-          <template #default="{ row }">
-            <el-button size="small" type="primary" :loading="row._running" @click="runNow(row)">现在同步一次</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
+    <PipelinePanel ref="panel" @changed="loadAlerts" />
 
       </el-tab-pane>
 
@@ -519,16 +261,6 @@ async function replay(row) {
 </template>
 
 <style scoped>
-.src-code {
-  margin-left: var(--space-2);
-  font-size: var(--fs-xs);
-}
-.wm-sub {
-  font-size: var(--fs-xs);
-}
-.zero-change {
-  color: var(--c-text-faint);
-}
 .sync-bar {
   display: flex;
   align-items: center;
@@ -582,23 +314,9 @@ async function replay(row) {
   align-items: center;
   justify-content: space-between;
 }
-.runs-box {
-  padding: var(--space-2) var(--space-4) var(--space-3);
-}
-.runs-title {
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-  margin-bottom: var(--space-2);
-}
 .dim {
   color: var(--c-text-muted);
   font-size: var(--fs-xs);
-}
-.run-stats {
-  margin-left: var(--space-2);
-}
-.src-off {
-  margin-left: 6px;
 }
 .empty-hint {
   text-align: center;

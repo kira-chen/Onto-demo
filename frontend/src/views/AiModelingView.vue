@@ -390,9 +390,9 @@ async function publish() {
     meta.bump?.()
     const names = (r.object_types || []).join('、')
     ElMessageBox.confirm(
-      `「${n}」已改用这个模型：${names}。` + (sync ? `已自动同步一次，写入 ${sync.stats.upserted} 条数据。` : '') + '接下来可以到「业务对象」看模型，或到「数据接入」看同步情况。',
+      `「${n}」已改用这个模型：${names}。` + (sync ? `已自动同步一次，写入 ${sync.stats.upserted} 条数据。` : '') + '接下来可以到「业务对象」看模型，或到「数据管道」看同步情况。',
       '启用成功',
-      { type: 'success', confirmButtonText: '去业务对象', cancelButtonText: '去数据接入', distinguishCancelAndClose: true }
+      { type: 'success', confirmButtonText: '去业务对象', cancelButtonText: '去数据管道', distinguishCancelAndClose: true }
     )
       .then(() => router.push('/modeling'))
       .catch((action) => {
