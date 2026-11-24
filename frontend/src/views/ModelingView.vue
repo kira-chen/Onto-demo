@@ -14,13 +14,24 @@ const STATUS_TEXT = { ACTIVE: '已启用', DRAFT: '草稿' }
 const route = useRoute()
 const meta = useMetaStore()
 
+/**
+ * 业务对象页（2026-11-24 简化）：一个对象只讲三件事——
+ *   ① 字段：每个字段的数据从哪来（指向别的对象的字段直接标「→ 对方」，关联并入字段表，不再单列页签）；
+ *   ② 被哪些对象指向（入边关联，一行列出）；
+ *   ③ 怎么认出同一个（归户规则，只在对象从多个系统取数时显示，默认一句话，点「修改」展开）。
+ * 英文标识、类型、必填、删除等附属信息不在主界面展示（编辑字段弹窗里仍有）。
+ */
+
 const typesLoading = ref(false)
 const selectedId = ref(null)
-const activeTab = ref('props')
 const detailLoading = ref(false)
 
 const properties = ref([])
 const links = ref([])
+const tasks = ref([])
+/** 函数 apiName → 中文名（「函数算出」的字段显示用） */
+const fnNames = ref({})
+const identityEditing = ref(false)
 const publishProblems = ref([])
 const publishing = ref(false)
 
@@ -36,15 +47,7 @@ const editingProperty = ref(null)
 // ---- 关系对话框 ----
 const linkDialogVisible = ref(false)
 const linkSaving = ref(false)
-const linkForm = reactive({
-  apiName: '',
-  displayName: '',
-  toObjectTypeId: null,
-  cardinality: 'N:1',
-  fromProp: '',
-  via: 'direct',
-  aliasSystem: '',
-})
+const linkForm = reactive({ toObjectTypeId: null, fromProp: '', via: 'direct', aliasSystem: '' })
 
 // ---- 主键策略 ----
 // 归户规则：靠哪些字段把多个源系统里的记录认成同一个实体（语义层事实，挂在对象类型上）
@@ -111,12 +114,16 @@ async function loadDetail() {
   if (!selectedId.value) return
   detailLoading.value = true
   try {
-    const [props, lks] = await Promise.all([
+    const [props, lks, tks, fns] = await Promise.all([
       api.listProperties(selectedId.value),
       api.listLinks(selectedId.value),
+      api.listSyncTasks(),
+      api.listFunctions().catch(() => []),
     ])
+    fnNames.value = Object.fromEntries((fns || []).map((f) => [f.api_name, f.display_name]))
     properties.value = props || []
     links.value = lks || []
+    tasks.value = (tks || []).filter((t) => t.object_type_id === selectedId.value)
     syncPkForm()
   } catch (e) {
     /* 拦截器已提示 */
@@ -169,6 +176,7 @@ async function saveIdentity() {
     ElMessage({ type: 'success', duration: 6000, message: '归户规则已保存，对象回到草稿态，需重新启用；启用后到「数据接入」重新同步，才能在「身份合并」里看到效果' })
     await meta.loadObjectTypes()
     syncIdentityForm()
+    identityEditing.value = false
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -176,32 +184,40 @@ async function saveIdentity() {
   }
 }
 
+/** 「数据从哪来」的大白话 */
 function sourceSummary(p) {
-  const src = p.sourceSystemId ? sourceMap.value[p.sourceSystemId]?.name || `来源#${p.sourceSystemId}` : ''
+  const src = p.sourceSystemId ? sourceMap.value[p.sourceSystemId]?.name || '来源系统' : ''
   if (p.mode === 'MATERIALIZED') return src ? `${src} · ${p.sourceField || '-'}` : p.sourceField || '—'
-  if (p.mode === 'VIRTUAL') return `${src}${src ? ' · ' : ''}${p.resolverConfig?.call || ''}`
-  if (p.mode === 'DERIVED') return p.deriveFormula || '—'
+  if (p.mode === 'VIRTUAL') return `${src || '来源系统'} · 查看时实时取`
+  if (p.mode === 'DERIVED') return '由其他字段计算'
+  if (p.mode === 'FUNCTION') return `函数「${fnNames.value[p.functionConfig?.function] || p.functionConfig?.function || ''}」算出`
   return '—'
 }
+
+/** 本对象指出去的关联：字段 → 对方对象 */
+const outLinks = computed(() => links.value.filter((l) => l.fromObjectTypeId === selectedId.value))
+const linkByProp = computed(() => Object.fromEntries(outLinks.value.map((l) => [l.joinRule?.from_prop, l])))
+/** 别的对象指向本对象的关联 */
+const inNames = computed(() => [
+  ...new Set(links.value.filter((l) => l.toObjectTypeId === selectedId.value && l.fromObjectTypeId !== selectedId.value).map((l) => typeMap.value[l.fromObjectTypeId]?.displayName).filter(Boolean)),
+])
+
+/** 编号来源之外还从哪些系统取数：只有这时才需要「怎么认出同一个」 */
+const otherSources = computed(() => {
+  const pk = current.value?.pkSourceSystemId
+  return [...new Set(tasks.value.filter((t) => t.source_system_id !== pk).map((t) => t.source_system?.name).filter(Boolean))]
+})
+const propName = (api) => properties.value.find((p) => p.apiName === api)?.displayName || api
+const identityText = computed(() => {
+  const cfg = current.value?.identityConfig || {}
+  const parts = (cfg.strong || []).map((r) => `${propName(r.prop)} 和对方的 ${r.field} 相同 → 自动认定`)
+  if (cfg.fuzzy?.prop) parts.push(`${propName(cfg.fuzzy.prop)} 和对方的 ${cfg.fuzzy.field} 相似（≥ ${cfg.fuzzy.threshold ?? 0.6}）→ 进待确认`)
+  return parts
+})
 
 function openPropDialog(p) {
   editingProperty.value = p || null
   propDialogVisible.value = true
-}
-
-async function removeProperty(p) {
-  try {
-    await ElMessageBox.confirm(`确定删除字段「${p.displayName}」吗？`, '删除字段', { type: 'warning' })
-  } catch {
-    return
-  }
-  try {
-    await api.deleteProperty(p.id)
-    ElMessage.success('已删除')
-    await loadDetail()
-  } catch (e) {
-    /* 拦截器已提示 */
-  }
 }
 
 async function publish() {
@@ -222,65 +238,40 @@ async function publish() {
   }
 }
 
-async function removeType() {
-  try {
-    await ElMessageBox.confirm(
-      `确定删除业务对象「${current.value.displayName}」吗？它的字段、关联、同步任务、已同步的对象、叫法登记和绑定的函数会一并删除。`,
-      '删除业务对象',
-      { type: 'warning', confirmButtonText: '确定删除' }
-    )
-  } catch {
-    return
-  }
-  try {
-    await api.deleteObjectType(selectedId.value)
-    ElMessage.success('已删除')
-    await meta.loadObjectTypes()
-    selectedId.value = null
-    if (types.value.length) selectType(types.value[0].id)
-  } catch (e) {
-    /* 拦截器已提示 */
-  }
-}
-
 // ---- 关系 ----
-function openLinkDialog() {
-  Object.assign(linkForm, {
-    apiName: '',
-    displayName: '',
-    toObjectTypeId: null,
-    cardinality: 'N:1',
-    fromProp: '',
-    via: 'direct',
-    aliasSystem: '',
-  })
+/** 从某个字段出发建关联（「这个字段指向哪个对象」） */
+function openLinkDialog(p) {
+  Object.assign(linkForm, { toObjectTypeId: null, fromProp: p?.apiName || '', via: 'direct', aliasSystem: '' })
   linkDialogVisible.value = true
 }
 
-function joinSummary(l) {
-  const jr = l.joinRule || {}
-  const via = jr.via === 'alias' ? `先查叫法对照表（${jr.alias_system || '-'}）` : '直接用统一编号对上'
-  return `${jr.from_prop || '-'} → ${via}`
-}
-
 async function saveLink() {
-  if (!linkForm.apiName || !linkForm.displayName || !linkForm.toObjectTypeId || !linkForm.fromProp) {
-    ElMessage.warning('请补全关联名称、目标对象与关联字段')
+  if (!linkForm.toObjectTypeId || !linkForm.fromProp) {
+    ElMessage.warning('选好用哪个字段、指向哪个对象')
     return
   }
+  if (linkForm.via === 'alias' && !linkForm.aliasSystem) {
+    ElMessage.warning('填上字段里的编号来自哪个系统')
+    return
+  }
+  const to = typeMap.value[linkForm.toObjectTypeId]
+  // 名称与英文标识按对方对象自动起：所属 X / x（重名时加序号）
+  const base = to.apiName.charAt(0).toLowerCase() + to.apiName.slice(1)
+  let apiName = base
+  for (let i = 2; links.value.some((l) => l.fromObjectTypeId === selectedId.value && l.apiName === apiName); i++) apiName = base + i
   linkSaving.value = true
   try {
     const joinRule = { from_prop: linkForm.fromProp, via: linkForm.via }
     if (linkForm.via === 'alias') joinRule.alias_system = linkForm.aliasSystem
     await api.createLink({
-      apiName: linkForm.apiName,
-      displayName: linkForm.displayName,
+      apiName,
+      displayName: '所属' + to.displayName,
       fromObjectTypeId: selectedId.value,
       toObjectTypeId: linkForm.toObjectTypeId,
-      cardinality: linkForm.cardinality,
+      cardinality: 'N:1',
       joinRule,
     })
-    ElMessage.success('关联已创建')
+    ElMessage.success('已关联，对象回到草稿，启用后生效')
     linkDialogVisible.value = false
     await loadDetail()
   } catch (e) {
@@ -292,7 +283,7 @@ async function saveLink() {
 
 async function removeLink(l) {
   try {
-    await ElMessageBox.confirm(`确定删除关联「${l.displayName}」吗？`, '删除关联', { type: 'warning' })
+    await ElMessageBox.confirm(`取消「${propName(l.joinRule?.from_prop)}」指向${typeMap.value[l.toObjectTypeId]?.displayName || '对方'}的关联？`, '取消关联', { type: 'warning' })
   } catch {
     return
   }
@@ -372,10 +363,7 @@ async function saveWizard() {
           :class="{ active: t.id === selectedId }"
           @click="selectType(t.id)"
         >
-          <div class="type-name">
-            {{ t.displayName }}
-            <span class="type-api">{{ t.apiName }}</span>
-          </div>
+          <div class="type-name">{{ t.displayName }}</div>
           <el-tag size="small" :type="t.status === 'ACTIVE' ? 'success' : 'info'">{{ STATUS_TEXT[t.status] || t.status }}</el-tag>
         </li>
         <li v-if="!typesLoading && !types.length" class="type-empty">
@@ -391,146 +379,93 @@ async function saveWizard() {
           <div>
             <div class="detail-title">
               {{ current.displayName }}
-              <span class="detail-api">{{ current.apiName }}</span>
               <el-tag size="small" :type="current.status === 'ACTIVE' ? 'success' : 'info'">{{ STATUS_TEXT[current.status] || current.status }}</el-tag>
             </div>
             <div v-if="current.description" class="detail-desc">{{ current.description }}</div>
             <div class="detail-desc">{{ pkSummary(current) }}</div>
           </div>
-          <div class="detail-actions">
-            <el-button type="primary" :loading="publishing" @click="publish">启用</el-button>
-            <el-button type="danger" plain @click="removeType">删除</el-button>
-          </div>
+          <el-button v-if="current.status !== 'ACTIVE'" type="primary" :loading="publishing" @click="publish">启用</el-button>
         </div>
 
         <div v-if="publishProblems.length" class="problems">
           <div class="problems-title">还差这些没配好，补完才能启用：</div>
-          <el-alert
-            v-for="(p, i) in publishProblems"
-            :key="i"
-            :title="p"
-            type="error"
-            :closable="false"
-            show-icon
-            class="problem-item"
-          />
+          <el-alert v-for="(p, i) in publishProblems" :key="i" :title="p" type="error" :closable="false" show-icon class="problem-item" />
         </div>
 
-        <el-tabs v-model="activeTab">
-          <!-- 属性 -->
-          <el-tab-pane label="字段" name="props">
-            <div class="tab-toolbar">
-              <el-button type="primary" plain size="small" @click="openPropDialog(null)">新增字段</el-button>
-            </div>
-            <el-table :data="properties" size="small" stripe>
-              <el-table-column prop="displayName" label="字段名" min-width="110" />
-              <el-table-column prop="apiName" label="英文标识" min-width="120">
-                <template #default="{ row }">
-                  <code>{{ row.apiName }}</code>
-                </template>
-              </el-table-column>
-              <el-table-column prop="dataType" label="类型" width="90" />
-              <el-table-column label="取数方式" width="100">
-                <template #default="{ row }">
-                  <el-tag size="small" :type="MODE_TAG[row.mode] || 'info'">{{ MODE_TEXT[row.mode] || row.mode }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column label="来源" min-width="200" show-overflow-tooltip>
-                <template #default="{ row }">{{ sourceSummary(row) }}</template>
-              </el-table-column>
-              <el-table-column label="必填" width="60">
-                <template #default="{ row }">{{ row.isRequired ? '是' : '否' }}</template>
-              </el-table-column>
-              <el-table-column label="操作" width="130" fixed="right">
-                <template #default="{ row }">
-                  <el-button size="small" link type="primary" @click="openPropDialog(row)">编辑</el-button>
-                  <el-button size="small" link type="danger" @click="removeProperty(row)">删除</el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-          </el-tab-pane>
+        <!-- ① 字段：数据从哪来；指向别的对象的字段直接标出 -->
+        <div class="sec-head">
+          <span class="sec-title">字段</span>
+          <span class="sec-sub">每个字段的数据从哪来</span>
+          <el-button size="small" class="sec-btn" @click="openPropDialog(null)">新增字段</el-button>
+        </div>
+        <el-table :data="properties" size="small" class="prop-table" @row-click="openPropDialog">
+          <el-table-column label="字段" min-width="160">
+            <template #default="{ row }">{{ row.displayName }}</template>
+          </el-table-column>
+          <el-table-column label="数据从哪来" min-width="240" show-overflow-tooltip>
+            <template #default="{ row }">
+              <el-tag size="small" :type="MODE_TAG[row.mode] || 'info'" class="mode-tag">{{ MODE_TEXT[row.mode] || row.mode }}</el-tag>
+              {{ sourceSummary(row) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="指向" min-width="150">
+            <template #default="{ row }">
+              <span v-if="linkByProp[row.apiName]" class="link-to" @click.stop>
+                → {{ typeMap[linkByProp[row.apiName].toObjectTypeId]?.displayName }}
+                <a href="#" class="link-x" title="取消关联" @click.prevent="removeLink(linkByProp[row.apiName])">×</a>
+              </span>
+              <a v-else-if="row.mode === 'MATERIALIZED'" href="#" class="link-add" @click.prevent.stop="openLinkDialog(row)">设为关联</a>
+            </template>
+          </el-table-column>
+        </el-table>
 
-          <!-- 关系 -->
-          <el-tab-pane label="关联" name="links">
-            <div class="tab-toolbar">
-              <el-button type="primary" plain size="small" @click="openLinkDialog">新建关联</el-button>
-            </div>
-            <el-table :data="links" size="small" stripe>
-              <el-table-column prop="displayName" label="名称" min-width="100" />
-              <el-table-column prop="apiName" label="英文标识" min-width="110">
-                <template #default="{ row }">
-                  <code>{{ row.apiName }}</code>
-                </template>
-              </el-table-column>
-              <el-table-column label="从 → 到" min-width="180">
-                <template #default="{ row }">
-                  {{ typeMap[row.fromObjectTypeId]?.displayName || row.fromObjectTypeId }}
-                  →
-                  {{ typeMap[row.toObjectTypeId]?.displayName || row.toObjectTypeId }}
-                </template>
-              </el-table-column>
-              <el-table-column prop="cardinality" label="对应关系" width="90" />
-              <el-table-column label="怎么关联" min-width="180" show-overflow-tooltip>
-                <template #default="{ row }">{{ joinSummary(row) }}</template>
-              </el-table-column>
-              <el-table-column label="操作" width="80" fixed="right">
-                <template #default="{ row }">
-                  <el-button size="small" link type="danger" @click="removeLink(row)">删除</el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-          </el-tab-pane>
+        <!-- ② 被哪些对象指向 -->
+        <div v-if="inNames.length" class="in-line"><span class="k">被这些对象指向</span>{{ inNames.join('、') }}</div>
 
-          <!-- 归户规则（语义层事实：靠什么认出「是同一个」） -->
-          <el-tab-pane label="归户规则" name="identity">
-            <div class="pk-hint identity-intro">
-              这个对象会从多个系统取数时，靠什么认出「这两条记录是同一个」。<br />
-              规则写在对象上、不写在同步任务上——换一个来源系统接进来，认人的标准不该跟着变。
-            </div>
-            <el-form :model="identityForm" label-width="130px" class="pk-form">
-              <el-form-item label="强证据">
-                <div class="identity-rules">
-                  <div v-for="(r, i) in identityForm.strong" :key="i" class="identity-rule">
-                    <el-select v-model="r.prop" placeholder="本对象的字段" filterable style="width: 190px">
-                      <el-option v-for="p in properties" :key="p.id" :label="p.displayName" :value="p.apiName" />
-                    </el-select>
-                    <span class="identity-eq">＝</span>
-                    <el-input v-model="r.field" placeholder="来源系统里的字段名" style="width: 190px" />
-                    <el-button link type="danger" @click="identityForm.strong.splice(i, 1)">删除</el-button>
-                  </div>
-                  <el-button size="small" @click="addStrongRule">加一条强证据</el-button>
-                  <div class="field-hint">
-                    值相等且全局只命中一条时直接自动归户，如统一社会信用代码。
-                  </div>
+        <!-- ③ 怎么认出同一个：只在还从其他系统取数时需要 -->
+        <template v-if="otherSources.length">
+          <div class="sec-head">
+            <span class="sec-title">怎么认出同一个</span>
+            <span class="sec-sub">{{ otherSources.join('、') }} 的记录，靠什么认成是哪个{{ current.displayName }}</span>
+            <el-button v-if="!identityEditing" size="small" class="sec-btn" @click="identityEditing = true">修改</el-button>
+          </div>
+          <template v-if="!identityEditing">
+            <ul v-if="identityText.length" class="rule-list">
+              <li v-for="(t, i) in identityText" :key="i">{{ t }}</li>
+            </ul>
+            <div v-else class="dim">还没设规则：这些系统的记录都会进「身份合并 · 待确认」，由人来认。</div>
+          </template>
+          <el-form v-else :model="identityForm" label-width="100px" class="pk-form">
+            <el-form-item label="相同即认定">
+              <div class="identity-rules">
+                <div v-for="(r, i) in identityForm.strong" :key="i" class="identity-rule">
+                  <el-select v-model="r.prop" placeholder="本对象的字段" filterable style="width: 190px">
+                    <el-option v-for="p in properties" :key="p.id" :label="p.displayName" :value="p.apiName" />
+                  </el-select>
+                  <span class="identity-eq">＝</span>
+                  <el-input v-model="r.field" placeholder="对方系统里的字段名" style="width: 190px" />
+                  <el-button link type="danger" @click="identityForm.strong.splice(i, 1)">删除</el-button>
                 </div>
-              </el-form-item>
-
-              <el-form-item label="模糊匹配">
-                <div class="identity-rules">
-                  <div class="identity-rule">
-                    <el-select v-model="identityForm.fuzzy.prop" placeholder="本对象的字段" filterable clearable style="width: 190px">
-                      <el-option v-for="p in properties" :key="p.id" :label="p.displayName" :value="p.apiName" />
-                    </el-select>
-                    <span class="identity-eq">≈</span>
-                    <el-input v-model="identityForm.fuzzy.field" placeholder="来源系统里的字段名" style="width: 190px" />
-                  </div>
-                  <div class="identity-rule">
-                    <span class="identity-label">相似度达到</span>
-                    <el-input-number v-model="identityForm.fuzzy.threshold" :min="0.1" :max="1" :step="0.05" size="small" />
-                    <span class="identity-label">才作为候选</span>
-                  </div>
-                  <div class="field-hint">
-                    强证据没命中时走这条，结果不自动归户，只进「身份合并」的待确认队列等人工裁决。
-                  </div>
-                </div>
-              </el-form-item>
-
-              <el-form-item>
-                <el-button type="primary" :loading="identitySaving" @click="saveIdentity">保存归户规则</el-button>
-              </el-form-item>
-            </el-form>
-          </el-tab-pane>
-        </el-tabs>
+                <el-button size="small" @click="addStrongRule">加一条</el-button>
+              </div>
+            </el-form-item>
+            <el-form-item label="相似交人认">
+              <div class="identity-rule">
+                <el-select v-model="identityForm.fuzzy.prop" placeholder="本对象的字段" filterable clearable style="width: 190px">
+                  <el-option v-for="p in properties" :key="p.id" :label="p.displayName" :value="p.apiName" />
+                </el-select>
+                <span class="identity-eq">≈</span>
+                <el-input v-model="identityForm.fuzzy.field" placeholder="对方系统里的字段名" style="width: 190px" />
+                <span class="identity-label">相似度 ≥</span>
+                <el-input-number v-model="identityForm.fuzzy.threshold" :min="0.1" :max="1" :step="0.05" size="small" />
+              </div>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" :loading="identitySaving" @click="saveIdentity">保存</el-button>
+              <el-button @click="identityEditing = false; syncIdentityForm()">取消</el-button>
+            </el-form-item>
+          </el-form>
+        </template>
       </template>
       <el-empty v-else description="从左边选一个业务对象，或新建一个" />
     </div>
@@ -545,51 +480,31 @@ async function saveWizard() {
     />
 
     <!-- 关系对话框 -->
-    <el-dialog v-model="linkDialogVisible" title="新建关联" width="520px">
-      <el-form :model="linkForm" label-width="130px">
-        <el-form-item label="名称" required>
-          <el-input v-model="linkForm.displayName" placeholder="如 所属客户" />
-        </el-form-item>
-        <el-form-item label="英文标识" required>
-          <el-input v-model="linkForm.apiName" placeholder="系统内部用，如 customer" />
-        </el-form-item>
-        <el-form-item label="从">
-          <el-input :model-value="current ? `${current.displayName}（${current.apiName}）` : ''" disabled />
-        </el-form-item>
-        <el-form-item label="到" required>
-          <el-select v-model="linkForm.toObjectTypeId" placeholder="关联到哪个业务对象" style="width: 100%">
-            <el-option
-              v-for="t in types"
-              :key="t.id"
-              :label="`${t.displayName}（${t.apiName}）`"
-              :value="t.id"
-            />
+    <el-dialog v-model="linkDialogVisible" title="设为关联" width="480px">
+      <el-form :model="linkForm" label-width="110px">
+        <el-form-item label="用哪个字段">
+          <el-select v-model="linkForm.fromProp" placeholder="本对象哪个字段存着对方的编号" style="width: 100%">
+            <el-option v-for="p in properties" :key="p.id" :label="p.displayName" :value="p.apiName" />
           </el-select>
         </el-form-item>
-        <el-form-item label="对应关系">
-          <el-radio-group v-model="linkForm.cardinality">
-            <el-radio-button value="N:1">多对一（N:1）</el-radio-button>
-            <el-radio-button value="1:N">一对多（1:N）</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="用哪个字段关联" required>
-          <el-select v-model="linkForm.fromProp" placeholder="本对象哪个字段存着对方的编号" style="width: 100%">
-            <el-option v-for="p in properties" :key="p.id" :label="`${p.displayName}（${p.apiName}）`" :value="p.apiName" />
+        <el-form-item label="指向哪个对象" required>
+          <el-select v-model="linkForm.toObjectTypeId" placeholder="选一个业务对象" style="width: 100%">
+            <el-option v-for="t in types.filter((x) => x.id !== selectedId)" :key="t.id" :label="t.displayName" :value="t.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="怎么对上">
-          <el-radio-group v-model="linkForm.via">
-            <el-radio value="direct">字段里存的就是统一编号，直接对上</el-radio>
-            <el-radio value="alias">字段里存的是对方系统的编号，先查叫法对照表翻译</el-radio>
+          <el-radio-group v-model="linkForm.via" class="via">
+            <el-radio value="direct">字段里就是对方的编号</el-radio>
+            <el-radio value="alias">字段里是别的系统的叫法，先查叫法对照再对上</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item v-if="linkForm.via === 'alias'" label="编号来自哪里" required>
-          <el-input v-model="linkForm.aliasSystem" placeholder="如 erp（订单上存的是 ERP 客户编码）" />
+        <el-form-item v-if="linkForm.via === 'alias'" label="叫法来自" required>
+          <el-input v-model="linkForm.aliasSystem" placeholder="来源系统代号，如 dcs" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="linkDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="linkSaving" @click="saveLink">创建</el-button>
+        <el-button type="primary" :loading="linkSaving" @click="saveLink">确定</el-button>
       </template>
     </el-dialog>
 
@@ -693,12 +608,6 @@ async function saveWizard() {
   font-size: var(--fs-base);
   color: var(--c-text);
 }
-.type-api {
-  display: block;
-  color: var(--c-text-muted);
-  font-size: 11px;
-  font-family: var(--font-mono);
-}
 .type-empty {
   color: var(--c-text-muted);
   font-size: var(--fs-xs);
@@ -728,12 +637,6 @@ async function saveWizard() {
   align-items: center;
   gap: 10px;
 }
-.detail-api {
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  color: var(--c-text-muted);
-  font-weight: var(--fw-regular);
-}
 .detail-desc {
   color: var(--c-text-muted);
   font-size: var(--fs-xs);
@@ -751,21 +654,78 @@ async function saveWizard() {
 .problem-item {
   margin-bottom: 6px;
 }
-.tab-toolbar {
-  margin-bottom: 10px;
+.sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: var(--space-5) 0 var(--space-2);
+}
+.sec-title {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-strong);
+}
+.sec-sub {
+  font-size: var(--fs-xs);
+  color: var(--c-text-faint);
+}
+.sec-btn {
+  margin-left: auto;
+}
+.prop-table :deep(tr) {
+  cursor: pointer;
+}
+.mode-tag {
+  margin-right: 6px;
+}
+.link-to {
+  color: var(--c-accent);
+  font-weight: var(--fw-medium);
+}
+.link-x {
+  margin-left: 4px;
+  color: var(--c-text-faint);
+  text-decoration: none;
+}
+.link-add {
+  font-size: var(--fs-xs);
+  color: var(--c-text-faint);
+  text-decoration: none;
+  visibility: hidden;
+}
+.prop-table :deep(tr:hover) .link-add {
+  visibility: visible;
+}
+.link-add:hover {
+  color: var(--c-accent);
+}
+.in-line {
+  margin-top: var(--space-3);
+  font-size: var(--fs-sm);
+  color: var(--c-text);
+}
+.in-line .k {
+  color: var(--c-text-faint);
+  margin-right: var(--space-2);
+}
+.rule-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-sm);
+  line-height: 1.9;
+}
+.dim {
+  font-size: var(--fs-sm);
+  color: var(--c-text-faint);
+}
+.via {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
 }
 .pk-form {
   max-width: 620px;
   margin-top: var(--space-2);
-}
-.pk-hint {
-  margin: -4px 0 var(--space-3) 130px;
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-}
-.identity-intro {
-  margin-left: 0;
-  line-height: 1.6;
 }
 .identity-rules {
   display: flex;
@@ -784,11 +744,7 @@ async function saveWizard() {
 .identity-label {
   font-size: var(--fs-xs);
   color: var(--c-text-muted);
-}
-.field-hint {
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-  line-height: 1.5;
+  white-space: nowrap;
 }
 code {
   font-family: var(--font-mono);
