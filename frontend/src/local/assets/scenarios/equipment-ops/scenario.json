@@ -364,6 +364,31 @@
           "source_field": "MTBF_D"
         },
         {
+          "api_name": "dcs_area",
+          "display_name": "所属 DCS 区域",
+          "data_type": "ENUM",
+          "mode": "MATERIALIZED",
+          "source_system": "dcs",
+          "source_field": "AreaCode",
+          "transform_config": {
+            "code_map": {
+              "11": "常压区",
+              "12": "减压区",
+              "21": "反再区",
+              "22": "分馏区"
+            },
+            "unknown_policy": "PASS"
+          }
+        },
+        {
+          "api_name": "insp_route",
+          "display_name": "巡检路线",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "insp",
+          "source_field": "routeName"
+        },
+        {
           "api_name": "vibration",
           "display_name": "振动(实时)",
           "data_type": "DECIMAL",

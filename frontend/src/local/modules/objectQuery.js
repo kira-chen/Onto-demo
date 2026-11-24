@@ -514,10 +514,11 @@ function displayOf(type, o, props) {
     const v = props[type.displayProp]
     if (v != null) return v
   }
-  const first = Object.values(props).find((v) => v != null)
-  if (first !== undefined) return first
+  // 展示字段为空（如从非主表新建、还没有台账名称的对象）：先用它的叫法，别拿巡检路线这类其他字段充当名字
   const alias = db.findOne('entityAlias', (a) => a.objectTypeId === o.objectTypeId && a.ontologyId === o.ontologyId)
-  return alias ? alias.aliasValue : o.ontologyId
+  if (alias) return alias.aliasValue
+  const first = Object.values(props).find((v) => v != null)
+  return first !== undefined ? first : o.ontologyId
 }
 
 function typeBrief(t) {

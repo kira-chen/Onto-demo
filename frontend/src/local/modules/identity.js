@@ -51,10 +51,11 @@ function displayOf(type, o) {
       return v
     }
   }
-  const first = Object.values(props).find((v) => v != null)
-  if (first !== undefined) return first
+  // 展示字段为空时先用叫法（与对象查询同一口径），再退到其他字段
   const alias = db.findOne('entityAlias', (a) => idEq(a.objectTypeId, o.objectTypeId) && a.ontologyId === o.ontologyId)
-  return alias ? alias.aliasValue : o.ontologyId
+  if (alias) return alias.aliasValue
+  const first = Object.values(props).find((v) => v != null)
+  return first !== undefined ? first : o.ontologyId
 }
 
 /** 待确认队列（带候选对象 360° 摘要，供并排比对）；ORDER BY score DESC —— PostgreSQL 下 NULL 排最前 */
