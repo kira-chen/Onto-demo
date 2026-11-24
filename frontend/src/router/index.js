@@ -34,7 +34,7 @@ const routes = [
   {
     path: '/sync',
     component: () => import('../views/SyncMonitorView.vue'),
-    meta: { title: '数据接入', subtitle: '源数据长什么样、怎么同步进来、同步时发现了哪些问题' },
+    meta: { title: '数据接入', subtitle: '源数据怎么同步进来、同步时发现了哪些问题' },
   },
   {
     path: '/functions',
@@ -72,6 +72,11 @@ const routes = [
     path: '/scenarios/:code',
     component: () => import('../views/ScenarioInfoView.vue'),
     meta: { title: '场景信息', subtitle: '这个场景包的基本信息：简介、包含哪些来源系统、源表和业务对象；装入与 AI 建模都在这里' },
+  },
+  {
+    path: '/scenarios/:code/sources',
+    component: () => import('../views/SourceDataView.vue'),
+    meta: { title: '源数据', subtitle: '这个场景包里各来源系统的原始表，以及每个字段被哪个业务对象字段取用' },
   },
   {
     path: '/scenarios/:code/ai-modeling',

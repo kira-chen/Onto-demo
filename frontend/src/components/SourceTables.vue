@@ -1,14 +1,15 @@
 <script setup>
 /**
- * 场景包源数据浏览（2026-10-20 从原「场景设置」页拆出，放在「数据接入 · 源数据」页签）：
- * 把各源系统的原始表摊开看，字段旁标出它被本体哪个属性取用，并可在浏览器里改数据（存本机，可恢复出厂）。
+ * 场景包源数据浏览（2026-11-24 起在「场景信息 → 源数据」页）：
+ * 把各源系统的原始表摊开看，字段旁标出中文含义与被本体哪个属性取用；可只看预埋剧情所在的行。
+ * 2026-11-24 简化：中文含义固定显示，去掉「标出预埋剧情」与「编辑这张表」（本机已改过的数据仍可恢复出厂）。
  * 表与字段从场景包定义里推出来，对任意场景包通用；个别场景另有手写的增强信息（命名风格、剧情标记、
  * 跨系统叫法对照），见 views/sampleData。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
-import { buildMeta, MARK_KINDS } from '../views/sampleData'
+import { buildMeta } from '../views/sampleData'
 
 const props = defineProps({
   /** 场景包编号 */
@@ -16,8 +17,6 @@ const props = defineProps({
   /** 打开时先选中的表（sys/collection 或表 id），可空 */
   initialTable: { type: String, default: '' },
 })
-/** go-sync：源数据改过后，引导切到「同步」页签重新同步 */
-const emit = defineEmits(['go-sync'])
 const code = computed(() => props.code)
 
 const loading = ref(false)
@@ -29,10 +28,6 @@ const DATA = computed(() => meta.value.data)
 const MARKS = computed(() => meta.value.marks)
 
 const activeTable = ref('')
-const showLabels = ref(true)
-/** 保存源数据后显示「去重新同步」引导 */
-const savedHint = ref(false)
-const showMarks = ref(false)
 const onlyMarked = ref(false)
 
 async function load(keepTable) {
@@ -62,14 +57,6 @@ const totalRows = computed(() => Object.values(DATA.value).reduce((n, rows) => n
 const tableDef = computed(() => TABLES.value[activeTable.value] || { fields: [], key: '', title: '', desc: '' })
 const activeSystem = computed(() => SYSTEMS.value.find((s) => s.tables.includes(activeTable.value)) || {})
 
-const markIndex = computed(() => {
-  const idx = {}
-  for (const m of MARKS.value) idx[`${m.table}|${m.key}|${m.field}`] = m
-  return idx
-})
-function markOf(table, row, field) {
-  return markIndex.value[`${table}|${row[TABLES.value[table]?.key]}|${field}`]
-}
 function markCount(table) {
   return MARKS.value.filter((m) => m.table === table).length
 }
@@ -80,16 +67,11 @@ watch([activeTable, onlyMarked], () => (page.value = 1))
 
 const allRows = computed(() => {
   const all = DATA.value[activeTable.value] || []
-  if (!showMarks.value || !onlyMarked.value) return all
+  if (!onlyMarked.value) return all
   const keys = new Set(MARKS.value.filter((m) => m.table === activeTable.value).map((m) => String(m.key)))
   return all.filter((r) => keys.has(String(r[tableDef.value.key])))
 })
 const rows = computed(() => allRows.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE))
-
-const activeKinds = computed(() => {
-  const kinds = new Set(MARKS.value.filter((m) => m.table === activeTable.value).map((m) => m.kind))
-  return Object.entries(MARK_KINDS).filter(([k]) => kinds.has(k))
-})
 
 function isEmpty(v) {
   return v === null || v === undefined || v === ''
@@ -112,44 +94,8 @@ function epochText(v) {
   return `${d.getMonth() + 1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-/* ---------------- 编辑源数据（保存在本机浏览器） ---------------- */
-const editVisible = ref(false)
-const editText = ref('')
-const editError = ref('')
-const saving = ref(false)
+/* ---------------- 本机改过的源数据：恢复出厂 ---------------- */
 const anyEdited = computed(() => Object.values(TABLES.value).some((t) => t.edited))
-
-function openEdit() {
-  editText.value = JSON.stringify(DATA.value[activeTable.value] || [], null, 2)
-  editError.value = ''
-  editVisible.value = true
-}
-async function saveEdit() {
-  let records
-  try {
-    records = JSON.parse(editText.value)
-  } catch (e) {
-    editError.value = 'JSON 格式有误：' + e.message
-    return
-  }
-  saving.value = true
-  try {
-    const t = tableDef.value
-    await api.saveScenarioCollection(code.value, t.sys, t.collection, records)
-    editVisible.value = false
-    if (scenario.value?.imported) {
-      ElMessage({ type: 'success', dangerouslyUseHTMLString: false, message: '已保存。场景已装入过，到「同步」页签重新同步后对象才会更新', duration: 5000 })
-      savedHint.value = true
-    } else {
-      ElMessage.success('已保存')
-    }
-    await load(true)
-  } catch (e) {
-    /* 拦截器已提示（主键缺失 / 重复等） */
-  } finally {
-    saving.value = false
-  }
-}
 async function resetData() {
   try {
     await ElMessageBox.confirm('会丢弃你在本机对这个场景包源数据做的全部修改，恢复成出厂数据。', '恢复出厂数据', {
@@ -179,7 +125,6 @@ async function resetData() {
         <el-tag v-if="anyEdited" size="small" type="warning">源数据在本机改过</el-tag>
       </div>
       <div class="src-actions">
-        <a v-if="savedHint" href="#" class="sync-hint" @click.prevent="emit('go-sync')">源数据改了，去「同步」重新同步 →</a>
         <el-button v-if="anyEdited" size="small" @click="resetData">恢复出厂数据</el-button>
       </div>
     </div>
@@ -218,10 +163,7 @@ async function resetData() {
             <div class="table-desc">{{ tableDef.desc }}</div>
           </div>
           <div class="table-tools">
-            <el-checkbox v-model="showLabels">显示中文含义</el-checkbox>
-            <el-checkbox v-if="MARKS.length" v-model="showMarks">标出预埋剧情</el-checkbox>
-            <el-checkbox v-if="MARKS.length && showMarks" v-model="onlyMarked" :disabled="!markCount(activeTable)">只看预埋剧情的行</el-checkbox>
-            <el-button size="small" @click="openEdit">编辑这张表</el-button>
+            <el-checkbox v-if="MARKS.length" v-model="onlyMarked" :disabled="!markCount(activeTable)">只看预埋剧情的行</el-checkbox>
           </div>
         </div>
 
@@ -245,36 +187,21 @@ async function resetData() {
                     <span v-if="f.evidence" class="th-tag ev" title="跨系统认出同一个对象的线索">归户线索</span>
                     <span v-if="f.sensitive" class="th-tag sens" title="对低许可级角色脱敏">敏感</span>
                   </div>
-                  <div v-if="showLabels" class="th-label">{{ f.label || '—' }}</div>
-                  <div v-if="showLabels && f.mappedTo.length" class="th-map" :title="'本体里取用这个字段的属性：' + f.mappedTo.join('、')">→ {{ f.mappedTo[0] }}<template v-if="f.mappedTo.length > 1"> 等 {{ f.mappedTo.length }} 处</template></div>
+                  <div class="th-label">{{ f.label || '—' }}</div>
+                  <div v-if="f.mappedTo.length" class="th-map" :title="'本体里取用这个字段的属性：' + f.mappedTo.join('、')">→ {{ f.mappedTo[0] }}<template v-if="f.mappedTo.length > 1"> 等 {{ f.mappedTo.length }} 处</template></div>
                 </th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="(r, i) in rows" :key="i">
-                <td
-                  v-for="f in tableDef.fields"
-                  :key="f.name"
-                  :class="[{ mono: f.mono, wide: f.wide }, showMarks && markOf(activeTable, r, f.name) ? 'marked kind-' + markOf(activeTable, r, f.name).kind : '']"
-                >
-                  <el-tooltip
-                    :disabled="!showMarks || !markOf(activeTable, r, f.name)"
-                    placement="top"
-                    :show-after="120"
-                    popper-class="mark-tip"
-                  >
-                    <template #content>
-                      <div class="tip-kind">{{ MARK_KINDS[markOf(activeTable, r, f.name)?.kind]?.label }}</div>
-                      <div>{{ markOf(activeTable, r, f.name)?.note }}</div>
-                    </template>
-                    <span class="cell">
+                <td v-for="f in tableDef.fields" :key="f.name" :class="{ mono: f.mono, wide: f.wide }">
+                  <span class="cell">
                       <span v-if="isEmpty(r[f.name])" class="empty">{{ r[f.name] === '' ? '（空串）' : 'null' }}</span>
                       <template v-else>{{ cellText(r[f.name]) }}</template>
                       <span v-if="enumText(f, r[f.name])" class="enum">{{ enumText(f, r[f.name]) }}</span>
                       <span v-else-if="isUnknownEnum(f, r[f.name])" class="enum unknown">码表外</span>
                       <span v-if="f.time === 'epoch' && !isEmpty(r[f.name])" class="enum">{{ epochText(r[f.name]) }}</span>
-                    </span>
-                  </el-tooltip>
+                  </span>
                 </td>
               </tr>
             </tbody>
@@ -292,27 +219,9 @@ async function resetData() {
           :total="allRows.length"
         />
 
-        <div v-if="showMarks && activeKinds.length" class="legend">
-          <span class="legend-title">高亮单元格（悬停看说明）：</span>
-          <span v-for="[k, def] in activeKinds" :key="k" class="legend-item">
-            <span class="swatch" :class="'kind-' + k"></span><b>{{ def.label }}</b>{{ def.desc }}
-          </span>
-        </div>
       </section>
     </div>
 
-    <el-dialog v-model="editVisible" :title="`编辑源数据 — ${tableDef.title}`" width="780px" top="6vh">
-      <p class="edit-tip">
-        直接改下面的 JSON（对象数组）。保存后只存在这台电脑的浏览器里，不会改动项目文件；主键 <code>{{ tableDef.key }}</code> 不能缺、不能重复。
-        改完后重新跑相关同步任务，本体里的对象才会跟着变。
-      </p>
-      <el-input v-model="editText" type="textarea" :rows="22" class="edit-area" spellcheck="false" />
-      <div v-if="editError" class="edit-error">{{ editError }}</div>
-      <template #footer>
-        <el-button @click="editVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="saveEdit">保存</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -351,22 +260,6 @@ async function resetData() {
 .pager {
   margin-top: var(--space-3);
   justify-content: flex-end;
-}
-.edit-tip {
-  margin: 0 0 var(--space-3);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-base);
-  color: var(--c-text-muted);
-}
-.edit-area :deep(textarea) {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  line-height: 1.5;
-}
-.edit-error {
-  margin-top: var(--space-2);
-  font-size: var(--fs-sm);
-  color: var(--c-danger);
 }
 .sample-page {
   display: flex;
@@ -564,73 +457,5 @@ code {
 .enum.unknown {
   color: var(--c-danger);
 }
-td.marked {
-  cursor: help;
-  box-shadow: inset 2px 0 0 var(--mark-color);
-  background: var(--mark-bg);
-}
-.kind-dq {
-  --mark-color: var(--c-danger);
-  --mark-bg: var(--c-danger-soft);
-}
-.kind-norm {
-  --mark-color: var(--c-warning);
-  --mark-bg: var(--c-warning-soft);
-}
-.kind-identity {
-  --mark-color: var(--c-accent);
-  --mark-bg: var(--c-accent-soft);
-}
-.kind-virtual {
-  --mark-color: #6b7fd7;
-  --mark-bg: rgba(107, 127, 215, 0.14);
-}
-.kind-alert {
-  --mark-color: #b4579a;
-  --mark-bg: rgba(180, 87, 154, 0.12);
-}
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
-  margin-top: var(--space-3);
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-}
-.legend-title {
-  color: var(--c-text-faint);
-}
-.legend-item b {
-  margin: 0 6px 0 0;
-  font-weight: var(--fw-medium);
-  color: var(--c-text);
-}
-.swatch {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 6px;
-  border-radius: 2px;
-  background: var(--mark-bg);
-  box-shadow: inset 2px 0 0 var(--mark-color);
-  vertical-align: -1px;
-}
-
-/* 视角二 */
-.sync-hint {
-  font-size: var(--fs-xs);
-  color: var(--c-accent);
-  margin-right: var(--space-3);
-}
 </style>
 
-<style>
-.mark-tip {
-  max-width: 320px;
-  line-height: 1.6;
-}
-.mark-tip .tip-kind {
-  margin-bottom: 2px;
-  font-weight: 600;
-}
-</style>

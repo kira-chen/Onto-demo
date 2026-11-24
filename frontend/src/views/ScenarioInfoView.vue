@@ -48,9 +48,9 @@ const objectTypes = computed(() => scenario.value?.object_types || [])
 const anyEdited = computed(() => Object.values(meta.value.tables).some((t) => t.edited))
 const imported = computed(() => scenario.value?.imported === true)
 
-/** 某张源表 → 数据接入 · 源数据，并选中它 */
+/** 源数据页（可指定先打开哪张表） */
 function openTable(id) {
-  router.push({ path: '/sync', query: { tab: 'source', table: id } })
+  router.push({ path: `/scenarios/${code.value}/sources`, query: id ? { table: id } : {} })
 }
 
 /** 装入、清空、恢复出厂模型之后：本页、当前场景状态与跨页元数据一起刷新 */
@@ -191,7 +191,7 @@ async function resetModelIt() {
     <!-- 概况 -->
     <div class="stats">
       <div class="stat"><span class="num">{{ systems.length }}</span><span class="label">来源系统</span></div>
-      <div class="stat"><span class="num">{{ tableCount }}</span><span class="label">源表</span></div>
+      <div class="stat link" title="查看源数据" @click="openTable()"><span class="num">{{ tableCount }}</span><span class="label">源表</span></div>
       <div class="stat"><span class="num">{{ recordCount }}</span><span class="label">条记录</span></div>
       <div class="stat" :class="{ dim: !imported }"><span class="num">{{ objectTypes.length }}</span><span class="label">类业务对象</span></div>
     </div>
@@ -201,7 +201,7 @@ async function resetModelIt() {
       <section class="panel">
         <div class="panel-head">
           <span class="panel-title">来源系统与源表</span>
-          <router-link :to="{ path: '/sync', query: { tab: 'source' } }" class="more">到数据接入看源数据 →</router-link>
+          <a href="#" class="more" @click.prevent="openTable()">看源数据 →</a>
         </div>
         <div v-for="s in systems" :key="s.code" class="sys">
           <div class="sys-name">{{ s.name }} <span v-if="s.style" class="sys-style">{{ s.style }}</span></div>
@@ -326,6 +326,12 @@ async function resetModelIt() {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
+}
+.stat.link {
+  cursor: pointer;
+}
+.stat.link:hover {
+  border-color: var(--c-accent);
 }
 .stat.dim {
   border-style: dashed;
