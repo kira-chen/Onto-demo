@@ -58,6 +58,8 @@ function columnView(p) {
     display_name: p.displayName,
     source_field: p.sourceField,
     data_type: p.dataType,
+    // 管道里按数据表结构看类型：码值是「文本 + 限定取值」，金额是小数
+    type: p.dataType === 'ENUM' ? 'STRING' : p.dataType === 'MONEY' ? 'DECIMAL' : p.dataType,
     required: p.isRequired === true,
     unit_strip: Array.isArray(tc.unit_strip) ? tc.unit_strip : [],
     date_format: tc.date_format ?? null,
@@ -196,7 +198,7 @@ export function addColumn(id, body) {
   createProperty(t.id, {
     apiName,
     displayName: isBlank(body?.displayName) ? field : String(body.displayName),
-    dataType: TYPES.includes(body?.dataType) ? body.dataType : 'STRING',
+    dataType: TABLE_TYPES.includes(body?.dataType) ? body.dataType : 'STRING',
     mode: 'MATERIALIZED',
     sourceSystemId: k.sourceSystemId,
     sourceField: field,
@@ -206,7 +208,20 @@ export function addColumn(id, body) {
   return detail(t.id)
 }
 
-const TYPES = ['STRING', 'INT', 'DECIMAL', 'MONEY', 'DATE', 'BOOL', 'ENUM']
+/** 管道里可选的类型 = 数据表结构的类型 */
+const TABLE_TYPES = ['STRING', 'INT', 'DECIMAL', 'DATE', 'BOOL']
+
+/**
+ * 表结构类型 → 字段类型：文本列打开「限定取值」或已有码表（本体里配过含义）就是码值字段；原来是金额的小数列保持金额。
+ */
+function fieldType(tableType, onlyKnown, p) {
+  if (tableType === 'STRING') {
+    const hasCodes = p?.transformConfig?.code_map && Object.keys(p.transformConfig.code_map).length > 0
+    return onlyKnown || hasCodes ? 'ENUM' : 'STRING'
+  }
+  if (tableType === 'DECIMAL' && p?.dataType === 'MONEY') return 'MONEY'
+  return tableType
+}
 
 /**
  * 改一列的写入规则：类型、剥掉的单位、日期格式、必填。码表与值类型是本体侧的含义，不在这里改（原样保留）。
@@ -215,15 +230,16 @@ export function updateColumn(id, propId, body) {
   const t = typeOf(id)
   const p = db.mustGet('propertyDef', propId, '列不存在')
   if (p.objectTypeId !== t.id || p.mode !== 'MATERIALIZED') throw new BizError('这一列不在这条管道里')
-  const dataType = TYPES.includes(body?.dataType) ? body.dataType : p.dataType
+  const onlyKnown = body?.onlyKnownCodes === true && body?.dataType === 'STRING'
+  const dataType = TABLE_TYPES.includes(body?.dataType) ? fieldType(body.dataType, onlyKnown, p) : p.dataType
   const tc = { ...(p.transformConfig || {}) }
   const units = Array.isArray(body?.unitStrip) ? body.unitStrip.map((u) => String(u).trim()).filter(Boolean) : []
   if (units.length && ['INT', 'DECIMAL', 'MONEY'].includes(dataType)) tc.unit_strip = units
   else delete tc.unit_strip
   if (!isBlank(body?.dateFormat) && dataType === 'DATE') tc.date_format = String(body.dateFormat).trim()
   else delete tc.date_format
-  // 码值：是否只接受码表里的值（不配 = 都接受）
-  if (dataType === 'ENUM' && body?.onlyKnownCodes === true) tc.unknown_policy = 'REJECT'
+  // 文本列的限定取值：只接受码表里的值（不配 = 都接受）
+  if (onlyKnown) tc.unknown_policy = 'REJECT'
   else delete tc.unknown_policy
   updateProperty(p.id, { dataType, isRequired: body?.required === true, transformConfig: Object.keys(tc).length ? tc : null })
   rereadTables(t.id, p.sourceSystemId)

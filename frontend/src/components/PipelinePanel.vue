@@ -33,7 +33,8 @@ const props = ref([])
 const tableMeta = ref({})
 
 const RUN_TEXT = { SUCCESS: '成功', FAILED: '失败', RUNNING: '进行中' }
-const TYPE_TEXT = { STRING: '文本', INT: '整数', DECIMAL: '小数', MONEY: '金额', DATE: '日期', BOOL: '是 / 否', ENUM: '码值' }
+/** 按数据表结构的类型（码值 = 文本 + 限定取值；金额按小数看） */
+const TYPE_TEXT = { STRING: '文本', INT: '整数', DECIMAL: '小数', DATE: '日期', BOOL: '是 / 否' }
 const NUMERIC = ['INT', 'DECIMAL', 'MONEY']
 
 async function loadList() {
@@ -196,8 +197,8 @@ async function saveIdentity() {
 /** 列标签上的规则摘要：类型 + 剥单位 + 必填（文本且无规则时不显示） */
 function ruleSummary(c) {
   const parts = []
-  if (c.data_type !== 'STRING') parts.push(TYPE_TEXT[c.data_type] || c.data_type)
-  if (c.only_known_codes) parts.push('只收码表内')
+  if (c.type !== 'STRING') parts.push(TYPE_TEXT[c.type] || c.type)
+  if (c.only_known_codes) parts.push('限定取值')
   if (c.unit_strip.length) parts.push('剥 ' + c.unit_strip.join(' '))
   if (c.required) parts.push('必填')
   return parts.join(' · ')
@@ -207,7 +208,7 @@ const ruleDialog = ref(false)
 const ruleSaving = ref(false)
 const ruleForm = reactive({ input: null, col: null, dataType: 'STRING', units: '', dateFormat: '', required: false, onlyKnown: false })
 function openRule(i, c) {
-  Object.assign(ruleForm, { input: i, col: c, dataType: c.data_type, units: c.unit_strip.join(', '), dateFormat: c.date_format || '', required: c.required, onlyKnown: c.only_known_codes })
+  Object.assign(ruleForm, { input: i, col: c, dataType: c.type, units: c.unit_strip.join(', '), dateFormat: c.date_format || '', required: c.required, onlyKnown: c.only_known_codes })
   ruleDialog.value = true
 }
 async function saveRule() {
@@ -461,7 +462,7 @@ function cell(v) {
           <el-select v-model="ruleForm.dataType" style="width: 100%">
             <el-option v-for="(t, k) in TYPE_TEXT" :key="k" :label="t" :value="k" />
           </el-select>
-          <div class="dim small">转不成这个类型的值不写入，记为错误数据</div>
+          <div class="dim small">定好这一列在合并结果里的类型；源数据转不成这个类型时记为错误数据</div>
         </el-form-item>
         <el-form-item v-if="NUMERIC.includes(ruleForm.dataType)" label="剥掉单位">
           <el-input v-model="ruleForm.units" placeholder="如 h, 元（多个用逗号分隔）" />
@@ -473,10 +474,13 @@ function cell(v) {
           <el-switch v-model="ruleForm.required" />
           <span class="dim small sw-hint">为空时记为错误数据</span>
         </el-form-item>
-        <el-form-item v-if="ruleForm.dataType === 'ENUM'" label="限码表内">
+        <el-form-item v-if="ruleForm.dataType === 'STRING'" label="限定取值">
           <el-switch v-model="ruleForm.onlyKnown" />
-          <span class="dim small sw-hint">打开：码表外的值不写入、记为错误数据；关闭：都写入</span>
-          <div class="dim small">码表现有 {{ ruleForm.col.codes }} 个码，每个码代表什么在<router-link :to="ontologyLink" class="link">业务对象</router-link>里维护</div>
+          <span class="dim small sw-hint">打开后只接受码表里的值，码表外的不写入、记为错误数据</span>
+          <div v-if="ruleForm.onlyKnown" class="dim small">
+            <template v-if="ruleForm.col.codes">码表现有 {{ ruleForm.col.codes }} 个码，每个码代表什么在<router-link :to="ontologyLink" class="link">业务对象</router-link>里维护</template>
+            <span v-else class="warn">码表还是空的，打开后所有值都会被拦下；先在<router-link :to="ontologyLink" class="link">业务对象</router-link>里配好码表</span>
+          </div>
         </el-form-item>
         <el-form-item v-if="ruleForm.col.value_type" label="值类型">
           <span class="dim">按「{{ ruleForm.col.value_type }}」校验，不符合的记为错误数据；在业务对象里维护</span>
