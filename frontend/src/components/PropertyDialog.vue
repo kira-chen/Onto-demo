@@ -59,7 +59,8 @@ const currentCollection = computed(
 
 // ---- ENUM 码表编辑器 ----
 const codeRows = ref([]) // {code, value, observed}
-const unknownPolicy = ref('ALERT')
+/** 「只接受码表里的值」是写入规则，在数据管道的列设置里改；这里原样保留 */
+const unknownPolicy = ref(null)
 const observedApi = ref([]) // 编辑已有属性时来自 observed-values 接口
 
 // ---- 虚拟：试跑一次 ----
@@ -130,7 +131,7 @@ async function init() {
   collectionName.value = ''
   codeRows.value = []
   observedApi.value = []
-  unknownPolicy.value = 'ALERT'
+  unknownPolicy.value = null
   resolverResult.value = null
   deriveResult.value = null
   sampleParamsText.value = '{}'
@@ -163,7 +164,7 @@ async function init() {
       sensitivity: p.sensitivity || 'PUBLIC',
       sortOrder: p.sortOrder ?? 0,
     })
-    unknownPolicy.value = p.transformConfig?.unknown_policy || 'ALERT'
+    unknownPolicy.value = p.transformConfig?.unknown_policy ?? null
     if (p.id && form.dataType === 'ENUM') {
       try {
         observedApi.value = (await api.observedValues(p.id)) || []
@@ -354,7 +355,8 @@ async function save() {
     for (const r of codeRows.value) {
       if (r.code !== '' && r.value !== '') codeMap[r.code] = r.value
     }
-    body.transformConfig = { code_map: codeMap, unknown_policy: unknownPolicy.value }
+    body.transformConfig = { ...(props.property?.transformConfig || {}), code_map: codeMap }
+    if (unknownPolicy.value) body.transformConfig.unknown_policy = unknownPolicy.value
   }
   saving.value = true
   try {
@@ -557,13 +559,6 @@ async function save() {
               <el-button size="small" type="danger" link @click="removeCodeRow(idx)">删除</el-button>
             </div>
             <el-button size="small" plain @click="addCodeRow">+ 添加一行</el-button>
-            <div class="codemap-policy">
-              遇到没见过的代码怎么办：
-              <el-radio-group v-model="unknownPolicy">
-                <el-radio value="ALERT">记为错误数据，等人处理（推荐）</el-radio>
-                <el-radio value="PASS">原样显示</el-radio>
-              </el-radio-group>
-            </div>
           </div>
         </el-form-item>
       </template>
@@ -673,14 +668,5 @@ async function save() {
 }
 .codemap-value {
   width: 200px;
-}
-.codemap-policy {
-  margin-top: var(--space-3);
-  font-size: var(--fs-sm);
-  color: var(--c-text-muted);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
 }
 </style>

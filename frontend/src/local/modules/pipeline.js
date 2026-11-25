@@ -16,6 +16,7 @@ import { BizError, db } from '../db'
 import { route } from '../router'
 import { inScope } from '../shared/scope'
 import { isBlank, objectsOfType, propsOfType } from '../shared/repo'
+import { onlyKnownCodes } from '../shared/propertyTransforms'
 import { createProperty, updateProperty, updateType } from './modeling'
 import { createTask, orderedTasks, runTask } from './sync'
 
@@ -61,7 +62,7 @@ function columnView(p) {
     unit_strip: Array.isArray(tc.unit_strip) ? tc.unit_strip : [],
     date_format: tc.date_format ?? null,
     codes: tc.code_map && typeof tc.code_map === 'object' ? Object.keys(tc.code_map).length : 0,
-    unknown_pass: tc.unknown_policy === 'PASS',
+    only_known_codes: onlyKnownCodes(p),
     value_type: vtId != null ? db.get('valueType', vtId)?.displayName ?? null : null,
   }
 }
@@ -221,9 +222,34 @@ export function updateColumn(id, propId, body) {
   else delete tc.unit_strip
   if (!isBlank(body?.dateFormat) && dataType === 'DATE') tc.date_format = String(body.dateFormat).trim()
   else delete tc.date_format
+  // 码值：是否只接受码表里的值（不配 = 都接受）
+  if (dataType === 'ENUM' && body?.onlyKnownCodes === true) tc.unknown_policy = 'REJECT'
+  else delete tc.unknown_policy
   updateProperty(p.id, { dataType, isRequired: body?.required === true, transformConfig: Object.keys(tc).length ? tc : null })
   rereadTables(t.id, p.sourceSystemId)
   return detail(t.id)
+}
+
+/**
+ * 错误数据「不在码表里」就地补码：把这个码和含义写进字段的码表，再把这一列所在的表整表重跑一次，
+ * 之前被拦下的值随之写入，同字段同码的错误数据自动关闭。
+ */
+export function addCode(alertId, label) {
+  const a = db.mustGet('dqAlert', alertId, '这条错误数据不存在')
+  if (a.rule !== 'UNKNOWN_ENUM') throw new BizError('只有「不在码表里」能补进码表')
+  if (isBlank(label)) throw new BizError('写上这个码代表什么')
+  const p = db.mustGet('propertyDef', a.propertyDefId, '字段已不存在')
+  const tc = { ...(p.transformConfig || {}) }
+  tc.code_map = { ...(tc.code_map || {}), [a.rawValue]: String(label).trim() }
+  updateProperty(p.id, { transformConfig: tc })
+  const openOf = () => db.count('dqAlert', (x) => x.propertyDefId === p.id && x.rule === 'UNKNOWN_ENUM' && x.rawValue === a.rawValue && x.status === 'OPEN')
+  const before = openOf()
+  const k = db.findOne('syncTask', (x) => x.objectTypeId === p.objectTypeId && Number(x.sourceSystemId) === Number(p.sourceSystemId))
+  if (k) {
+    db.update('syncTask', k.id, { lastWatermark: null })
+    runTask(k.id)
+  }
+  return { code: a.rawValue, label: tc.code_map[a.rawValue], closed: before - openOf() }
 }
 
 /** 只跑这一条管道：主表先跑，保证其他表来认人时对象已经在了 */
@@ -249,4 +275,5 @@ route('POST', '/api/pipelines/:id/inputs', ({ params, body }) => addInput(params
 route('DELETE', '/api/pipelines/:id/inputs/:taskId', ({ params }) => removeInput(params.id, params.taskId))
 route('POST', '/api/pipelines/:id/columns', ({ params, body }) => addColumn(params.id, body))
 route('PUT', '/api/pipelines/:id/columns/:propId', ({ params, body }) => updateColumn(params.id, params.propId, body))
+route('POST', '/api/dq-alerts/:id/add-code', ({ params, body }) => addCode(params.id, body?.label))
 route('POST', '/api/pipelines/:id/run', ({ params }) => run(params.id))

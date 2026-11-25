@@ -10,7 +10,7 @@ import { inScope } from '../shared/scope'
 import { aggregates, dependencies, evaluate } from '../shared/derive'
 import { checkValueType } from '../shared/valueType'
 import { normalize as normalizeValue, javaString } from '../shared/valueNormalizer'
-import { display as displayEnum, alertOnUnknown } from '../shared/propertyTransforms'
+import { display as displayEnum, onlyKnownCodes } from '../shared/propertyTransforms'
 import * as NameSimilarity from '../shared/nameSimilarity'
 
 const MINT_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789'
@@ -478,16 +478,14 @@ export function applyRecordToObject(type, source, allProps, ontologyId, record) 
       }
       continue
     }
-    props[p.apiName] = nr.value
-    // 值已合格：此前同字段同对象的类型/必填/约束工单自动核销
-    autoResolve(p.id, ontologyId)
-    // 未知码值：不静默放行，在边界上变工单（翻译仍在读取层，补码表即时生效）
-    if (p.dataType === 'ENUM') {
-      const tr = displayEnum(p, nr.value)
-      if (tr.unknownCode && alertOnUnknown(p) && openAlert(p.id, ontologyId, sv(nr.value), 'UNKNOWN_ENUM')) {
-        dqCount++
-      }
+    // 码值字段配了「只接受码表里的值」：码表外的值不写入、记为错误数据（和类型、值类型同一口径）；没配就照常写入
+    if (p.dataType === 'ENUM' && onlyKnownCodes(p) && displayEnum(p, nr.value).unknownCode) {
+      if (openAlert(p.id, ontologyId, sv(nr.value), 'UNKNOWN_ENUM')) dqCount++
+      continue
     }
+    props[p.apiName] = nr.value
+    // 值已合格：此前同字段同对象的错误数据自动关闭
+    autoResolve(p.id, ontologyId)
   }
 
   // 依赖全为已落库数值的派生属性，同步时算好落库
@@ -559,7 +557,7 @@ function closeKeyMissing(type, collection, rowId) {
 /** 同步拿到合格值后，自动核销该字段该对象此前的类型/必填工单（未知码值仍走人工核销通道） */
 function autoResolve(propId, ontologyId) {
   for (const a of openAlertsOf(propId, ontologyId)) {
-    if (a.rule === 'TYPE_ERROR' || a.rule === 'REQUIRED_MISSING' || a.rule === 'CONSTRAINT_VIOLATION') {
+    if (a.rule === 'TYPE_ERROR' || a.rule === 'REQUIRED_MISSING' || a.rule === 'CONSTRAINT_VIOLATION' || a.rule === 'UNKNOWN_ENUM') {
       db.update('dqAlert', a.id, { status: 'RESOLVED', resolvedAt: now() })
     }
   }
@@ -839,26 +837,13 @@ export function replayDqAlert(alertId) {
     r.message = '这类问题不用手动核销：源系统里这些行改成一致后，下次运行管道会自动写入并关闭。'
     return r
   }
-  if (alert.rule !== 'UNKNOWN_ENUM') {
-    throw new BizError('未知的问题类型: ' + alert.rule)
-  }
-  const tr = displayEnum(prop, alert.rawValue)
-  if (tr.unknownCode) {
+  if (alert.rule === 'UNKNOWN_ENUM') {
+    // 码表外的值是被拦下没写入的：补码要走「补进码表」（写码表并重跑这张表），这里不单独核销
     r.resolved = false
-    r.message = '代码 ' + alert.rawValue + ' 还没翻译。先到「业务对象」页把它加进这个字段的码表，再回来核销。'
+    r.message = '在错误数据里点「补进码表」：写上这个码的含义后会重新写入并自动关闭。'
     return r
   }
-  let closed = 0
-  for (const same of db.find('dqAlert', (x) => idEq(x.propertyDefId, prop.id) && x.status === 'OPEN')) {
-    if (sv(alert.rawValue) === sv(same.rawValue)) {
-      db.update('dqAlert', same.id, { status: 'RESOLVED', resolvedAt: now() })
-      closed++
-    }
-  }
-  r.resolved = true
-  r.mapped_value = db.clone(tr.display)
-  r.closed_alerts = closed
-  return r
+  throw new BizError('未知的问题类型: ' + alert.rule)
 }
 
 /* ---------------- 路由登记 ---------------- */

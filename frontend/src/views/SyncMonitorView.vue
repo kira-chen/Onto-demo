@@ -164,7 +164,7 @@ function goFixCodeMap(row) {
 }
 
 /**
- * 「不在码表里」就地处理（不离开本页）：给这个码补上含义 → 写进字段的码表 → 同一字段同一个码的问题一起关闭。
+ * 「不在码表里」就地处理（不离开本页）：给这个码补上含义 → 写进字段的码表 → 这张表重跑一次，被拦下的值写入，同码的错误数据一起关闭。
  * 如果这个值本身是录错的（不是新码），就不要补，等源系统改正。
  */
 const codeDialog = ref(false)
@@ -189,11 +189,9 @@ async function saveCode() {
   if (!label.trim()) return ElMessage.warning('写上这个码代表什么')
   codeSaving.value = true
   try {
-    const tc = prop.transformConfig || {}
-    await api.updateProperty(prop.id, { transformConfig: { ...tc, code_map: { ...(tc.code_map || {}), [row.raw_value]: label.trim() } } })
-    const res = await api.replayDqAlert(row.id)
+    const res = await api.addDqCode(row.id, label.trim())
     codeDialog.value = false
-    ElMessage.success(`「${row.raw_value}」已补进码表（${label.trim()}），关闭了 ${res.closed_alerts || 1} 条`)
+    ElMessage.success(`「${res.code}」已补进码表（${res.label}），重新写入后关闭了 ${res.closed} 条`)
     await loadAlerts()
   } catch {
     /* 拦截器已提示 */
@@ -320,7 +318,7 @@ async function saveCode() {
         <el-form-item label="它代表什么">
           <el-input v-model="codeForm.label" placeholder="如 流量、待复查" @keyup.enter="saveCode" />
         </el-form-item>
-        <div class="dim code-note">补上后，这个字段所有值为「{{ codeForm.row.raw_value }}」的错误数据一起关闭。如果这个值是源系统录错的（不是新的码），不要补，等源系统改正。</div>
+        <div class="dim code-note">补上后会重新写入，这个字段所有值为「{{ codeForm.row.raw_value }}」的错误数据一起关闭。如果这个值是源系统录错的（不是新的码），不要补，等源系统改正。</div>
       </el-form>
       <template #footer>
         <el-button @click="codeDialog = false">取消</el-button>

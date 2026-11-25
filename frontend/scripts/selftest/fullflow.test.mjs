@@ -71,13 +71,16 @@ if (typeErr) {
   const rr = await call('POST', `/api/dq-alerts/${typeErr.id}/replay`)
   assert(rr.resolved === false && rr.message, '非码表问题核销时给出说明而非报错')
 }
-const notYet = await call('POST', `/api/dq-alerts/${enumAlert.id}/replay`)
-assert(notYet.resolved === false, '码表未补前核销不通过')
-const levelProp = await call('GET', `/api/object-types/${enumAlert.object_type_id}/properties`).then((ps) => ps.find((p) => p.id === enumAlert.property_def_id))
-await call('PUT', `/api/properties/${levelProp.id}`, { transformConfig: { ...levelProp.transformConfig, code_map: { ...levelProp.transformConfig.code_map, [enumAlert.raw_value]: '待定级' } } })
-const ok = await call('POST', `/api/dq-alerts/${enumAlert.id}/replay`)
-assert(ok.resolved === true && ok.mapped_value === '待定级', '补码表后核销成功')
-assert((await call('GET', '/api/dq-alerts?status=OPEN')).every((a) => a.id !== enumAlert.id), '核销后不在待处理里')
+// 缺陷等级配了「只接受码表里的值」：码表外的值被拦下没写入
+const defBefore = (await call('GET', `/api/objects/Defect/${enumAlert.ontology_id}`)).properties.find((p) => p.api_name === 'level').value
+assert(defBefore == null, `码表外的「${enumAlert.raw_value}」没有写入缺陷等级`)
+const rp = await call('POST', `/api/dq-alerts/${enumAlert.id}/replay`)
+assert(rp.resolved === false && rp.message.includes('补进码表'), '码表问题不单独核销，引导去补进码表')
+const added = await call('POST', `/api/dq-alerts/${enumAlert.id}/add-code`, { label: '待定级' })
+assert(added.closed >= 1 && added.label === '待定级', `补进码表后整表重跑，关闭了 ${added.closed} 条`)
+assert((await call('GET', '/api/dq-alerts?status=OPEN')).every((a) => a.id !== enumAlert.id), '补进码表后不在待处理里')
+const defAfter = (await call('GET', `/api/objects/Defect/${enumAlert.ontology_id}`)).properties.find((p) => p.api_name === 'level').value
+assert(defAfter === '待定级', '被拦下的值重新写入，显示为码表里的含义')
 const fetchLogs = await call('GET', '/api/virtual-fetch-logs')
 assert(fetchLogs.length > 0, '实时取数日志存在')
 

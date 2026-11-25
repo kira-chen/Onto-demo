@@ -689,10 +689,10 @@ function applyRaw() {
                       </div>
                       <el-button text type="primary" size="small" @click="addEnumRow(p)">+ 加一对</el-button>
                       <div class="enum-policy">
-                        <span class="enum-policy-label">碰到表里没有的代码：</span>
+                        <span class="enum-policy-label">码表外的值：</span>
                         <el-radio-group v-model="p.transform_config.unknown_policy" size="small">
-                          <el-radio value="ALERT">记为错误数据</el-radio>
-                          <el-radio value="PASS">原样显示</el-radio>
+                          <el-radio value="ALERT">不写入，记为错误数据</el-radio>
+                          <el-radio value="PASS">照常写入</el-radio>
                         </el-radio-group>
                       </div>
                     </div>

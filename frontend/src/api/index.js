@@ -100,6 +100,8 @@ export const resetSyncWatermark = (taskId) => http.post('/api/sync-tasks/reset-w
 export const listSyncRuns = (taskId) => http.get('/api/sync-runs', { params: taskId ? { taskId } : {} })
 export const listDqAlerts = (status) => http.get('/api/dq-alerts', { params: status ? { status } : {} })
 export const replayDqAlert = (id) => http.post(`/api/dq-alerts/${id}/replay`)
+/** 「不在码表里」补进码表：写入码表并重跑这张表，被拦下的值写入、同码问题关闭 */
+export const addDqCode = (id, label) => http.post(`/api/dq-alerts/${id}/add-code`, { label })
 export const listVirtualFetchLogs = () => http.get('/api/virtual-fetch-logs')
 
 // ---------- AI 问答（playground） ----------

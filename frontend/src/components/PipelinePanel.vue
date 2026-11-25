@@ -197,6 +197,7 @@ async function saveIdentity() {
 function ruleSummary(c) {
   const parts = []
   if (c.data_type !== 'STRING') parts.push(TYPE_TEXT[c.data_type] || c.data_type)
+  if (c.only_known_codes) parts.push('只收码表内')
   if (c.unit_strip.length) parts.push('剥 ' + c.unit_strip.join(' '))
   if (c.required) parts.push('必填')
   return parts.join(' · ')
@@ -204,9 +205,9 @@ function ruleSummary(c) {
 
 const ruleDialog = ref(false)
 const ruleSaving = ref(false)
-const ruleForm = reactive({ input: null, col: null, dataType: 'STRING', units: '', dateFormat: '', required: false })
+const ruleForm = reactive({ input: null, col: null, dataType: 'STRING', units: '', dateFormat: '', required: false, onlyKnown: false })
 function openRule(i, c) {
-  Object.assign(ruleForm, { input: i, col: c, dataType: c.data_type, units: c.unit_strip.join(', '), dateFormat: c.date_format || '', required: c.required })
+  Object.assign(ruleForm, { input: i, col: c, dataType: c.data_type, units: c.unit_strip.join(', '), dateFormat: c.date_format || '', required: c.required, onlyKnown: c.only_known_codes })
   ruleDialog.value = true
 }
 async function saveRule() {
@@ -217,6 +218,7 @@ async function saveRule() {
       unitStrip: ruleForm.units.split(/[,，\s]+/).filter(Boolean),
       dateFormat: ruleForm.dateFormat,
       required: ruleForm.required,
+      onlyKnownCodes: ruleForm.onlyKnown,
     })
     ruleDialog.value = false
     ElMessage.success('已保存，对象回到草稿，启用后运行管道生效')
@@ -471,8 +473,10 @@ function cell(v) {
           <el-switch v-model="ruleForm.required" />
           <span class="dim small sw-hint">为空时记为错误数据</span>
         </el-form-item>
-        <el-form-item v-if="ruleForm.dataType === 'ENUM'" label="码表">
-          <span class="dim">{{ ruleForm.col.codes }} 个码，码表外的值{{ ruleForm.col.unknown_pass ? '直接放行' : '记为错误数据' }}。码值代表什么在<router-link :to="ontologyLink" class="link">业务对象</router-link>里维护</span>
+        <el-form-item v-if="ruleForm.dataType === 'ENUM'" label="限码表内">
+          <el-switch v-model="ruleForm.onlyKnown" />
+          <span class="dim small sw-hint">打开：码表外的值不写入、记为错误数据；关闭：都写入</span>
+          <div class="dim small">码表现有 {{ ruleForm.col.codes }} 个码，每个码代表什么在<router-link :to="ontologyLink" class="link">业务对象</router-link>里维护</div>
         </el-form-item>
         <el-form-item v-if="ruleForm.col.value_type" label="值类型">
           <span class="dim">按「{{ ruleForm.col.value_type }}」校验，不符合的记为错误数据；在业务对象里维护</span>
