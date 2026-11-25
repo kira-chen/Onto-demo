@@ -105,7 +105,7 @@ async function runAllNow() {
 
 // 展示用：问题类型的大白话
 const RULE_TEXT = {
-  UNKNOWN_ENUM: '出现没见过的代码',
+  UNKNOWN_ENUM: '不在码表里',
   REQUIRED_MISSING: '必填字段是空的',
   TYPE_ERROR: '格式不对',
   CONSTRAINT_VIOLATION: '不符合值类型约束',
@@ -163,23 +163,42 @@ function goFixCodeMap(row) {
   })
 }
 
-async function replay(row) {
-  row._replaying = true
+/**
+ * 「不在码表里」就地处理（不离开本页）：给这个码补上含义 → 写进字段的码表 → 同一字段同一个码的问题一起关闭。
+ * 如果这个值本身是录错的（不是新码），就不要补，等源系统改正。
+ */
+const codeDialog = ref(false)
+const codeSaving = ref(false)
+const codeForm = ref({ row: null, prop: null, label: '' })
+const existingCodes = computed(() => Object.entries(codeForm.value.prop?.transformConfig?.code_map || {}))
+
+async function openCodeFill(row) {
   try {
+    const props = (await api.listProperties(row.object_type_id)) || []
+    const prop = props.find((p) => p.id === row.property_def_id)
+    if (!prop) return ElMessage.error('这个字段已经不存在了')
+    codeForm.value = { row, prop, label: '' }
+    codeDialog.value = true
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+async function saveCode() {
+  const { row, prop, label } = codeForm.value
+  if (!label.trim()) return ElMessage.warning('写上这个码代表什么')
+  codeSaving.value = true
+  try {
+    const tc = prop.transformConfig || {}
+    await api.updateProperty(prop.id, { transformConfig: { ...tc, code_map: { ...(tc.code_map || {}), [row.raw_value]: label.trim() } } })
     const res = await api.replayDqAlert(row.id)
-    if (res.resolved) {
-      ElMessage.success(
-        `已核销：代码「${row.raw_value}」现在翻译为「${res.mapped_value}」` +
-          (res.closed_alerts ? `，顺带解决了 ${res.closed_alerts} 条同类问题` : '')
-      )
-      await loadAlerts()
-    } else {
-      ElMessage.warning(res.message || '还是翻译不了，请先去把这个代码补进翻译表')
-    }
-  } catch (e) {
+    codeDialog.value = false
+    ElMessage.success(`「${row.raw_value}」已补进码表（${label.trim()}），关闭了 ${res.closed_alerts || 1} 条`)
+    await loadAlerts()
+  } catch {
     /* 拦截器已提示 */
   } finally {
-    row._replaying = false
+    codeSaving.value = false
   }
 }
 
@@ -272,10 +291,7 @@ async function replay(row) {
           <template #default="{ row }">
             <template v-if="row.status === 'OPEN'">
               <!-- 按规则所在的位置给去处：码表、值类型在业务对象；类型、必填在管道的列设置；多行不一致要等源系统改正 -->
-              <template v-if="row.rule === 'UNKNOWN_ENUM'">
-                <el-button size="small" type="warning" plain @click="goFixCodeMap(row)">去补码表</el-button>
-                <el-button size="small" type="primary" plain :loading="row._replaying" @click="replay(row)">补好了，核销</el-button>
-              </template>
+              <el-button v-if="row.rule === 'UNKNOWN_ENUM'" size="small" type="warning" plain @click="openCodeFill(row)">补进码表</el-button>
               <el-button v-else-if="row.rule === 'CONSTRAINT_VIOLATION'" size="small" type="warning" plain @click="goFixCodeMap(row)">去看值类型</el-button>
               <el-button v-else-if="row.rule === 'TYPE_ERROR' || row.rule === 'REQUIRED_MISSING'" size="small" type="warning" plain @click="goColumnRule(row)">去看列设置</el-button>
               <span v-else class="dim">源系统改正后，运行管道自动关闭</span>
@@ -293,6 +309,24 @@ async function replay(row) {
         <IdentityView v-if="tab === 'identity'" @changed="loadPending" />
       </el-tab-pane>
     </el-tabs>
+    <!-- 不在码表里：就地补码 -->
+    <el-dialog v-model="codeDialog" title="补进码表" width="460px">
+      <el-form v-if="codeForm.row" label-width="90px">
+        <el-form-item label="字段">{{ codeForm.row.object_type?.display_name }} · {{ codeForm.prop.displayName }}</el-form-item>
+        <el-form-item label="现有的码">
+          <span class="dim">{{ existingCodes.map(([k, v]) => `${k}=${v}`).join('，') || '还没有' }}</span>
+        </el-form-item>
+        <el-form-item label="新出现的码"><el-tag type="danger" effect="plain">{{ codeForm.row.raw_value }}</el-tag></el-form-item>
+        <el-form-item label="它代表什么">
+          <el-input v-model="codeForm.label" placeholder="如 流量、待复查" @keyup.enter="saveCode" />
+        </el-form-item>
+        <div class="dim code-note">补上后，这个字段所有值为「{{ codeForm.row.raw_value }}」的错误数据一起关闭。如果这个值是源系统录错的（不是新的码），不要补，等源系统改正。</div>
+      </el-form>
+      <template #footer>
+        <el-button @click="codeDialog = false">取消</el-button>
+        <el-button type="primary" :loading="codeSaving" @click="saveCode">补进码表</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -353,6 +387,10 @@ async function replay(row) {
 .dim {
   color: var(--c-text-muted);
   font-size: var(--fs-xs);
+}
+.code-note {
+  font-size: var(--fs-xs);
+  line-height: 1.6;
 }
 .empty-hint {
   text-align: center;
