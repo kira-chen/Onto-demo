@@ -15,8 +15,8 @@ const route = useRoute()
 /**
  * 数据管道（2026-11-24 由「数据接入」改名，与本体映射拆开）：三个页签按管道的步骤排——
  *   管道（每类业务对象一条：输入表 → 取列与清洗 → 认人 → 合并结果，见 components/PipelinePanel.vue）
- *   → 认人（认不出是谁的行，等人选；原「身份合并」页，2026-11-24 收进来）
- *   → 数据问题（字段值不合规、认人用的列为空、多行取值不一致）。
+ *   → 错误数据（清洗与合并时发现：字段值不合规、认人用的列为空、多行取值不一致）
+ *   → 不匹配数据（认人时认不出是谁的行，等人选；原「身份合并」页，2026-11-24 收进来）。
  * 顶部是全局同步（自动 / 立即全部同步 / 整表重拉）。当前页签记在地址栏 ?tab=。
  * 源数据在「场景信息 → 源数据」（/scenarios/:code/sources）。
  */
@@ -93,8 +93,8 @@ async function runAllNow() {
     parts.push(`扫描 ${stats.scanned ?? 0} 条，没有新增或变化`)
   } else {
     parts.push(`${stats.fetched} 条有变化，写入 ${stats.upserted} 条`)
-    if (stats.unmatched_to_candidates) parts.push(`${stats.unmatched_to_candidates} 条待确认`)
-    if (stats.dq_alerts) parts.push(`${stats.dq_alerts} 条数据问题`)
+    if (stats.dq_alerts) parts.push(`${stats.dq_alerts} 条错误数据`)
+    if (stats.unmatched_to_candidates) parts.push(`${stats.unmatched_to_candidates} 条不匹配数据`)
   }
   const msg = parts.join('，')
   if (failed) ElMessage.warning(msg)
@@ -210,8 +210,8 @@ async function replay(row) {
               <template v-if="(lastSummary.stats.fetched ?? 0) === 0">，扫描 {{ lastSummary.stats.scanned ?? 0 }} 条，没有新增或变化</template>
               <template v-else>
                 ，{{ lastSummary.stats.fetched }} 条有变化，写入 {{ lastSummary.stats.upserted }} 条
-                <template v-if="lastSummary.stats.unmatched_to_candidates">，<a href="#" @click.prevent="tab = 'identity'">{{ lastSummary.stats.unmatched_to_candidates }} 条待确认 →</a></template>
-                <template v-if="lastSummary.stats.dq_alerts">，{{ lastSummary.stats.dq_alerts }} 条数据问题</template>
+                <template v-if="lastSummary.stats.dq_alerts">，<a href="#" @click.prevent="tab = 'issues'">{{ lastSummary.stats.dq_alerts }} 条错误数据 →</a></template>
+                <template v-if="lastSummary.stats.unmatched_to_candidates">，<a href="#" @click.prevent="tab = 'identity'">{{ lastSummary.stats.unmatched_to_candidates }} 条不匹配数据 →</a></template>
               </template>
             </template>
           </div>
@@ -224,16 +224,12 @@ async function replay(row) {
 
       </el-tab-pane>
 
-      <el-tab-pane :label="pendingCount ? `认人（${pendingCount}）` : '认人'" name="identity">
-        <IdentityView v-if="tab === 'identity'" @changed="loadPending" />
-      </el-tab-pane>
-
-      <el-tab-pane :label="alertFilter === 'OPEN' && openAlertCount ? `数据问题（${openAlertCount}）` : '数据问题'" name="issues">
+      <el-tab-pane :label="alertFilter === 'OPEN' && openAlertCount ? `错误数据（${openAlertCount}）` : '错误数据'" name="issues">
     <!-- DQ 告警 -->
     <el-card shadow="never" class="block">
       <template #header>
         <div class="card-head">
-          <span>数据问题：字段值不合规、认人用的列为空、同一对象多行取值不一致</span>
+          <span>错误数据：字段值不合规、认人用的列为空、同一对象多行取值不一致</span>
           <el-radio-group v-model="alertFilter" size="small" @change="loadAlerts">
             <el-radio-button value="OPEN">只看待处理</el-radio-button>
             <el-radio-button value="ALL">全部</el-radio-button>
@@ -288,9 +284,13 @@ async function replay(row) {
           </template>
         </el-table-column>
       </el-table>
-      <div v-if="!alertsLoading && !alerts.length" class="empty-hint">没有数据问题</div>
+      <div v-if="!alertsLoading && !alerts.length" class="empty-hint">没有错误数据</div>
     </el-card>
 
+      </el-tab-pane>
+
+      <el-tab-pane :label="pendingCount ? `不匹配数据（${pendingCount}）` : '不匹配数据'" name="identity">
+        <IdentityView v-if="tab === 'identity'" @changed="loadPending" />
       </el-tab-pane>
     </el-tabs>
   </div>

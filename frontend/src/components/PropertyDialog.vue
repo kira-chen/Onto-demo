@@ -407,7 +407,7 @@ async function save() {
         <el-col :span="12">
           <el-form-item label="必填">
             <el-switch v-model="form.isRequired" />
-            <div class="field-hint">必填字段同步时为空会记一条数据问题。</div>
+            <div class="field-hint">必填字段同步时为空会记为错误数据。</div>
           </el-form-item>
         </el-col>
       </el-row>
@@ -560,7 +560,7 @@ async function save() {
             <div class="codemap-policy">
               遇到没见过的代码怎么办：
               <el-radio-group v-model="unknownPolicy">
-                <el-radio value="ALERT">记一条数据问题，等人处理（推荐）</el-radio>
+                <el-radio value="ALERT">记为错误数据，等人处理（推荐）</el-radio>
                 <el-radio value="PASS">原样显示</el-radio>
               </el-radio-group>
             </div>

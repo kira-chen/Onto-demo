@@ -216,7 +216,7 @@ async function openAgentView() {
             </template>
             <template v-else>
               <span class="value">{{ cellText(p.value) }}</span>
-              <el-tooltip v-if="p.status === 'UNKNOWN_CODE'" :content="`这个代码还没翻译（来源系统里存的是「${p.raw_value}」），已记为一条数据问题`">
+              <el-tooltip v-if="p.status === 'UNKNOWN_CODE'" :content="`这个代码还没翻译（来源系统里存的是「${p.raw_value}」），已记为错误数据`">
                 <span class="warn-icon">⚠</span>
               </el-tooltip>
               <el-tooltip v-if="p.status === 'DEGRADED'" :content="p.error || '来源系统连不上，这是最后一次取到的值'">
@@ -304,7 +304,7 @@ async function openAgentView() {
       <!-- 别名区 -->
       <div class="section-title">
         它的各种叫法（鼠标悬浮看来自哪里）
-        <router-link :to="{ path: '/sync', query: { tab: 'identity' } }" class="section-link">到数据管道 · 认人看已确认 →</router-link>
+        <router-link :to="{ path: '/sync', query: { tab: 'identity' } }" class="section-link">到数据管道 · 不匹配数据看已确认 →</router-link>
       </div>
       <div class="alias-box">
         <el-tooltip

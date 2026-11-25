@@ -105,7 +105,7 @@ async function runIt() {
     if (r.failed.length) ElMessage.error('有表同步失败：' + r.failed.join('；'))
     else
       ElMessage.success(
-        r.fetched ? `${r.fetched} 条有变化，写入 ${r.upserted} 条` + (r.pending ? `，${r.pending} 条待确认` : '') + (r.issues ? `，${r.issues} 个数据问题` : '') : '没有新增或变化'
+        r.fetched ? `${r.fetched} 条有变化，写入 ${r.upserted} 条` + (r.issues ? `，${r.issues} 条错误数据` : '') + (r.pending ? `，${r.pending} 条不匹配数据` : '') : '没有新增或变化'
       )
     await refresh()
     meta.bump()
@@ -284,7 +284,7 @@ function cell(v) {
       <div class="pl-list-title">业务对象</div>
       <div v-for="p in list" :key="p.id" class="pl-item" :class="{ active: p.id === selectedId }" @click="select(p.id)">
         <div class="pl-name">{{ p.display_name }}</div>
-        <div class="pl-meta">{{ p.inputs }} 张表 · {{ p.objects }} 个对象<span v-if="p.pending" class="warn"> · {{ p.pending }} 待确认</span></div>
+        <div class="pl-meta">{{ p.inputs }} 张表 · {{ p.objects }} 个对象<span v-if="p.pending" class="warn"> · {{ p.pending }} 不匹配</span></div>
       </div>
       <el-empty v-if="!list.length" :image-size="60" description="还没有业务对象" />
     </aside>
@@ -295,8 +295,8 @@ function cell(v) {
         <el-tag size="small" :type="pl.object_type.status === 'ACTIVE' ? 'success' : 'info'" effect="plain">{{ pl.object_type.status === 'ACTIVE' ? '已启用' : '草稿' }}</el-tag>
         <span class="pl-counts">
           {{ pl.counts.objects }} 个对象
-          <router-link v-if="pl.counts.pending" :to="{ path: '/sync', query: { tab: 'identity' } }"> · {{ pl.counts.pending }} 条待确认</router-link>
-          <span v-if="pl.counts.issues"> · {{ pl.counts.issues }} 个数据问题</span>
+          <router-link v-if="pl.counts.issues" :to="{ path: '/sync', query: { tab: 'issues' } }"> · {{ pl.counts.issues }} 条错误数据</router-link>
+          <router-link v-if="pl.counts.pending" :to="{ path: '/sync', query: { tab: 'identity' } }"> · {{ pl.counts.pending }} 条不匹配数据</router-link>
         </span>
         <el-button type="primary" size="small" class="run-btn" :loading="running" :disabled="!pl.inputs.length" @click="runIt">运行这条管道</el-button>
       </div>
@@ -323,7 +323,7 @@ function cell(v) {
 
       <!-- ② 取列与清洗（清洗在认人之前） -->
       <section class="step">
-        <div class="step-head"><span class="no">2</span><span class="step-title">取列与清洗</span><span class="step-sub">每张表取哪几列；点一列设置类型、格式、必填，不合规的值不写入、记数据问题</span></div>
+        <div class="step-head"><span class="no">2</span><span class="step-title">取列与清洗</span><span class="step-sub">每张表取哪几列；点一列设置类型、格式、必填，不合规的值不写入、记为错误数据</span></div>
         <div v-for="i in pl.inputs" :key="i.task_id" class="cols-row">
           <div class="cols-table">{{ tableTitle(i.system.code, i.collection) }}</div>
           <div class="cols">
@@ -342,7 +342,7 @@ function cell(v) {
 
       <!-- ③ 认人 -->
       <section class="step">
-        <div class="step-head"><span class="no">3</span><span class="step-title">认人</span><span class="step-sub">每张表的每一行属于哪个{{ pl.object_type.display_name }}；认人用的列为空的行停在清洗，记数据问题</span></div>
+        <div class="step-head"><span class="no">3</span><span class="step-title">认人</span><span class="step-sub">每张表的每一行属于哪个{{ pl.object_type.display_name }}；认人用的列为空的行停在清洗，记为错误数据；认不出的进「不匹配数据」</span></div>
         <div v-if="!main" class="dim">先加一张主表，它的主键列会成为对象编号。</div>
         <template v-else>
           <div class="rule-line">
@@ -352,14 +352,14 @@ function cell(v) {
           <div v-for="i in others" :key="i.task_id" class="rule-line">
             <el-tag size="small" effect="plain">{{ i.system.name }}</el-tag>
             {{ tableTitle(i.system.code, i.collection) }} 按 <code>{{ i.record_key_field }}</code> 认：先查叫法对照，查不到再按下面的规则
-            <span v-if="i.columns.length" class="dim">；同一个{{ pl.object_type.display_name }}有多行时，各行取值一致才写入，不一致记数据问题</span>
+            <span v-if="i.columns.length" class="dim">；同一个{{ pl.object_type.display_name }}有多行时，各行取值一致才写入，不一致记为错误数据</span>
           </div>
           <div v-if="others.length" class="rules">
             <template v-if="!identityEditing">
               <ul v-if="identityText.length">
                 <li v-for="(t, k) in identityText" :key="k">{{ t }}</li>
               </ul>
-              <div v-else class="dim">还没设规则：认不出的行都会进「认人」页签的待确认，由人来认。</div>
+              <div v-else class="dim">还没设规则：认不出的行都会进「不匹配数据」，由人来认。</div>
               <a href="#" class="link" @click.prevent="identityEditing = true">修改规则</a>
             </template>
             <el-form v-else label-width="96px" class="rule-form">
@@ -459,7 +459,7 @@ function cell(v) {
           <el-select v-model="ruleForm.dataType" style="width: 100%">
             <el-option v-for="(t, k) in TYPE_TEXT" :key="k" :label="t" :value="k" />
           </el-select>
-          <div class="dim small">转不成这个类型的值不写入，记一条数据问题</div>
+          <div class="dim small">转不成这个类型的值不写入，记为错误数据</div>
         </el-form-item>
         <el-form-item v-if="NUMERIC.includes(ruleForm.dataType)" label="剥掉单位">
           <el-input v-model="ruleForm.units" placeholder="如 h, 元（多个用逗号分隔）" />
@@ -469,13 +469,13 @@ function cell(v) {
         </el-form-item>
         <el-form-item label="必填">
           <el-switch v-model="ruleForm.required" />
-          <span class="dim small sw-hint">为空时记一条数据问题</span>
+          <span class="dim small sw-hint">为空时记为错误数据</span>
         </el-form-item>
         <el-form-item v-if="ruleForm.dataType === 'ENUM'" label="码表">
-          <span class="dim">{{ ruleForm.col.codes }} 个码，码表外的值{{ ruleForm.col.unknown_pass ? '直接放行' : '记数据问题' }}。码值代表什么在<router-link :to="ontologyLink" class="link">业务对象</router-link>里维护</span>
+          <span class="dim">{{ ruleForm.col.codes }} 个码，码表外的值{{ ruleForm.col.unknown_pass ? '直接放行' : '记为错误数据' }}。码值代表什么在<router-link :to="ontologyLink" class="link">业务对象</router-link>里维护</span>
         </el-form-item>
         <el-form-item v-if="ruleForm.col.value_type" label="值类型">
-          <span class="dim">按「{{ ruleForm.col.value_type }}」校验，不符合的记数据问题；在业务对象里维护</span>
+          <span class="dim">按「{{ ruleForm.col.value_type }}」校验，不符合的记为错误数据；在业务对象里维护</span>
         </el-form-item>
       </el-form>
       <template #footer>

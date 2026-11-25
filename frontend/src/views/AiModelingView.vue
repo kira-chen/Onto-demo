@@ -691,7 +691,7 @@ function applyRaw() {
                       <div class="enum-policy">
                         <span class="enum-policy-label">碰到表里没有的代码：</span>
                         <el-radio-group v-model="p.transform_config.unknown_policy" size="small">
-                          <el-radio value="ALERT">记数据问题</el-radio>
+                          <el-radio value="ALERT">记为错误数据</el-radio>
                           <el-radio value="PASS">原样显示</el-radio>
                         </el-radio-group>
                       </div>
