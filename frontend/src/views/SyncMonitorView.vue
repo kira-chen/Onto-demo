@@ -50,12 +50,16 @@ const pendingByType = computed(() => {
   return m
 })
 
+/** 只有第一次加载显示转圈；之后静默刷新，并沿用已有的记录对象，正在认的那条上选中的设备不会丢 */
+let pendingLoaded = false
 async function loadPending() {
-  pendingLoading.value = true
+  if (!pendingLoaded) pendingLoading.value = true
   try {
     const [c, a] = await Promise.all([api.identityCandidates(), api.listDqAlerts('OPEN')])
-    candidates.value = c || []
+    const old = new Map(candidates.value.map((x) => [x.id, x]))
+    candidates.value = (c || []).map((x) => old.get(x.id) || x)
     alerts.value = a || []
+    pendingLoaded = true
   } catch {
     /* 拦截器已提示 */
   } finally {
@@ -63,7 +67,7 @@ async function loadPending() {
   }
 }
 async function loadStats() {
-  statsLoading.value = true
+  if (!stats.value.length) statsLoading.value = true
   try {
     stats.value = (await api.identityStats()) || []
   } catch {
@@ -82,7 +86,6 @@ function onDecided(id) {
   candidates.value = candidates.value.filter((c) => c.id !== id)
   loadStats()
   panel.value?.refresh()
-  // 不调 meta.bump()：它会让整页重新挂载，逐条认人会被打回列表
 }
 
 /**
@@ -164,7 +167,6 @@ async function runAllNow() {
   else ElMessage.success(msg)
   await panel.value?.refresh()
   reloadAll()
-  meta.bump()
 }
 
 onMounted(async () => {
@@ -174,11 +176,13 @@ onMounted(async () => {
   let lastSeen = syncState.value.lastRunAt
   unsubscribe = onSyncState((next) => {
     syncState.value = next
+    // 只在这一轮真有数据变化时静默刷新数字和列表；不调 meta.bump()——它会让整页重新挂载，看起来像网页自己刷新
     if (next.lastRunAt && next.lastRunAt !== lastSeen) {
       lastSeen = next.lastRunAt
-      panel.value?.refresh()
-      reloadAll()
-      meta.bump()
+      if ((next.lastResult?.stats?.fetched ?? 0) > 0) {
+        panel.value?.refresh()
+        reloadAll()
+      }
     }
   })
   ticker = setInterval(() => (nowTs.value = Date.now()), 1000)

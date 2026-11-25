@@ -108,7 +108,6 @@ async function runIt() {
         r.fetched ? `${r.fetched} 条有变化，写入 ${r.upserted} 条` + ((r.issues || 0) + (r.pending || 0) ? `，${(r.issues || 0) + (r.pending || 0)} 条待处理数据` : '') : '没有新增或变化'
       )
     await refresh()
-    meta.bump()
   } catch {
     /* 拦截器已提示 */
   } finally {
@@ -240,7 +239,6 @@ async function saveColumn() {
     colDialog.value = false
     ElMessage.success('已加入，对象回到草稿，启用后运行管道就有值了')
     await refresh()
-    meta.bump()
   } catch {
     /* 拦截器已提示 */
   }
@@ -254,7 +252,6 @@ async function removeColumn(c) {
   try {
     await api.deleteProperty(c.prop_id)
     await refresh()
-    meta.bump()
   } catch {
     /* 拦截器已提示 */
   }

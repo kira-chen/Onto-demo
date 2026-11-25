@@ -114,13 +114,13 @@ function matchRow(c) {
   let problem
   if ((c.shortlist || []).some((r) => r.exact_alias_hit)) {
     const hit = c.shortlist.find((r) => r.exact_alias_hit)
-    problem = `别的系统里也把「${hit.display}」叫作「${probeValue(c)}」，很可能就是它，要你确认`
+    problem = `可能是「${hit.display}」（别的系统里也这么叫）`
   } else if (c.candidate_ontology_id && pct >= 100) {
-    problem = `名称和「${top?.display ?? c.candidate_ontology_id}」一模一样，但还不能自动认定，要你确认`
+    problem = `可能是「${top?.display ?? c.candidate_ontology_id}」（名称一样）`
   } else if (c.candidate_ontology_id) {
-    problem = `可能是「${top?.display ?? c.candidate_ontology_id}」（名称 ${pct}% 像），要你确认`
+    problem = `可能是「${top?.display ?? c.candidate_ontology_id}」（名称 ${pct}% 像）`
   } else {
-    problem = `认不出是哪个${what}（名称最像的也只有 ${pct ?? 0}%）`
+    problem = `认不出是哪个${what}（最像的只有 ${pct ?? 0}%）`
   }
   return {
     key: 'c' + c.id,
@@ -149,11 +149,11 @@ function alertRow(a) {
   const where = rowId ? `记录编号：${rowId}` : a.ontology_id ? `${what} ${a.ontology_id}` : '—'
   const v = a.raw_value
   const PROBLEM = {
-    REQUIRED_MISSING: `「${colName}」是空的，这一列设了必填，这一行没进系统`,
-    KEY_MISSING: `「${colName}」是空的，认不出是哪个${what}，这一行没进系统`,
-    MULTI_VALUE: `同一个${what}在这张表里有好几行，「${colName}」写得不一样（${v}），这一项先空着`,
-    TYPE_ERROR: `「${colName}」的值「${v}」格式不对，这一项先空着`,
-    CONSTRAINT_VIOLATION: `「${colName}」的值「${v}」不符合要求，这一项先空着`,
+    REQUIRED_MISSING: `「${colName}」必填但为空，这一行没进系统`,
+    KEY_MISSING: `「${colName}」为空，认不出是哪个${what}，这一行没进系统`,
+    MULTI_VALUE: `几行的「${colName}」不一致：${v}，先空着`,
+    TYPE_ERROR: `「${colName}」格式不对：${v}，先空着`,
+    CONSTRAINT_VIOLATION: `「${colName}」不符合要求：${v}，先空着`,
   }
   return {
     key: 'a' + a.id,
@@ -189,8 +189,8 @@ async function loadDone() {
             typeApi: t.apiName,
             objName: t.displayName,
             table: titleOfInput(i, al.alias_system_name || al.alias_system),
-            where: `写的是：${al.alias_value}`,
-            problem: `已认定：「${al.alias_value}」就是「${o.display ?? o.ontology_id}」`,
+            where: `${(i && colLabel(i.system?.code, i.collection, i.record_key_field)) || i?.record_key_field || '写的是'}：${al.alias_value}`,
+            problem: `已认定是「${o.display ?? o.ontology_id}」`,
             time: null,
             alias: al,
             owner: o,
@@ -360,29 +360,32 @@ async function submitReassign() {
           <el-radio-button value="wait">等源系统改（{{ counts.wait }}）</el-radio-button>
           <el-radio-button value="done">已处理</el-radio-button>
         </el-radio-group>
-        <el-select v-model="objectSel" size="small" clearable placeholder="全部对象" style="width: 160px">
+        <el-select v-model="objectSel" size="small" clearable placeholder="全部业务对象" style="width: 160px">
           <el-option v-for="o in objectOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
       </div>
 
       <el-table v-loading="loading || (kind === 'done' && doneLoading)" :data="rows" :row-key="(r) => r.key">
-        <el-table-column label="对象" width="100">
+        <el-table-column label="业务对象" width="90">
           <template #default="{ row }">{{ row.objName }}</template>
         </el-table-column>
-        <el-table-column label="数据从哪来" width="230">
+        <el-table-column label="来源表" width="120" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.table }}</template>
+        </el-table-column>
+        <el-table-column label="数据内容" width="220" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.where }}</template>
+        </el-table-column>
+        <el-table-column label="类型" width="100">
           <template #default="{ row }">
-            <div class="from-table">{{ row.table }}</div>
-            <div class="dim">{{ row.where }}</div>
+            <el-tag v-if="row.kind === 'match'" size="small" type="warning" effect="plain">要你认</el-tag>
+            <el-tag v-else-if="row.kind === 'wait'" size="small" type="info" effect="plain">等源系统改</el-tag>
+            <el-tag v-else size="small" type="success" effect="plain">已处理</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="是什么问题" min-width="300">
-          <template #default="{ row }">
-            <el-tag v-if="row.kind === 'match'" size="small" type="warning" effect="plain" class="kind-tag">要你认</el-tag>
-            <el-tag v-else-if="row.kind === 'wait'" size="small" type="info" effect="plain" class="kind-tag">等源系统改</el-tag>
-            {{ row.problem }}
-          </template>
+        <el-table-column label="问题" min-width="260" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.problem }}</template>
         </el-table-column>
-        <el-table-column label="怎么处理" width="300">
+        <el-table-column label="怎么处理" width="290">
           <template #default="{ row }">
             <el-button v-if="row.kind === 'match'" size="small" type="primary" @click="startReview(row.cand)">去认</el-button>
 
@@ -404,7 +407,7 @@ async function submitReassign() {
             <span v-else class="dim">源系统已改好，{{ relativeTime(row.alert.resolved_at) }}自动关闭</span>
           </template>
         </el-table-column>
-        <el-table-column label="发现时间" width="110">
+        <el-table-column label="发现时间" width="90">
           <template #default="{ row }">{{ row.time ? relativeTime(row.time) : '—' }}</template>
         </el-table-column>
         <template #empty>
@@ -475,12 +478,6 @@ async function submitReassign() {
   justify-content: space-between;
   gap: var(--space-3);
   margin-bottom: var(--space-3);
-}
-.from-table {
-  color: var(--c-text);
-}
-.kind-tag {
-  margin-right: 6px;
 }
 .dim {
   color: var(--c-text-muted);
