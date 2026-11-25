@@ -11,8 +11,8 @@ import { relativeTime } from '../utils/format'
  * 数据管道（2026-11-24，与本体映射拆开）：每类业务对象一条管道，讲清「多张源表怎么合成一行」——
  *   ① 输入表（主表的主键列 = 对象编号）→ ② 取列与清洗（每列的写入规则）→ ③ 认人（其他表的行属于哪个对象）→ ④ 合并结果。
  * 顺序与引擎一致：先清洗（认人用的列为空的行就此停下），再认人，认不出的进「认人」页签等人选，最后按编号合成一行。
- * 列的类型沿用源表的数据结构，平台上不改；第一版唯一可配的写入规则是「必填」：必填列为空的行不写入，记为错误数据。
- * 非主表多行取共同值（不一致记为错误数据）。值的含义（字段名、码表、关联）在「业务对象」页（本体映射）。
+ * 列的类型沿用源表的数据结构，平台上不改；第一版唯一可配的写入规则是「必填」：必填列为空的行不写入，记入「待处理数据」。
+ * 非主表多行取共同值（不一致记入「待处理数据」）。值的含义（字段名、码表、关联）在「业务对象」页（本体映射）。
  */
 const emit = defineEmits(['changed'])
 const props0 = defineProps({
@@ -105,7 +105,7 @@ async function runIt() {
     if (r.failed.length) ElMessage.error('有表同步失败：' + r.failed.join('；'))
     else
       ElMessage.success(
-        r.fetched ? `${r.fetched} 条有变化，写入 ${r.upserted} 条` + (r.issues ? `，${r.issues} 条错误数据` : '') + (r.pending ? `，${r.pending} 条不匹配数据` : '') : '没有新增或变化'
+        r.fetched ? `${r.fetched} 条有变化，写入 ${r.upserted} 条` + ((r.issues || 0) + (r.pending || 0) ? `，${(r.issues || 0) + (r.pending || 0)} 条待处理数据` : '') : '没有新增或变化'
       )
     await refresh()
     meta.bump()
@@ -272,7 +272,7 @@ function cell(v) {
       <div class="pl-list-title">业务对象</div>
       <div v-for="p in list" :key="p.id" class="pl-item" :class="{ active: p.id === selectedId }" @click="select(p.id)">
         <div class="pl-name">{{ p.display_name }}</div>
-        <div class="pl-meta">{{ p.inputs }} 张表 · {{ p.objects }} 个对象<span v-if="p.pending" class="warn"> · {{ p.pending }} 不匹配</span></div>
+        <div class="pl-meta">{{ p.inputs }} 张表 · {{ p.objects }} 个对象<span v-if="p.pending + p.issues" class="warn"> · {{ p.pending + p.issues }} 条待处理</span></div>
       </div>
       <el-empty v-if="!list.length" :image-size="60" description="还没有业务对象" />
     </aside>
@@ -283,8 +283,7 @@ function cell(v) {
         <el-tag size="small" :type="pl.object_type.status === 'ACTIVE' ? 'success' : 'info'" effect="plain">{{ pl.object_type.status === 'ACTIVE' ? '已启用' : '草稿' }}</el-tag>
         <span class="pl-counts">
           {{ pl.counts.objects }} 个对象
-          <router-link v-if="pl.counts.issues" :to="{ path: '/sync', query: { tab: 'issues' } }"> · {{ pl.counts.issues }} 条错误数据</router-link>
-          <router-link v-if="pl.counts.pending" :to="{ path: '/sync', query: { tab: 'identity' } }"> · {{ pl.counts.pending }} 条不匹配数据</router-link>
+          <router-link v-if="pl.counts.issues + pl.counts.pending" :to="{ path: '/sync', query: { tab: 'pending', only: pl.object_type.api_name } }"> · {{ pl.counts.issues + pl.counts.pending }} 条待处理数据</router-link>
         </span>
         <el-button type="primary" size="small" class="run-btn" :loading="running" :disabled="!pl.inputs.length" @click="runIt">运行这条管道</el-button>
       </div>
@@ -311,7 +310,7 @@ function cell(v) {
 
       <!-- ② 取列与清洗（清洗在认人之前） -->
       <section class="step">
-        <div class="step-head"><span class="no">2</span><span class="step-title">取列与清洗</span><span class="step-sub">每张表取哪几列，类型沿用源表；点一列可设必填，必填为空的行不写入、记为错误数据</span></div>
+        <div class="step-head"><span class="no">2</span><span class="step-title">取列与清洗</span><span class="step-sub">每张表取哪几列，类型沿用源表；点一列可设必填，必填为空的行不写入，记入「待处理数据」</span></div>
         <div v-for="i in pl.inputs" :key="i.task_id" class="cols-row">
           <div class="cols-table">{{ tableTitle(i.system.code, i.collection) }}</div>
           <div class="cols">
@@ -330,7 +329,7 @@ function cell(v) {
 
       <!-- ③ 认人 -->
       <section class="step">
-        <div class="step-head"><span class="no">3</span><span class="step-title">认人</span><span class="step-sub">每张表的每一行属于哪个{{ pl.object_type.display_name }}；认人用的列为空的行停在清洗，记为错误数据；认不出的进「不匹配数据」</span></div>
+        <div class="step-head"><span class="no">3</span><span class="step-title">认人</span><span class="step-sub">每张表的每一行属于哪个{{ pl.object_type.display_name }}；认人用的列为空的行停在清洗；认不出的由人来认。这两种都记入「待处理数据」</span></div>
         <div v-if="!main" class="dim">先加一张主表，它的主键列会成为对象编号。</div>
         <template v-else>
           <div class="rule-line">
@@ -340,14 +339,14 @@ function cell(v) {
           <div v-for="i in others" :key="i.task_id" class="rule-line">
             <el-tag size="small" effect="plain">{{ i.system.name }}</el-tag>
             {{ tableTitle(i.system.code, i.collection) }} 按 <code>{{ i.record_key_field }}</code> 认：先查叫法对照，查不到再按下面的规则
-            <span v-if="i.columns.length" class="dim">；同一个{{ pl.object_type.display_name }}有多行时，各行取值一致才写入，不一致记为错误数据</span>
+            <span v-if="i.columns.length" class="dim">；同一个{{ pl.object_type.display_name }}有多行时，各行取值一致才写入，不一致记入「待处理数据」</span>
           </div>
           <div v-if="others.length" class="rules">
             <template v-if="!identityEditing">
               <ul v-if="identityText.length">
                 <li v-for="(t, k) in identityText" :key="k">{{ t }}</li>
               </ul>
-              <div v-else class="dim">还没设规则：认不出的行都会进「不匹配数据」，由人来认。</div>
+              <div v-else class="dim">还没设规则：认不出的行都记入「待处理数据」，由人来认。</div>
               <a href="#" class="link" @click.prevent="identityEditing = true">修改规则</a>
             </template>
             <el-form v-else label-width="96px" class="rule-form">
@@ -446,7 +445,7 @@ function cell(v) {
         <el-form-item label="类型">{{ TYPE_TEXT[ruleForm.col.data_type] || ruleForm.col.data_type }}<span class="dim small sw-hint">沿用源表的数据结构</span></el-form-item>
         <el-form-item label="必填">
           <el-switch v-model="ruleForm.required" />
-          <span class="dim small sw-hint">为空的行不写入，记为错误数据</span>
+          <span class="dim small sw-hint">为空的行不写入，记入「待处理数据」</span>
         </el-form-item>
       </el-form>
       <template #footer>

@@ -409,7 +409,7 @@ export function search(q, roleCode, scope = null) {
   r.mode = !hits.length ? 'MISS' : hits.length === 1 ? 'DIRECT' : 'CANDIDATES'
   r.hits = hits
   if (!hits.length) {
-    r.hint = '没找到叫「' + q + '」的对象。如果它确实存在，可能是这个叫法还没被认过，可以到「数据管道 · 不匹配数据」里看看有没有它。'
+    r.hint = '没找到叫「' + q + '」的对象。如果它确实存在，可能是这个叫法还没被认过，可以到「数据管道 · 待处理数据」里看看有没有它。'
   }
   return r
 }

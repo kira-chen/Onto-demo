@@ -18,7 +18,7 @@ const routes = [
     },
   },
   // 身份合并 2026-11-24 收进「数据管道 · 认人」页签（管道第 ③ 步认不出的行在那里处理），旧地址转过去
-  { path: '/identity', redirect: { path: '/sync', query: { tab: 'identity' } } },
+  { path: '/identity', redirect: { path: '/sync', query: { tab: 'pending' } } },
   {
     path: '/objects',
     component: () => import('../views/ObjectBrowserView.vue'),

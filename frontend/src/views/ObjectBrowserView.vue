@@ -213,7 +213,7 @@ function onSortChange({ prop, order }) {
         >
           <template #default>
             {{ searchResult.hint || '登记过的编号、简称、别名才搜得到。' }}
-            系统拿不准的叫法会进<router-link :to="{ path: '/sync', query: { tab: 'identity' } }">数据管道 · 不匹配数据</router-link>，确认一次以后就能直达。
+            系统认不准的叫法会进<router-link :to="{ path: '/sync', query: { tab: 'pending' } }">数据管道 · 待处理数据</router-link>，认过一次以后就能直接搜到。
           </template>
         </el-alert>
       </div>

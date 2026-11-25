@@ -5,42 +5,101 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
 import PipelinePanel from '../components/PipelinePanel.vue'
-import IdentityView from './IdentityView.vue'
+import SyncOverview from '../components/SyncOverview.vue'
+import PendingDataPanel from '../components/PendingDataPanel.vue'
 import { relativeTime } from '../utils/format'
-import { getSyncState, onSyncState, runOnce, setEnabled, SYNC_INTERVAL_MS } from '../local/scheduler'
+import { getSyncState, onSyncState, runOnce, setEnabled } from '../local/scheduler'
 
 const router = useRouter()
 const route = useRoute()
 
 /**
- * 数据管道（2026-11-24 由「数据接入」改名，与本体映射拆开）：三个页签按管道的步骤排——
+ * 数据管道（2026-11-25 调整为三个页签）：
  *   管道（每类业务对象一条：输入表 → 取列与清洗 → 认人 → 合并结果，见 components/PipelinePanel.vue）
- *   → 错误数据（清洗与合并时发现：字段值不合规、认人用的列为空、多行取值不一致）
- *   → 不匹配数据（认人时认不出是谁的行，等人选；原「身份合并」页，2026-11-24 收进来）。
- * 顶部是全局同步（自动 / 立即全部同步 / 整表重拉）。当前页签记在地址栏 ?tab=。
- * 源数据在「场景信息 → 源数据」（/scenarios/:code/sources）。
+ *   → 同步概览（每类对象有多少、各系统里的叫法认上多少、还有几条待处理，见 components/SyncOverview.vue）
+ *   → 待处理数据（原「错误数据」「不匹配数据」合并：要你认 / 等源系统改，见 components/PendingDataPanel.vue）。
+ * 顶部是全局同步（自动 / 立即全部同步 / 整表重拉）。当前页签记在地址栏 ?tab=（旧的 issues / identity 都落到待处理数据）。
  */
-const TABS = ['sync', 'identity', 'issues']
-const tab = ref(TABS.includes(route.query.tab) ? route.query.tab : 'sync')
+const TABS = ['sync', 'overview', 'pending']
+const LEGACY_TAB = { issues: 'pending', identity: 'pending' }
+const tabOf = (t) => (TABS.includes(t) ? t : LEGACY_TAB[t] || 'sync')
+const tab = ref(tabOf(route.query.tab))
 watch(tab, (t) => {
   if (route.query.tab !== t) router.replace({ query: { tab: t } })
 })
-const openAlertCount = computed(() => alerts.value.filter((a) => a.status === 'OPEN').length)
-/** 认人页签上的待确认数 */
-const pendingCount = ref(0)
-async function loadPending() {
-  try {
-    pendingCount.value = ((await api.identityCandidates()) || []).length
-  } catch {
-    /* 取不到不影响页面 */
-  }
-}
+
 const meta = useMetaStore()
 const panel = ref(null)
 
+/* ---------------- 待处理数据（页签数字、同步概览共用） ---------------- */
+const candidates = ref([])
 const alerts = ref([])
-const alertsLoading = ref(false)
-const alertFilter = ref('OPEN')
+const stats = ref([])
+const pendingLoading = ref(false)
+const statsLoading = ref(false)
+/** 待处理数据只看某类对象（同步概览点数字时设上） */
+const objectFilter = ref(typeof route.query.only === 'string' ? route.query.only : '')
+
+const pendingCount = computed(() => candidates.value.length + alerts.value.length)
+const pendingByType = computed(() => {
+  const m = {}
+  for (const x of [...candidates.value, ...alerts.value]) {
+    const k = x.object_type?.api_name
+    if (k) m[k] = (m[k] || 0) + 1
+  }
+  return m
+})
+
+async function loadPending() {
+  pendingLoading.value = true
+  try {
+    const [c, a] = await Promise.all([api.identityCandidates(), api.listDqAlerts('OPEN')])
+    candidates.value = c || []
+    alerts.value = a || []
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    pendingLoading.value = false
+  }
+}
+async function loadStats() {
+  statsLoading.value = true
+  try {
+    stats.value = (await api.identityStats()) || []
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    statsLoading.value = false
+  }
+}
+function reloadAll() {
+  loadPending()
+  loadStats()
+}
+
+/** 认完一条：先从列表里拿掉（逐条认人接着看下一条），再刷新数字 */
+function onDecided(id) {
+  candidates.value = candidates.value.filter((c) => c.id !== id)
+  loadStats()
+  panel.value?.refresh()
+  // 不调 meta.bump()：它会让整页重新挂载，逐条认人会被打回列表
+}
+
+/**
+ * 同步概览点「待处理」数字：切到待处理数据，只看这类对象。
+ * 筛选放在地址栏（?only=）：换地址时整页会重新挂载，存在本页变量里会丢。
+ */
+function openPending(typeApi) {
+  router.replace({ query: { tab: 'pending', ...(typeApi ? { only: typeApi } : {}) } })
+}
+
+/**
+ * 必填设置在管道的列设置里：切到「管道」页签、选中这个对象并打开那一列。
+ * 目标放在地址栏（?object=&column=）：换地址时页面会重新挂载，靠组件实例传不过去。
+ */
+function goColumnRule({ object, column }) {
+  router.replace({ query: { tab: 'sync', object, column } })
+}
 
 /* ---------------- 自动同步 / 全局同步 ---------------- */
 const syncState = ref(getSyncState())
@@ -62,12 +121,16 @@ const lastRunText = computed(() =>
   syncState.value.lastRunAt ? relativeTime(new Date(syncState.value.lastRunAt).toISOString()) : '还没跑过'
 )
 const lastSummary = computed(() => syncState.value.lastResult)
+const lastPending = computed(() => {
+  const st = lastSummary.value?.stats || {}
+  return (st.dq_alerts || 0) + (st.unmatched_to_candidates || 0)
+})
 
 /** 清空全部水位后整表重拉一次 */
 async function fullResync() {
   try {
     await ElMessageBox.confirm(
-      '会清空所有任务的增量水位，把每张源表从头完整拉一遍。数据按主键覆盖，不会产生重复；源表大时耗时更久。',
+      '会把每张源表从头完整读一遍（平时只读有变化的行）。数据按编号覆盖，不会重复；表大时会慢一些。',
       '整表重拉',
       { confirmButtonText: '重拉', cancelButtonText: '取消' }
     )
@@ -85,45 +148,28 @@ async function runAllNow() {
     ElMessage.info(syncState.value.running ? '正在同步中，请稍候' : '没有可运行的同步任务，先到「场景包」装入一个场景')
     return
   }
-  const { succeeded, total, failed, skipped, stats } = result
+  const { succeeded, total, failed, skipped, stats: st } = result
   const parts = [`${succeeded}/${total} 个任务成功`]
   if (failed) parts.push(`${failed} 个失败`)
   if (skipped) parts.push(`${skipped} 个跳过`)
-  if ((stats.fetched ?? 0) === 0) {
-    parts.push(`扫描 ${stats.scanned ?? 0} 条，没有新增或变化`)
+  if ((st.fetched ?? 0) === 0) {
+    parts.push(`扫描 ${st.scanned ?? 0} 条，没有新增或变化`)
   } else {
-    parts.push(`${stats.fetched} 条有变化，写入 ${stats.upserted} 条`)
-    if (stats.dq_alerts) parts.push(`${stats.dq_alerts} 条错误数据`)
-    if (stats.unmatched_to_candidates) parts.push(`${stats.unmatched_to_candidates} 条不匹配数据`)
+    parts.push(`${st.fetched} 条有变化，写入 ${st.upserted} 条`)
+    const n = (st.dq_alerts || 0) + (st.unmatched_to_candidates || 0)
+    if (n) parts.push(`${n} 条待处理数据`)
   }
   const msg = parts.join('，')
   if (failed) ElMessage.warning(msg)
   else ElMessage.success(msg)
-  await Promise.all([panel.value?.refresh(), loadAlerts()])
+  await panel.value?.refresh()
+  reloadAll()
   meta.bump()
-}
-
-// 展示用：问题类型的大白话
-const RULE_TEXT = {
-  REQUIRED_MISSING: '必填为空，这一行没写入',
-  TYPE_ERROR: '格式不对',
-  CONSTRAINT_VIOLATION: '不符合值类型约束',
-  MULTI_VALUE: '多行取值不一致',
-  KEY_MISSING: '认人用的列为空，这一行没进认人',
-}
-
-/**
- * 类型 / 必填问题：规则在管道的列设置里——切到「管道」页签、选中这个对象并打开那一列。
- * 目标放在地址栏（?object=&column=）：换地址时页面会重新挂载，靠组件实例传不过去。
- */
-function goColumnRule(row) {
-  router.replace({ query: { tab: 'sync', object: row.object_type_id, column: row.property_def_id } })
 }
 
 onMounted(async () => {
   if (!meta.objectTypes.length) await meta.loadObjectTypes().catch(() => {})
-  loadAlerts()
-  loadPending()
+  reloadAll()
   // 自动同步在后台跑，跑完刷新本页数据
   let lastSeen = syncState.value.lastRunAt
   unsubscribe = onSyncState((next) => {
@@ -131,8 +177,7 @@ onMounted(async () => {
     if (next.lastRunAt && next.lastRunAt !== lastSeen) {
       lastSeen = next.lastRunAt
       panel.value?.refresh()
-      loadAlerts()
-      loadPending()
+      reloadAll()
       meta.bump()
     }
   })
@@ -143,25 +188,6 @@ onUnmounted(() => {
   if (unsubscribe) unsubscribe()
   if (ticker) clearInterval(ticker)
 })
-
-async function loadAlerts() {
-  alertsLoading.value = true
-  try {
-    alerts.value = (await api.listDqAlerts(alertFilter.value === 'OPEN' ? 'OPEN' : undefined)) || []
-  } catch (e) {
-    /* 拦截器已提示 */
-  } finally {
-    alertsLoading.value = false
-  }
-}
-
-function goFixCodeMap(row) {
-  router.push({
-    path: '/modeling',
-    query: { objectTypeId: row.object_type_id, propertyId: row.property_def_id },
-  })
-}
-
 </script>
 
 <template>
@@ -189,83 +215,33 @@ function goFixCodeMap(row) {
               <template v-if="(lastSummary.stats.fetched ?? 0) === 0">，扫描 {{ lastSummary.stats.scanned ?? 0 }} 条，没有新增或变化</template>
               <template v-else>
                 ，{{ lastSummary.stats.fetched }} 条有变化，写入 {{ lastSummary.stats.upserted }} 条
-                <template v-if="lastSummary.stats.dq_alerts">，<a href="#" @click.prevent="tab = 'issues'">{{ lastSummary.stats.dq_alerts }} 条错误数据 →</a></template>
-                <template v-if="lastSummary.stats.unmatched_to_candidates">，<a href="#" @click.prevent="tab = 'identity'">{{ lastSummary.stats.unmatched_to_candidates }} 条不匹配数据 →</a></template>
+                <template v-if="lastPending">，<a href="#" @click.prevent="tab = 'pending'">{{ lastPending }} 条待处理数据 →</a></template>
               </template>
             </template>
           </div>
         </div>
       </div>
-      <div class="sync-tip">增量同步：每轮只拉取自上次同步以来有变化的记录，按「权威源先跑」的顺序整体执行。装入场景包后会自动全量同步一次。</div>
+      <div class="sync-tip">平时每轮只读上次以来有变化的行；装入场景包后会自动完整同步一次。</div>
     </div>
 
-    <PipelinePanel ref="panel" :initial-object="Number(route.query.object) || null" :initial-column="Number(route.query.column) || null" @changed="loadAlerts" />
-
+    <PipelinePanel ref="panel" :initial-object="Number(route.query.object) || null" :initial-column="Number(route.query.column) || null" @changed="reloadAll" />
       </el-tab-pane>
 
-      <el-tab-pane :label="alertFilter === 'OPEN' && openAlertCount ? `错误数据（${openAlertCount}）` : '错误数据'" name="issues">
-    <!-- DQ 告警 -->
-    <el-card shadow="never" class="block">
-      <template #header>
-        <div class="card-head">
-          <span>错误数据：必填为空、认人用的列为空的行没写入；同一对象多行取值不一致的字段没写入</span>
-          <el-radio-group v-model="alertFilter" size="small" @change="loadAlerts">
-            <el-radio-button value="OPEN">只看待处理</el-radio-button>
-            <el-radio-button value="ALL">全部</el-radio-button>
-          </el-radio-group>
-        </div>
-      </template>
-      <el-table v-loading="alertsLoading" :data="alerts" stripe>
-        <el-table-column label="业务对象" width="110">
-          <template #default="{ row }">{{ row.object_type?.display_name || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="字段" width="130">
-          <template #default="{ row }">
-            {{ row.property?.display_name }}
-            <code class="dim">{{ row.property?.api_name }}</code>
-          </template>
-        </el-table-column>
-        <el-table-column prop="ontology_id" label="编号" width="150">
-          <template #default="{ row }">
-            <code v-if="row.ontology_id">{{ row.ontology_id }}</code>
-            <span v-else-if="row.source_row" class="dim">源表行 {{ row.source_row }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="问题值" min-width="140" show-overflow-tooltip>
-          <template #default="{ row }">
-            <el-tag size="small" type="danger" effect="plain">{{ row.raw_value ?? '（空）' }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="是什么问题" width="160">
-          <template #default="{ row }">{{ RULE_TEXT[row.rule] || row.rule }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.status === 'OPEN' ? 'danger' : 'success'">{{ row.status === 'OPEN' ? '待处理' : '已解决' }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="时间" width="120">
-          <template #default="{ row }">{{ relativeTime(row.created_at) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="240" fixed="right">
-          <template #default="{ row }">
-            <template v-if="row.status === 'OPEN'">
-              <!-- 必填在管道的列设置里；值类型在业务对象；其余要等源系统改正 -->
-              <el-button v-if="row.rule === 'CONSTRAINT_VIOLATION'" size="small" type="warning" plain @click="goFixCodeMap(row)">去看值类型</el-button>
-              <el-button v-else-if="row.rule === 'REQUIRED_MISSING'" size="small" type="warning" plain @click="goColumnRule(row)">去看列设置</el-button>
-              <span v-else class="dim">源系统改正后，运行管道自动关闭</span>
-            </template>
-            <span v-else class="dim">已解决 {{ relativeTime(row.resolved_at) }}</span>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div v-if="!alertsLoading && !alerts.length" class="empty-hint">没有错误数据</div>
-    </el-card>
-
+      <el-tab-pane label="同步概览" name="overview">
+        <SyncOverview :stats="stats" :loading="statsLoading" :pending-by-type="pendingByType" @open-pending="openPending" />
       </el-tab-pane>
 
-      <el-tab-pane :label="pendingCount ? `不匹配数据（${pendingCount}）` : '不匹配数据'" name="identity">
-        <IdentityView v-if="tab === 'identity'" @changed="loadPending" />
+      <el-tab-pane :label="pendingCount ? `待处理数据（${pendingCount}）` : '待处理数据'" name="pending">
+        <PendingDataPanel
+          v-if="tab === 'pending'"
+          v-model:object-filter="objectFilter"
+          :candidates="candidates"
+          :alerts="alerts"
+          :loading="pendingLoading"
+          @decided="onDecided"
+          @reload="reloadAll"
+          @go-column="goColumnRule"
+        />
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -316,30 +292,5 @@ function goFixCodeMap(row) {
   color: var(--c-text-faint);
   max-width: 44ch;
   line-height: var(--lh-base);
-}
-.block {
-  margin-bottom: var(--space-4);
-}
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.dim {
-  color: var(--c-text-muted);
-  font-size: var(--fs-xs);
-}
-.empty-hint {
-  text-align: center;
-  color: var(--c-text-muted);
-  font-size: var(--fs-sm);
-  padding: 18px 0;
-}
-code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  background: var(--bg-sunken);
-  padding: 1px 5px;
-  border-radius: var(--radius-xs);
 }
 </style>
