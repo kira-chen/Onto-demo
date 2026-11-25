@@ -73,19 +73,20 @@ await call('POST', `/api/object-types/${tagT2.id}/publish`)
 await call('POST', `/api/pipelines/${tagT2.id}/run`)
 assert((await call('GET', '/api/objects/Tag')).rows.length === tagCount && !(await call('GET', '/api/dq-alerts?status=OPEN')).some((a) => a.rule === 'REQUIRED_MISSING'), '取消必填后整表重读，这些行进系统，错误数据关闭')
 
-console.log('== 非主表多行取共同值（设备：DCS 测点 / 点检记录）')
+console.log('== 一对多的表只用来认人、不补列（设备：位号主数据 / 点检记录）')
 await call('POST', '/api/demo/reset')
 await call('POST', '/api/scenarios/equipment-ops/import')
 await call('POST', '/api/sync-tasks/run-all')
-const eqRow = async (id) => (await call('GET', '/api/objects/Equipment')).rows.find((x) => x.ontology_id === id).props
-assert((await eqRow('10004301')).dcs_area === '常压区' && (await eqRow('10004301')).insp_route === '常减压外操一线', '常压塔底泵A：DCS 区域、巡检路线都写入（各行一致）')
+const eqT = (await call('GET', '/api/pipelines')).find((x) => x.display_name === '设备')
+const eqP = await call('GET', `/api/pipelines/${eqT.id}`)
+assert(eqP.inputs.filter((i) => !i.main).every((i) => i.columns.length === 0), '设备管道里位号主数据、点检记录两张表不取列，只用来认人')
+const inspOf = async (id) => (await call('GET', `/api/objects/Equipment/${id}`)).links.find((l) => l.target_type === 'Inspection')?.targets ?? []
+const before = (await inspOf('10004350')).length
 const k = (await call('GET', '/api/identity/candidates')).find((c) => c.alias_value === 'K201风机')
 await call('POST', `/api/identity/candidates/${k.id}/decide`, { accept: true, target_ontology_id: '10004350', decided_by: '测试' })
-const multi = (await call('GET', '/api/dq-alerts?status=OPEN')).filter((a) => a.rule === 'MULTI_VALUE')
-assert((await eqRow('10004350')).insp_route == null && multi.length === 1 && multi[0].raw_value.includes(' / '), `认定「K201风机」是常压炉鼓风机后，巡检路线不一致（${multi[0]?.raw_value}）→ 不写入，记数据问题`)
-await call('POST', '/api/sync-tasks/reset-watermark', {})
-await call('POST', '/api/sync-tasks/run-all')
-assert((await call('GET', '/api/dq-alerts?status=OPEN')).filter((a) => a.rule === 'MULTI_VALUE').length === 1, '整表重拉后结果不变，不重复记')
+const after = await inspOf('10004350')
+assert(after.length > before && after.some((x) => x.props?.device_name === 'K201风机'), `认定「K201风机」是常压炉鼓风机后，点检记录经「所属设备」连上（${before} → ${after.length} 条）`)
+assert((await call('GET', '/api/dq-alerts?status=OPEN')).length === 0, '没有数据质量问题')
 
 console.log('== 清洗在认人之前：认人用的列为空的行停在清洗，记数据问题，不进待确认')
 const recs = (await call('GET', '/api/scenarios/equipment-ops')).source_systems.find((x) => x.code === 'insp').collections.find((x) => x.name === 'records').records
