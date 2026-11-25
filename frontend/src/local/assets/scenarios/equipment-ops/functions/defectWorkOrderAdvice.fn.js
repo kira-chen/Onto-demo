@@ -43,12 +43,12 @@ const ADVICE_TONE = { 立即开单: 'bad', 建议开单: 'warn', 合并到在途
   }
   if (!eq) {
     return {
-      summary: `缺陷「${desc}」关联不到设备（设备号 ${dp.eq_no ?? '空'}），先到「数据管道 · 待处理数据」里把它认到设备上`,
+      summary: `缺陷「${desc}」关联不到设备（设备号 ${dp.eq_no ?? '空'}），先到「数据管道 · 待确认解析结果」里把它认到设备上`,
       result: { advice: '待归户', defect: brief, equipment: null },
       headline: [{ label: '建议', value: '待归户', tone: 'warn' }],
       evidence,
       triggers: [],
-      recommendations: ['到「数据管道 · 待处理数据」确认该缺陷的设备归属后再评估'],
+      recommendations: ['到「数据管道 · 待确认解析结果」确认该缺陷的设备归属后再评估'],
       notes,
     }
   }

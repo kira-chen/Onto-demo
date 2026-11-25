@@ -5,8 +5,8 @@ import * as api from '../api'
 import { cellText } from '../utils/format'
 
 /**
- * 逐条认人（数据管道 → 待处理数据 → 「去认」）。2026-11-25 由原「身份合并」页改来：
- * 统计卡片挪到「同步概览」，已确认的认定挪到待处理数据的「已处理」，去掉「新建」——
+ * 逐条认人（数据管道 → 待确认解析结果 → 「去认」）。2026-11-25 由原「身份合并」页改来：
+ * 统计卡片挪到「同步概览」，去掉「已确认」与「新建」——
  * 对象只来自管道主表，别的表对不上时只能指认、忽略或待定。
  *
  * candidates：要你认的全部记录（父组件维护，认完一条父组件会移除它）
@@ -157,7 +157,7 @@ async function decide(cand, accept) {
     if (accept) {
       ElMessage.success(`已认定：「${probeValue(cand)}」就是 ${selectedRow(cand)?.display ?? target}`)
     } else {
-      ElMessage({ type: 'info', duration: 6000, message: '已忽略，这条数据不进系统。以后重新读到它还是对不上，会再出现在待处理里。' })
+      ElMessage({ type: 'info', duration: 6000, message: '已忽略，这条数据不进系统。以后重新读到它还是对不上，会再出现在待确认解析结果里。' })
     }
     if (deferredIds.value.has(cand.id)) {
       const next = new Set(deferredIds.value)
@@ -192,7 +192,7 @@ function goNext() {
   <div class="queue">
     <div class="nav-bar">
       <div class="nav-progress">
-        <el-button size="small" text @click="emit('back')">← 回到待处理列表</el-button>
+        <el-button size="small" text @click="emit('back')">← 回到列表</el-button>
         <span v-if="current" class="nav-pos">要你认的第 {{ cursor + 1 }} / {{ queue.length }} 条</span>
       </div>
       <div v-if="current" class="nav-btns">
@@ -202,7 +202,7 @@ function goNext() {
     </div>
 
     <el-empty v-if="!current" description="要你认的都处理完了">
-      <el-button @click="emit('back')">回到待处理列表</el-button>
+      <el-button @click="emit('back')">回到列表</el-button>
     </el-empty>
 
     <el-card v-for="c in current ? [current] : []" :key="c.id" shadow="never" class="cand-card">

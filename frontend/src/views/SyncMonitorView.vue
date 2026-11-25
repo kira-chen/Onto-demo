@@ -6,7 +6,8 @@ import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
 import PipelinePanel from '../components/PipelinePanel.vue'
 import SyncOverview from '../components/SyncOverview.vue'
-import PendingDataPanel from '../components/PendingDataPanel.vue'
+import QualityCheckPanel from '../components/QualityCheckPanel.vue'
+import ResolveResultPanel from '../components/ResolveResultPanel.vue'
 import { relativeTime } from '../utils/format'
 import { getSyncState, onSyncState, runOnce, setEnabled } from '../local/scheduler'
 
@@ -14,14 +15,15 @@ const router = useRouter()
 const route = useRoute()
 
 /**
- * 数据管道（2026-11-25 调整为三个页签）：
+ * 数据管道（2026-11-25）四个页签：
  *   管道（每类业务对象一条：输入表 → 取列与清洗 → 认人 → 合并结果，见 components/PipelinePanel.vue）
- *   → 同步概览（每类对象有多少、各系统里的叫法认上多少、还有几条待处理，见 components/SyncOverview.vue）
- *   → 待处理数据（原「错误数据」「不匹配数据」合并：要你认 / 等源系统改，见 components/PendingDataPanel.vue）。
- * 顶部是全局同步（自动 / 立即全部同步 / 整表重拉）。当前页签记在地址栏 ?tab=（旧的 issues / identity 都落到待处理数据）。
+ *   → 同步概览（每类对象有多少、各系统里的叫法认上多少、还有几条待确认，见 components/SyncOverview.vue）
+ *   → 数据质量检查（只报错的信息表，源系统改好后自动关闭，见 components/QualityCheckPanel.vue）
+ *   → 待确认解析结果（实体解析认不准、要人确认的，见 components/ResolveResultPanel.vue）。
+ * 顶部是全局同步（自动 / 立即全部同步 / 整表重拉）。当前页签记在地址栏 ?tab=，只看某类对象记在 ?only=。
  */
-const TABS = ['sync', 'overview', 'pending']
-const LEGACY_TAB = { issues: 'pending', identity: 'pending' }
+const TABS = ['sync', 'overview', 'quality', 'resolve']
+const LEGACY_TAB = { issues: 'quality', identity: 'resolve', pending: 'resolve' }
 const tabOf = (t) => (TABS.includes(t) ? t : LEGACY_TAB[t] || 'sync')
 const tab = ref(tabOf(route.query.tab))
 watch(tab, (t) => {
@@ -31,19 +33,18 @@ watch(tab, (t) => {
 const meta = useMetaStore()
 const panel = ref(null)
 
-/* ---------------- 待处理数据（页签数字、同步概览共用） ---------------- */
+/* ---------------- 数据质量检查 / 待确认解析结果（页签数字、同步概览共用） ---------------- */
 const candidates = ref([])
 const alerts = ref([])
 const stats = ref([])
 const pendingLoading = ref(false)
 const statsLoading = ref(false)
-/** 待处理数据只看某类对象（同步概览点数字时设上） */
+/** 只看某类业务对象（同步概览、管道上点数字时带过来） */
 const objectFilter = ref(typeof route.query.only === 'string' ? route.query.only : '')
 
-const pendingCount = computed(() => candidates.value.length + alerts.value.length)
 const pendingByType = computed(() => {
   const m = {}
-  for (const x of [...candidates.value, ...alerts.value]) {
+  for (const x of candidates.value) {
     const k = x.object_type?.api_name
     if (k) m[k] = (m[k] || 0) + 1
   }
@@ -89,11 +90,11 @@ function onDecided(id) {
 }
 
 /**
- * 同步概览点「待处理」数字：切到待处理数据，只看这类对象。
+ * 同步概览点「待确认」数字：切到待确认解析结果，只看这类对象。
  * 筛选放在地址栏（?only=）：换地址时整页会重新挂载，存在本页变量里会丢。
  */
 function openPending(typeApi) {
-  router.replace({ query: { tab: 'pending', ...(typeApi ? { only: typeApi } : {}) } })
+  router.replace({ query: { tab: 'resolve', ...(typeApi ? { only: typeApi } : {}) } })
 }
 
 /**
@@ -124,10 +125,7 @@ const lastRunText = computed(() =>
   syncState.value.lastRunAt ? relativeTime(new Date(syncState.value.lastRunAt).toISOString()) : '还没跑过'
 )
 const lastSummary = computed(() => syncState.value.lastResult)
-const lastPending = computed(() => {
-  const st = lastSummary.value?.stats || {}
-  return (st.dq_alerts || 0) + (st.unmatched_to_candidates || 0)
-})
+
 
 /** 清空全部水位后整表重拉一次 */
 async function fullResync() {
@@ -159,8 +157,8 @@ async function runAllNow() {
     parts.push(`扫描 ${st.scanned ?? 0} 条，没有新增或变化`)
   } else {
     parts.push(`${st.fetched} 条有变化，写入 ${st.upserted} 条`)
-    const n = (st.dq_alerts || 0) + (st.unmatched_to_candidates || 0)
-    if (n) parts.push(`${n} 条待处理数据`)
+    if (st.dq_alerts) parts.push(`${st.dq_alerts} 条数据质量问题`)
+    if (st.unmatched_to_candidates) parts.push(`${st.unmatched_to_candidates} 条待确认`)
   }
   const msg = parts.join('，')
   if (failed) ElMessage.warning(msg)
@@ -219,7 +217,8 @@ onUnmounted(() => {
               <template v-if="(lastSummary.stats.fetched ?? 0) === 0">，扫描 {{ lastSummary.stats.scanned ?? 0 }} 条，没有新增或变化</template>
               <template v-else>
                 ，{{ lastSummary.stats.fetched }} 条有变化，写入 {{ lastSummary.stats.upserted }} 条
-                <template v-if="lastPending">，<a href="#" @click.prevent="tab = 'pending'">{{ lastPending }} 条待处理数据 →</a></template>
+                <template v-if="lastSummary.stats.dq_alerts">，<a href="#" @click.prevent="tab = 'quality'">{{ lastSummary.stats.dq_alerts }} 条数据质量问题 →</a></template>
+                <template v-if="lastSummary.stats.unmatched_to_candidates">，<a href="#" @click.prevent="tab = 'resolve'">{{ lastSummary.stats.unmatched_to_candidates }} 条待确认 →</a></template>
               </template>
             </template>
           </div>
@@ -235,16 +234,17 @@ onUnmounted(() => {
         <SyncOverview :stats="stats" :loading="statsLoading" :pending-by-type="pendingByType" @open-pending="openPending" />
       </el-tab-pane>
 
-      <el-tab-pane :label="pendingCount ? `待处理数据（${pendingCount}）` : '待处理数据'" name="pending">
-        <PendingDataPanel
-          v-if="tab === 'pending'"
+      <el-tab-pane :label="alerts.length ? `数据质量检查（${alerts.length}）` : '数据质量检查'" name="quality">
+        <QualityCheckPanel v-if="tab === 'quality'" v-model:object-filter="objectFilter" :alerts="alerts" :loading="pendingLoading" />
+      </el-tab-pane>
+
+      <el-tab-pane :label="candidates.length ? `待确认解析结果（${candidates.length}）` : '待确认解析结果'" name="resolve">
+        <ResolveResultPanel
+          v-if="tab === 'resolve'"
           v-model:object-filter="objectFilter"
           :candidates="candidates"
-          :alerts="alerts"
           :loading="pendingLoading"
           @decided="onDecided"
-          @reload="reloadAll"
-          @go-column="goColumnRule"
         />
       </el-tab-pane>
     </el-tabs>

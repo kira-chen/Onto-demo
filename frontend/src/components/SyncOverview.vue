@@ -1,12 +1,12 @@
 <script setup>
 /**
- * 同步概览（数据管道第二个页签）：每类业务对象一张卡——有多少个、各系统里的叫法认上了多少、还有几条待处理。
- * 2026-11-25 从原「不匹配数据」页顶部的统计条挪过来；「待处理」= 要你认的 + 等源系统改的，和「待处理数据」页签一致。
+ * 同步概览（数据管道第二个页签）：每类业务对象一张卡——有多少个、各系统里的叫法认上了多少、还有几条待确认。
+ * 2026-11-25 从原「不匹配数据」页顶部的统计条挪过来；「待确认」点开是「待确认解析结果」。
  */
 defineProps({
   stats: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
-  /** 按对象类型 api 名统计的待处理条数 */
+  /** 按对象类型 api 名统计的待确认条数 */
   pendingByType: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['open-pending'])
@@ -14,9 +14,6 @@ const emit = defineEmits(['open-pending'])
 
 <template>
   <div v-loading="loading">
-    <div class="ov-note">
-      <b>各系统里的叫法</b>：同一个对象，在不同系统里用不同的编号或名称来指它（比如一台设备，台账里是编号，巡检里是手写的名字）。这里数的是已经认上、知道指的是谁的叫法。
-    </div>
     <div class="stats-bar">
       <div v-for="s in stats" :key="s.object_type" class="stat-group">
         <div class="stat-title">{{ s.display_name }}</div>
@@ -37,7 +34,7 @@ const emit = defineEmits(['open-pending'])
               @click.prevent="emit('open-pending', s.object_type)"
             >{{ pendingByType[s.object_type] }}</a>
             <div v-else class="stat-value">0</div>
-            <div class="stat-label">条待处理</div>
+            <div class="stat-label">条待确认</div>
           </div>
         </div>
       </div>
@@ -47,16 +44,6 @@ const emit = defineEmits(['open-pending'])
 </template>
 
 <style scoped>
-.ov-note {
-  font-size: var(--fs-sm);
-  color: var(--c-text-muted);
-  line-height: var(--lh-base);
-  margin-bottom: var(--space-3);
-}
-.ov-note b {
-  color: var(--c-text);
-  font-weight: var(--fw-semibold);
-}
 .stats-bar {
   display: flex;
   gap: var(--space-4);
