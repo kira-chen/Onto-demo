@@ -245,6 +245,7 @@ onUnmounted(() => {
           :candidates="candidates"
           :loading="pendingLoading"
           @decided="onDecided"
+          @reload="reloadAll"
         />
       </el-tab-pane>
     </el-tabs>

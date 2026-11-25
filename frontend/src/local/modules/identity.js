@@ -4,7 +4,7 @@
 import { BizError, db, now } from '../db'
 import { route } from '../router'
 import { inScope } from '../shared/scope'
-import { applyRecordToObject, mint, reconcileObject } from './sync'
+import { applyRecordToObject, mint, reconcileObject, resetWatermark, runTask } from './sync'
 import { javaString } from '../shared/valueNormalizer'
 import * as NameSimilarity from '../shared/nameSimilarity'
 import { aliasSystemName } from '../shared/repo'
@@ -26,6 +26,30 @@ const propsOfType = (objectTypeId) =>
 
 /** 人工确认的对应关系（裁决确认 FDE: / 手工登记 USER:）——只有这类可以在台账里调整归属 */
 const isManualAlias = (a) => /^(FDE|USER):/.test(String(a.confirmedBy ?? ''))
+
+/** 搜索用的写法：忽略大小写、空格和横杠等符号（搜「K201」也能找到位号「K-201」） */
+function searchKey(v) {
+  return sv(v ?? '').toLowerCase().replace(/[\s\-_·.,，。、()（）/\\#]+/g, '')
+}
+const hitKw = (kw) => (r) =>
+  searchKey(r.display).includes(kw) || searchKey(r.ontology_id).includes(kw) || r.aliases.some((a) => searchKey(a.value).includes(kw))
+
+/** 这条写法所在的源表：同一写法在表里的全部记录（逐条确认页展示用） */
+function sameRecordsOf(c) {
+  const sys = db.findOne('sourceSystem', (x) => x.code === c.aliasSystem)
+  const task = sys && db.findOne('syncTask', (t) => idEq(t.objectTypeId, c.objectTypeId) && idEq(t.sourceSystemId, sys.id))
+  const cfg = task?.config
+  if (!cfg?.collection || !cfg?.record_key_field) return { total: 0, rows: [] }
+  let all = []
+  try {
+    all = db.mock.records(sys.code, sv(cfg.collection))
+  } catch {
+    all = []
+  }
+  const keyField = sv(cfg.record_key_field)
+  const rows = all.filter((r) => sv(r[keyField] ?? '').trim() === sv(c.aliasValue))
+  return { total: rows.length, rows: rows.slice(0, 20).map((r) => db.clone(r)) }
+}
 
 function aliasBrief(a) {
   return {
@@ -81,6 +105,9 @@ export function pendingCandidates(scope = null) {
     item.alias_system_name = aliasSystemName(c.aliasSystem)
     item.alias_value = c.aliasValue
     item.raw_record = db.clone(c.rawRecord ?? null)
+    const same = sameRecordsOf(c)
+    item.same_records = same.rows
+    item.same_records_total = same.total
     item.candidate_ontology_id = c.candidateOntologyId ?? null
     item.score = c.score ?? null
     item.evidence = db.clone(c.evidence ?? null)
@@ -183,18 +210,11 @@ export function searchObjectsForCandidate(candidateId, keyword, limit = 20) {
   const c = db.mustGet('aliasCandidate', candidateId, '待确认记录不存在: ' + candidateId)
   const type = db.get('objectTypeDef', c.objectTypeId)
   const probe = probeOf(c)
-  const kw = sv(keyword ?? '').trim().toLowerCase()
+  const kw = searchKey(keyword)
   let rows = db
     .find('ontObject', (x) => idEq(x.objectTypeId, c.objectTypeId))
     .map((o) => choiceRow(o, type, c.objectTypeId, probe))
-  if (kw !== '') {
-    rows = rows.filter(
-      (r) =>
-        sv(r.display).toLowerCase().includes(kw) ||
-        sv(r.ontology_id).toLowerCase().includes(kw) ||
-        r.aliases.some((a) => sv(a.value).toLowerCase().includes(kw))
-    )
-  }
+  if (kw !== '') rows = rows.filter(hitKw(kw))
   return {
     total_objects: db.count('ontObject', (x) => idEq(x.objectTypeId, c.objectTypeId)),
     matched: rows.length,
@@ -331,18 +351,11 @@ export function searchObjectsForAlias(aliasId, keyword, limit = 20) {
   const a = db.mustGet('entityAlias', aliasId, '叫法不存在: ' + aliasId)
   const type = db.get('objectTypeDef', a.objectTypeId)
   const probe = sv(a.aliasValue)
-  const kw = sv(keyword ?? '').trim().toLowerCase()
+  const kw = searchKey(keyword)
   let rows = db
     .find('ontObject', (x) => idEq(x.objectTypeId, a.objectTypeId) && x.ontologyId !== a.ontologyId)
     .map((o) => choiceRow(o, type, a.objectTypeId, probe))
-  if (kw !== '') {
-    rows = rows.filter(
-      (r) =>
-        sv(r.display).toLowerCase().includes(kw) ||
-        sv(r.ontology_id).toLowerCase().includes(kw) ||
-        r.aliases.some((x) => sv(x.value).toLowerCase().includes(kw))
-    )
-  }
+  if (kw !== '') rows = rows.filter(hitKw(kw))
   return { matched: rows.length, rows: sortChoices(rows).slice(0, limit) }
 }
 
@@ -498,8 +511,23 @@ route('GET', '/api/identity/aliases/:id/search-objects', ({ params, query }) =>
   searchObjectsForAlias(params.id, query.q, query.limit == null ? 20 : Number(query.limit))
 )
 
+/**
+ * 撤销一次认定：删掉这条叫法，并把它来源的那张表整表重读一遍——
+ * 这个写法认不上了，会立刻重新出现在「待确认解析结果」里，可以重新认。
+ */
 route('DELETE', '/api/identity/aliases/:id', ({ params }) => {
+  const a = db.get('entityAlias', params.id)
   removeAlias(params.id)
+  const sys = a && db.findOne('sourceSystem', (x) => x.code === a.aliasSystem)
+  const task = sys && db.findOne('syncTask', (t) => idEq(t.objectTypeId, a.objectTypeId) && idEq(t.sourceSystemId, sys.id))
+  if (task) {
+    resetWatermark(task.id)
+    try {
+      runTask(task.id)
+    } catch {
+      /* 对象是草稿、来源停用时不重读，等下次运行管道 */
+    }
+  }
   return null
 })
 

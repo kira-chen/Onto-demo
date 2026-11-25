@@ -52,6 +52,10 @@ export function usePipelineLabels() {
   const inputOfColumn = (typeId, propId) => inputs(typeId).find((i) => i.columns.some((c) => c.prop_id === propId)) || null
   const inputOfCollection = (typeId, coll) => inputs(typeId).find((i) => i.collection === coll) || null
   const titleOfInput = (i, fallback) => (i ? tableTitle(i.system?.code, i.collection) : fallback)
+  /** 这条管道取的全部字段：[{api, label}] */
+  const columnsOf = (typeId) => inputs(typeId).flatMap((i) => i.columns.map((c) => ({ api: c.api_name, label: c.display_name })))
+  /** 认人规则（管道第 ③ 步）：{strong, fuzzy} */
+  const identityOf = (typeId) => pipelines.value[typeId]?.identity || {}
 
-  return { load, tableTitle, colLabel, inputOfSystem, mainInput, inputOfColumn, inputOfCollection, titleOfInput }
+  return { load, tableTitle, colLabel, inputOfSystem, mainInput, inputOfColumn, inputOfCollection, titleOfInput, columnsOf, identityOf }
 }

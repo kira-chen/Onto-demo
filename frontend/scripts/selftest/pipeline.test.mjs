@@ -82,11 +82,18 @@ const eqP = await call('GET', `/api/pipelines/${eqT.id}`)
 assert(eqP.inputs.filter((i) => !i.main).every((i) => i.columns.length === 0), '设备管道里位号主数据、点检记录两张表不取列，只用来认人')
 const inspOf = async (id) => (await call('GET', `/api/objects/Equipment/${id}`)).links.find((l) => l.target_type === 'Inspection')?.targets ?? []
 const before = (await inspOf('10004350')).length
+const pendingN = (await call('GET', '/api/identity/candidates')).length
 const k = (await call('GET', '/api/identity/candidates')).find((c) => c.alias_value === 'K201风机')
+assert(k.same_records_total === 5 && k.same_records.length === 5, '待确认带出点检记录里写「K201风机」的全部 5 条记录')
+assert((await call('GET', `/api/identity/candidates/${k.id}/search-objects?q=K201`)).rows.some((r) => r.ontology_id === '10004350'), '搜「K201」能找到位号 K-201 的常压炉鼓风机（忽略横杠）')
 await call('POST', `/api/identity/candidates/${k.id}/decide`, { accept: true, target_ontology_id: '10004350', decided_by: '测试' })
 const after = await inspOf('10004350')
 assert(after.length > before && after.some((x) => x.props?.device_name === 'K201风机'), `认定「K201风机」是常压炉鼓风机后，点检记录经「所属设备」连上（${before} → ${after.length} 条）`)
 assert((await call('GET', '/api/dq-alerts?status=OPEN')).length === 0, '没有数据质量问题')
+const led = await call('GET', `/api/identity/ledger?objectTypeId=${k.object_type_id}&manual=1`)
+const al = led.flatMap((o) => o.aliases).find((x) => x.alias_value === 'K201风机')
+await call('DELETE', `/api/identity/aliases/${al.id}`)
+assert((await call('GET', '/api/identity/candidates')).length === pendingN, '撤销这次确认后，「K201风机」立刻回到待确认')
 
 console.log('== 清洗在认人之前：认人用的列为空的行停在清洗，记数据问题，不进待确认')
 const recs = (await call('GET', '/api/scenarios/equipment-ops')).source_systems.find((x) => x.code === 'insp').collections.find((x) => x.name === 'records').records

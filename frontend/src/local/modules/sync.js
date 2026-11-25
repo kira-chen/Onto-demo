@@ -248,8 +248,8 @@ function doRun(task, type, source, c) {
       if (ontologyId != null) {
         c.matched++
       } else {
-        enqueueCandidate(type, source, identity, record, recordKey)
-        c.unmatchedToCandidates++
+        // 只数新进队列的写法：同一写法多行只算一条，和「待确认解析结果」页签上的数一致
+        if (enqueueCandidate(type, source, identity, record, recordKey)) c.unmatchedToCandidates++
         continue
       }
     }
@@ -371,7 +371,7 @@ function pickFuzzyField(spec, record) {
   return names.find((n) => record[n] != null && !isBlank(sv(record[n]))) || names[0]
 }
 
-/** 模糊匹配出候选（或无候选）进待确认队列 */
+/** 模糊匹配出候选（或无候选）进待确认队列；返回是否新进队列（同一写法已在队列里则不重复进） */
 function enqueueCandidate(type, source, match, record, recordKey) {
   // 同一外部叫法已有 PENDING 候选则不重复入队
   const dup = db.findOne(
@@ -383,7 +383,7 @@ function enqueueCandidate(type, source, match, record, recordKey) {
       x.status === 'PENDING'
   )
   if (dup) {
-    return
+    return false
   }
   const fuzzy = isMap(match.fuzzy) ? match.fuzzy : null
 
@@ -442,6 +442,7 @@ function enqueueCandidate(type, source, match, record, recordKey) {
   }
   cand.evidence = evidence
   db.insert('aliasCandidate', cand)
+  return true
 }
 
 /**
