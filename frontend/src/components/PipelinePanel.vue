@@ -11,8 +11,8 @@ import { relativeTime } from '../utils/format'
  * 数据管道（2026-11-24，与本体映射拆开）：每类业务对象一条管道，讲清「多张源表怎么合成一行」——
  *   ① 输入表（主表的主键列 = 对象编号）→ ② 取列与清洗（每列的写入规则）→ ③ 认人（其他表的行属于哪个对象）→ ④ 合并结果。
  * 顺序与引擎一致：先清洗（认人用的列为空的行就此停下），再认人，认不出的进「认人」页签等人选，最后按编号合成一行。
- * 写入时起作用的规则在这里：类型、格式统一（剥单位 / 日期格式）、必填；非主表多行取共同值（不一致记数据问题）。
- * 值的含义在「业务对象」页（本体映射）：字段名、码表、值类型、关联——这里只读带出。
+ * 列的类型沿用源表的数据结构，平台上不改；第一版唯一可配的写入规则是「必填」：必填列为空的行不写入，记为错误数据。
+ * 非主表多行取共同值（不一致记为错误数据）。值的含义（字段名、码表、关联）在「业务对象」页（本体映射）。
  */
 const emit = defineEmits(['changed'])
 const props0 = defineProps({
@@ -33,9 +33,8 @@ const props = ref([])
 const tableMeta = ref({})
 
 const RUN_TEXT = { SUCCESS: '成功', FAILED: '失败', RUNNING: '进行中' }
-/** 按数据表结构的类型（码值 = 文本 + 限定取值；金额按小数看） */
-const TYPE_TEXT = { STRING: '文本', INT: '整数', DECIMAL: '小数', DATE: '日期', BOOL: '是 / 否' }
-const NUMERIC = ['INT', 'DECIMAL', 'MONEY']
+/** 类型的叫法（沿用源表结构，只读展示；码值字段按文本、金额按小数看） */
+const TYPE_TEXT = { STRING: '文本', ENUM: '文本', INT: '整数', DECIMAL: '小数', MONEY: '小数', DATE: '日期', BOOL: '是 / 否' }
 
 async function loadList() {
   list.value = (await api.listPipelines()) || []
@@ -194,33 +193,22 @@ async function saveIdentity() {
 }
 
 /* ---------------- ③ 取哪些列 ---------------- */
-/** 列标签上的规则摘要：类型 + 剥单位 + 必填（文本且无规则时不显示） */
+/** 列标签上的小字：必填 */
 function ruleSummary(c) {
-  const parts = []
-  if (c.type !== 'STRING') parts.push(TYPE_TEXT[c.type] || c.type)
-  if (c.only_known_codes) parts.push('限定取值')
-  if (c.unit_strip.length) parts.push('剥 ' + c.unit_strip.join(' '))
-  if (c.required) parts.push('必填')
-  return parts.join(' · ')
+  return c.required ? '必填' : ''
 }
 
 const ruleDialog = ref(false)
 const ruleSaving = ref(false)
-const ruleForm = reactive({ input: null, col: null, dataType: 'STRING', units: '', dateFormat: '', required: false, onlyKnown: false })
+const ruleForm = reactive({ input: null, col: null, required: false })
 function openRule(i, c) {
-  Object.assign(ruleForm, { input: i, col: c, dataType: c.type, units: c.unit_strip.join(', '), dateFormat: c.date_format || '', required: c.required, onlyKnown: c.only_known_codes })
+  Object.assign(ruleForm, { input: i, col: c, required: c.required })
   ruleDialog.value = true
 }
 async function saveRule() {
   ruleSaving.value = true
   try {
-    await api.updatePipelineColumn(selectedId.value, ruleForm.col.prop_id, {
-      dataType: ruleForm.dataType,
-      unitStrip: ruleForm.units.split(/[,，\s]+/).filter(Boolean),
-      dateFormat: ruleForm.dateFormat,
-      required: ruleForm.required,
-      onlyKnownCodes: ruleForm.onlyKnown,
-    })
+    await api.updatePipelineColumn(selectedId.value, ruleForm.col.prop_id, { required: ruleForm.required })
     ruleDialog.value = false
     ElMessage.success('已保存，对象回到草稿，启用后运行管道生效')
     await refresh()
@@ -231,15 +219,12 @@ async function saveRule() {
     ruleSaving.value = false
   }
 }
-const ontologyLink = computed(() =>
-  ruleForm.col ? { path: `/scenarios/${scenarios.current}/objects`, query: { objectTypeId: selectedId.value, propertyId: ruleForm.col.prop_id } } : '/'
-)
 
 const colDialog = ref(false)
-const colForm = reactive({ input: null, sourceField: '', displayName: '', dataType: 'STRING' })
+const colForm = reactive({ input: null, sourceField: '', displayName: '' })
 const colFields = ref([])
 async function openColumn(i) {
-  Object.assign(colForm, { input: i, sourceField: '', displayName: '', dataType: 'STRING' })
+  Object.assign(colForm, { input: i, sourceField: '', displayName: '' })
   const cols = (await api.listCollections(i.system.id)) || []
   const taken = new Set(i.columns.map((c) => c.source_field))
   colFields.value = (cols.find((c) => c.name === i.collection)?.fields || []).filter((f) => !taken.has(f))
@@ -251,7 +236,7 @@ function onColField() {
 async function saveColumn() {
   if (!colForm.sourceField) return ElMessage.warning('选一列')
   try {
-    await api.addPipelineColumn(selectedId.value, { taskId: colForm.input.task_id, sourceField: colForm.sourceField, displayName: colForm.displayName, dataType: colForm.dataType })
+    await api.addPipelineColumn(selectedId.value, { taskId: colForm.input.task_id, sourceField: colForm.sourceField, displayName: colForm.displayName })
     colDialog.value = false
     ElMessage.success('已加入，对象回到草稿，启用后运行管道就有值了')
     await refresh()
@@ -326,7 +311,7 @@ function cell(v) {
 
       <!-- ② 取列与清洗（清洗在认人之前） -->
       <section class="step">
-        <div class="step-head"><span class="no">2</span><span class="step-title">取列与清洗</span><span class="step-sub">每张表取哪几列；点一列设置类型、格式、必填，不合规的值不写入、记为错误数据</span></div>
+        <div class="step-head"><span class="no">2</span><span class="step-title">取列与清洗</span><span class="step-sub">每张表取哪几列，类型沿用源表；点一列可设必填，必填为空的行不写入、记为错误数据</span></div>
         <div v-for="i in pl.inputs" :key="i.task_id" class="cols-row">
           <div class="cols-table">{{ tableTitle(i.system.code, i.collection) }}</div>
           <div class="cols">
@@ -458,32 +443,10 @@ function cell(v) {
     <el-dialog v-model="ruleDialog" :title="ruleForm.col ? `${ruleForm.col.source_field} → ${ruleForm.col.display_name}` : ''" width="480px">
       <el-form v-if="ruleForm.col" label-width="90px">
         <el-form-item label="来自">{{ tableTitle(ruleForm.input.system.code, ruleForm.input.collection) }} · {{ ruleForm.col.source_field }}</el-form-item>
-        <el-form-item label="类型">
-          <el-select v-model="ruleForm.dataType" style="width: 100%">
-            <el-option v-for="(t, k) in TYPE_TEXT" :key="k" :label="t" :value="k" />
-          </el-select>
-          <div class="dim small">定好这一列在合并结果里的类型；源数据转不成这个类型时记为错误数据</div>
-        </el-form-item>
-        <el-form-item v-if="NUMERIC.includes(ruleForm.dataType)" label="剥掉单位">
-          <el-input v-model="ruleForm.units" placeholder="如 h, 元（多个用逗号分隔）" />
-        </el-form-item>
-        <el-form-item v-if="ruleForm.dataType === 'DATE'" label="日期格式">
-          <el-input v-model="ruleForm.dateFormat" placeholder="不填自动识别常见写法；特殊写法填如 dd-MM-yyyy" />
-        </el-form-item>
+        <el-form-item label="类型">{{ TYPE_TEXT[ruleForm.col.data_type] || ruleForm.col.data_type }}<span class="dim small sw-hint">沿用源表的数据结构</span></el-form-item>
         <el-form-item label="必填">
           <el-switch v-model="ruleForm.required" />
-          <span class="dim small sw-hint">为空时记为错误数据</span>
-        </el-form-item>
-        <el-form-item v-if="ruleForm.dataType === 'STRING'" label="限定取值">
-          <el-switch v-model="ruleForm.onlyKnown" />
-          <span class="dim small sw-hint">打开后只接受码表里的值，码表外的不写入、记为错误数据</span>
-          <div v-if="ruleForm.onlyKnown" class="dim small">
-            <template v-if="ruleForm.col.codes">码表现有 {{ ruleForm.col.codes }} 个码，每个码代表什么在<router-link :to="ontologyLink" class="link">业务对象</router-link>里维护</template>
-            <span v-else class="warn">码表还是空的，打开后所有值都会被拦下；先在<router-link :to="ontologyLink" class="link">业务对象</router-link>里配好码表</span>
-          </div>
-        </el-form-item>
-        <el-form-item v-if="ruleForm.col.value_type" label="值类型">
-          <span class="dim">按「{{ ruleForm.col.value_type }}」校验，不符合的记为错误数据；在业务对象里维护</span>
+          <span class="dim small sw-hint">为空的行不写入，记为错误数据</span>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -503,11 +466,6 @@ function cell(v) {
         </el-form-item>
         <el-form-item label="叫什么">
           <el-input v-model="colForm.displayName" placeholder="在业务对象上的字段名" />
-        </el-form-item>
-        <el-form-item label="类型">
-          <el-select v-model="colForm.dataType" style="width: 100%">
-            <el-option v-for="(t, k) in TYPE_TEXT" :key="k" :label="t" :value="k" />
-          </el-select>
         </el-form-item>
       </el-form>
       <template #footer>

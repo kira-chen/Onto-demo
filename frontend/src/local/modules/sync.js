@@ -10,7 +10,7 @@ import { inScope } from '../shared/scope'
 import { aggregates, dependencies, evaluate } from '../shared/derive'
 import { checkValueType } from '../shared/valueType'
 import { normalize as normalizeValue, javaString } from '../shared/valueNormalizer'
-import { display as displayEnum, onlyKnownCodes } from '../shared/propertyTransforms'
+import { display as displayEnum } from '../shared/propertyTransforms'
 import * as NameSimilarity from '../shared/nameSimilarity'
 
 const MINT_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789'
@@ -208,6 +208,8 @@ function doRun(task, type, source, c) {
   /** 本轮写入过的对象（非主表多行取值要对它们重新核对） */
   const touched = new Set()
   const rowKeyField = db.mock.keyField(source.code, collection)
+  /** 这张表负责的必填列（定时同步、来源是这个系统） */
+  const requiredFields = allProps.filter((p) => p.mode === 'MATERIALIZED' && p.isRequired === true && idEq(source.id, p.sourceSystemId) && p.sourceField != null)
 
   for (const record of records) {
     c.fetched++
@@ -220,6 +222,13 @@ function doRun(task, type, source, c) {
       continue
     }
     closeKeyMissing(type, collection, rowId)
+    // 必填：这张表负责的必填列为空，整行不写入（不认人），每个空列记一条错误数据；补上后下次拉到这一行自动关闭
+    const missing = requiredFields.filter((p) => record[p.sourceField] == null || String(record[p.sourceField]).trim() === '')
+    const addedMissing = syncRequiredMissing(type, requiredFields, missing, collection, rowId)
+    if (missing.length) {
+      c.dqAlerts += addedMissing
+      continue
+    }
 
     // 1. 身份归户
     const hit = findAlias(type.id, source.code, recordKey)
@@ -478,11 +487,6 @@ export function applyRecordToObject(type, source, allProps, ontologyId, record) 
       }
       continue
     }
-    // 码值字段配了「只接受码表里的值」：码表外的值不写入、记为错误数据（和类型、值类型同一口径）；没配就照常写入
-    if (p.dataType === 'ENUM' && onlyKnownCodes(p) && displayEnum(p, nr.value).unknownCode) {
-      if (openAlert(p.id, ontologyId, sv(nr.value), 'UNKNOWN_ENUM')) dqCount++
-      continue
-    }
     props[p.apiName] = nr.value
     // 值已合格：此前同字段同对象的错误数据自动关闭
     autoResolve(p.id, ontologyId)
@@ -546,6 +550,29 @@ function openKeyMissing(type, collection, field, rowId) {
   if (exists) return false
   db.insert('dqAlert', { propertyDefId: null, objectTypeId: type.id, sourceCollection: collection, sourceField: field, ontologyId: null, rawValue: rowId, rule: 'KEY_MISSING', status: 'OPEN', resolvedAt: null })
   return true
+}
+
+/**
+ * 必填为空的错误数据：按「列 + 源表行」记（这一行没写入，没有对象编号），已有的不重复记；这一行补上后关闭。
+ * @returns {number} 本次新增条数
+ */
+function syncRequiredMissing(type, requiredFields, missing, collection, rowId) {
+  const missingIds = new Set(missing.map((p) => p.id))
+  // 这一行已有的「必填为空」：列补上了、或这一列已不再必填，都关闭
+  for (const a of db.find('dqAlert', (x) => x.rule === 'REQUIRED_MISSING' && x.status === 'OPEN' && x.sourceCollection === collection && x.rawValue === rowId)) {
+    const p = db.get('propertyDef', a.propertyDefId)
+    if (p && idEq(p.objectTypeId, type.id) && !missingIds.has(p.id)) db.update('dqAlert', a.id, { status: 'RESOLVED', resolvedAt: now() })
+  }
+  let added = 0
+  for (const p of requiredFields) {
+    if (!missingIds.has(p.id)) continue
+    const exists = db.findOne('dqAlert', (a) => a.rule === 'REQUIRED_MISSING' && a.status === 'OPEN' && idEq(a.propertyDefId, p.id) && a.sourceCollection === collection && a.rawValue === rowId)
+    if (!exists) {
+      db.insert('dqAlert', { propertyDefId: p.id, ontologyId: null, sourceCollection: collection, sourceField: p.sourceField, rawValue: rowId, rule: 'REQUIRED_MISSING', status: 'OPEN', resolvedAt: null })
+      added++
+    }
+  }
+  return added
 }
 
 function closeKeyMissing(type, collection, rowId) {
@@ -799,10 +826,13 @@ export function listDqAlerts(status) {
       row.object_type_id = a.objectTypeId
       row.source_row = `${a.sourceCollection} · ${a.rawValue}`
     }
+    // 没进系统的行（必填为空）：编号一栏显示源表的哪一行
+    if (a.sourceCollection && a.ontologyId == null && !row.source_row) row.source_row = `${a.sourceCollection} · ${a.rawValue}`
     const t = row.object_type_id == null ? null : db.get('objectTypeDef', row.object_type_id)
     if (t) row.object_type = { api_name: t.apiName, display_name: t.displayName }
     row.ontology_id = a.ontologyId
-    row.raw_value = a.rawValue ?? null
+    // 必填为空 / 认人用的列为空：问题值就是「空」，rawValue 里存的是源表行号
+    row.raw_value = a.rule === 'REQUIRED_MISSING' || a.rule === 'KEY_MISSING' ? null : a.rawValue ?? null
     row.rule = a.rule
     row.status = a.status
     row.created_at = a.createdAt
@@ -838,9 +868,9 @@ export function replayDqAlert(alertId) {
     return r
   }
   if (alert.rule === 'UNKNOWN_ENUM') {
-    // 码表外的值是被拦下没写入的：补码要走「补进码表」（写码表并重跑这张表），这里不单独核销
+    // 第一版不检查码表外的值：这类问题只会是早先留下的，给出说明
     r.resolved = false
-    r.message = '在错误数据里点「补进码表」：写上这个码的含义后会重新写入并自动关闭。'
+    r.message = '码表外的值现在照常写入、不再算错误数据；这条是早先留下的，可以忽略。'
     return r
   }
   throw new BizError('未知的问题类型: ' + alert.rule)

@@ -16,7 +16,6 @@ import { BizError, db } from '../db'
 import { route } from '../router'
 import { inScope } from '../shared/scope'
 import { isBlank, objectsOfType, propsOfType } from '../shared/repo'
-import { onlyKnownCodes } from '../shared/propertyTransforms'
 import { createProperty, updateProperty, updateType } from './modeling'
 import { createTask, orderedTasks, runTask } from './sync'
 
@@ -48,24 +47,15 @@ function rereadTables(typeId, sourceSystemId = null) {
   }
 }
 
-/** 一列的写入规则（类型 / 格式统一 / 必填归管道），以及只读带出的本体侧规则（码表、值类型） */
+/** 一列：来自哪一列、类型（沿用源表结构，不在平台上改）、是否必填（第一版管道唯一可配的写入规则） */
 function columnView(p) {
-  const tc = p.transformConfig || {}
-  const vtId = p.valueTypeId ?? (p.sharedPropertyTypeId != null ? db.get('sharedPropertyType', p.sharedPropertyTypeId)?.valueTypeId : null)
   return {
     prop_id: p.id,
     api_name: p.apiName,
     display_name: p.displayName,
     source_field: p.sourceField,
     data_type: p.dataType,
-    // 管道里按数据表结构看类型：码值是「文本 + 限定取值」，金额是小数
-    type: p.dataType === 'ENUM' ? 'STRING' : p.dataType === 'MONEY' ? 'DECIMAL' : p.dataType,
     required: p.isRequired === true,
-    unit_strip: Array.isArray(tc.unit_strip) ? tc.unit_strip : [],
-    date_format: tc.date_format ?? null,
-    codes: tc.code_map && typeof tc.code_map === 'object' ? Object.keys(tc.code_map).length : 0,
-    only_known_codes: onlyKnownCodes(p),
-    value_type: vtId != null ? db.get('valueType', vtId)?.displayName ?? null : null,
   }
 }
 
@@ -198,7 +188,7 @@ export function addColumn(id, body) {
   createProperty(t.id, {
     apiName,
     displayName: isBlank(body?.displayName) ? field : String(body.displayName),
-    dataType: TABLE_TYPES.includes(body?.dataType) ? body.dataType : 'STRING',
+    dataType: inferType(db.mock.records(db.get('sourceSystem', k.sourceSystemId).code, k.config.collection), field),
     mode: 'MATERIALIZED',
     sourceSystemId: k.sourceSystemId,
     sourceField: field,
@@ -208,64 +198,26 @@ export function addColumn(id, body) {
   return detail(t.id)
 }
 
-/** 管道里可选的类型 = 数据表结构的类型 */
-const TABLE_TYPES = ['STRING', 'INT', 'DECIMAL', 'DATE', 'BOOL']
-
 /**
- * 表结构类型 → 字段类型：文本列打开「限定取值」或已有码表（本体里配过含义）就是码值字段；原来是金额的小数列保持金额。
+ * 新取一列时的类型：沿用源表的数据结构——按这一列实际的值推断（全是整数 → 整数，全是数字 → 小数，全是真假 → 是否，否则文本）。
+ * 平台上不改类型。
  */
-function fieldType(tableType, onlyKnown, p) {
-  if (tableType === 'STRING') {
-    const hasCodes = p?.transformConfig?.code_map && Object.keys(p.transformConfig.code_map).length > 0
-    return onlyKnown || hasCodes ? 'ENUM' : 'STRING'
-  }
-  if (tableType === 'DECIMAL' && p?.dataType === 'MONEY') return 'MONEY'
-  return tableType
+function inferType(records, field) {
+  const vals = records.map((r) => r[field]).filter((v) => v != null && v !== '')
+  if (!vals.length) return 'STRING'
+  if (vals.every((v) => typeof v === 'boolean')) return 'BOOL'
+  if (vals.every((v) => typeof v === 'number')) return vals.every((v) => Number.isInteger(v)) ? 'INT' : 'DECIMAL'
+  return 'STRING'
 }
 
-/**
- * 改一列的写入规则：类型、剥掉的单位、日期格式、必填。码表与值类型是本体侧的含义，不在这里改（原样保留）。
- */
+/** 设一列是否必填：必填列为空的行不写入（不认人），记为错误数据 */
 export function updateColumn(id, propId, body) {
   const t = typeOf(id)
   const p = db.mustGet('propertyDef', propId, '列不存在')
   if (p.objectTypeId !== t.id || p.mode !== 'MATERIALIZED') throw new BizError('这一列不在这条管道里')
-  const onlyKnown = body?.onlyKnownCodes === true && body?.dataType === 'STRING'
-  const dataType = TABLE_TYPES.includes(body?.dataType) ? fieldType(body.dataType, onlyKnown, p) : p.dataType
-  const tc = { ...(p.transformConfig || {}) }
-  const units = Array.isArray(body?.unitStrip) ? body.unitStrip.map((u) => String(u).trim()).filter(Boolean) : []
-  if (units.length && ['INT', 'DECIMAL', 'MONEY'].includes(dataType)) tc.unit_strip = units
-  else delete tc.unit_strip
-  if (!isBlank(body?.dateFormat) && dataType === 'DATE') tc.date_format = String(body.dateFormat).trim()
-  else delete tc.date_format
-  // 文本列的限定取值：只接受码表里的值（不配 = 都接受）
-  if (onlyKnown) tc.unknown_policy = 'REJECT'
-  else delete tc.unknown_policy
-  updateProperty(p.id, { dataType, isRequired: body?.required === true, transformConfig: Object.keys(tc).length ? tc : null })
+  updateProperty(p.id, { isRequired: body?.required === true })
   rereadTables(t.id, p.sourceSystemId)
   return detail(t.id)
-}
-
-/**
- * 错误数据「不在码表里」就地补码：把这个码和含义写进字段的码表，再把这一列所在的表整表重跑一次，
- * 之前被拦下的值随之写入，同字段同码的错误数据自动关闭。
- */
-export function addCode(alertId, label) {
-  const a = db.mustGet('dqAlert', alertId, '这条错误数据不存在')
-  if (a.rule !== 'UNKNOWN_ENUM') throw new BizError('只有「不在码表里」能补进码表')
-  if (isBlank(label)) throw new BizError('写上这个码代表什么')
-  const p = db.mustGet('propertyDef', a.propertyDefId, '字段已不存在')
-  const tc = { ...(p.transformConfig || {}) }
-  tc.code_map = { ...(tc.code_map || {}), [a.rawValue]: String(label).trim() }
-  updateProperty(p.id, { transformConfig: tc })
-  const openOf = () => db.count('dqAlert', (x) => x.propertyDefId === p.id && x.rule === 'UNKNOWN_ENUM' && x.rawValue === a.rawValue && x.status === 'OPEN')
-  const before = openOf()
-  const k = db.findOne('syncTask', (x) => x.objectTypeId === p.objectTypeId && Number(x.sourceSystemId) === Number(p.sourceSystemId))
-  if (k) {
-    db.update('syncTask', k.id, { lastWatermark: null })
-    runTask(k.id)
-  }
-  return { code: a.rawValue, label: tc.code_map[a.rawValue], closed: before - openOf() }
 }
 
 /** 只跑这一条管道：主表先跑，保证其他表来认人时对象已经在了 */
@@ -291,5 +243,4 @@ route('POST', '/api/pipelines/:id/inputs', ({ params, body }) => addInput(params
 route('DELETE', '/api/pipelines/:id/inputs/:taskId', ({ params }) => removeInput(params.id, params.taskId))
 route('POST', '/api/pipelines/:id/columns', ({ params, body }) => addColumn(params.id, body))
 route('PUT', '/api/pipelines/:id/columns/:propId', ({ params, body }) => updateColumn(params.id, params.propId, body))
-route('POST', '/api/dq-alerts/:id/add-code', ({ params, body }) => addCode(params.id, body?.label))
 route('POST', '/api/pipelines/:id/run', ({ params }) => run(params.id))

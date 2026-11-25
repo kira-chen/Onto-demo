@@ -100,8 +100,6 @@ export const resetSyncWatermark = (taskId) => http.post('/api/sync-tasks/reset-w
 export const listSyncRuns = (taskId) => http.get('/api/sync-runs', { params: taskId ? { taskId } : {} })
 export const listDqAlerts = (status) => http.get('/api/dq-alerts', { params: status ? { status } : {} })
 export const replayDqAlert = (id) => http.post(`/api/dq-alerts/${id}/replay`)
-/** 「不在码表里」补进码表：写入码表并重跑这张表，被拦下的值写入、同码问题关闭 */
-export const addDqCode = (id, label) => http.post(`/api/dq-alerts/${id}/add-code`, { label })
 export const listVirtualFetchLogs = () => http.get('/api/virtual-fetch-logs')
 
 // ---------- AI 问答（playground） ----------
@@ -180,6 +178,6 @@ export const addPipelineInput = (objectTypeId, data) => http.post(`/api/pipeline
 export const removePipelineInput = (objectTypeId, taskId) => http.delete(`/api/pipelines/${objectTypeId}/inputs/${taskId}`)
 /** 从某张输入表取一列：{taskId, sourceField, displayName?} */
 export const addPipelineColumn = (objectTypeId, data) => http.post(`/api/pipelines/${objectTypeId}/columns`, data)
-/** 改一列的写入规则：{dataType, unitStrip[], dateFormat, required} */
+/** 设一列是否必填：{required} */
 export const updatePipelineColumn = (objectTypeId, propId, data) => http.put(`/api/pipelines/${objectTypeId}/columns/${propId}`, data)
 export const runPipeline = (objectTypeId) => http.post(`/api/pipelines/${objectTypeId}/run`, {}, { timeout: 120000 })

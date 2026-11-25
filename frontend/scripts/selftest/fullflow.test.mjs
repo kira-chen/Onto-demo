@@ -62,25 +62,10 @@ const runOff = await call('POST', '/api/sync-tasks/run-all')
 assert(runOff.skipped >= 1, '来源停用后其同步任务跳过')
 await call('PUT', `/api/source-systems/${dcs.id}`, { status: 'ACTIVE' })
 await expectErr('移除仍被引用的来源', 'DELETE', `/api/source-systems/${dcs.id}`)
-// 数据问题：码表外 → 补码表 → 核销
-const alerts = await call('GET', '/api/dq-alerts?status=OPEN')
-assert(alerts.length >= 5 && alerts.some((a) => a.rule === 'UNKNOWN_ENUM'), `有 ${alerts.length} 条待处理数据问题`)
-const enumAlert = alerts.find((a) => a.rule === 'UNKNOWN_ENUM' && a.property?.api_name === 'level')
-const typeErr = alerts.find((a) => a.rule !== 'UNKNOWN_ENUM')
-if (typeErr) {
-  const rr = await call('POST', `/api/dq-alerts/${typeErr.id}/replay`)
-  assert(rr.resolved === false && rr.message, '非码表问题核销时给出说明而非报错')
-}
-// 缺陷等级配了「只接受码表里的值」：码表外的值被拦下没写入
-const defBefore = (await call('GET', `/api/objects/Defect/${enumAlert.ontology_id}`)).properties.find((p) => p.api_name === 'level').value
-assert(defBefore == null, `码表外的「${enumAlert.raw_value}」没有写入缺陷等级`)
-const rp = await call('POST', `/api/dq-alerts/${enumAlert.id}/replay`)
-assert(rp.resolved === false && rp.message.includes('补进码表'), '码表问题不单独核销，引导去补进码表')
-const added = await call('POST', `/api/dq-alerts/${enumAlert.id}/add-code`, { label: '待定级' })
-assert(added.closed >= 1 && added.label === '待定级', `补进码表后整表重跑，关闭了 ${added.closed} 条`)
-assert((await call('GET', '/api/dq-alerts?status=OPEN')).every((a) => a.id !== enumAlert.id), '补进码表后不在待处理里')
-const defAfter = (await call('GET', `/api/objects/Defect/${enumAlert.ontology_id}`)).properties.find((p) => p.api_name === 'level').value
-assert(defAfter === '待定级', '被拦下的值重新写入，显示为码表里的含义')
+// 第一版不检查码表外的值：码表外的缺陷等级照常写入、原样显示，不算错误数据
+assert(!(await call('GET', '/api/dq-alerts?status=OPEN')).some((a) => a.rule === 'UNKNOWN_ENUM'), '码表外的值不算错误数据')
+const xDefect = (await call('GET', '/api/objects/Defect')).rows.find((r) => r.props.level === 'X')
+assert(!!xDefect, '缺陷等级「X」原样写入')
 const fetchLogs = await call('GET', '/api/virtual-fetch-logs')
 assert(fetchLogs.length > 0, '实时取数日志存在')
 
@@ -244,7 +229,7 @@ console.log('== 7 函数 / 动作 / 聚合 / AI 问答状态（详细断言在�
 assert((await call('GET', '/api/functions')).length === 4, '4 个函数')
 assert((await call('GET', '/api/action-types')).length === 3, '3 个动作')
 const agg = await call('POST', '/api/object-sets/aggregate', { definition: { type: 'Defect', filter: [{ prop: 'defect_status', op: 'eq', value: 'OSNO' }] }, group_by: 'level' })
-assert(agg.rows.some((r) => r.group === '待定级'), '聚合分组用的是补过的码表（待定级）')
+assert(agg.rows.some((r) => r.group === '紧急'), '聚合分组用码表翻译（紧急）')
 const pst = await call('GET', '/api/playground/status')
 assert(Array.isArray(pst.models) && pst.models.length === 5 && pst.sample_questions.length === 4, 'AI 问答状态：5 模型 / 4 示例问题')
 await expectErr('空问题', 'POST', '/api/playground/query', { query: '' })

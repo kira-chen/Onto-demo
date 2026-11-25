@@ -688,13 +688,6 @@ function applyRaw() {
                         <el-button text type="danger" size="small" @click="removeEnumRow(p, ri)">删</el-button>
                       </div>
                       <el-button text type="primary" size="small" @click="addEnumRow(p)">+ 加一对</el-button>
-                      <div class="enum-policy">
-                        <span class="enum-policy-label">码表外的值：</span>
-                        <el-radio-group v-model="p.transform_config.unknown_policy" size="small">
-                          <el-radio value="ALERT">不写入，记为错误数据</el-radio>
-                          <el-radio value="PASS">照常写入</el-radio>
-                        </el-radio-group>
-                      </div>
                     </div>
                     <div v-if="p.mode === 'DERIVED'" class="prop-extra">
                       <div class="prop-extra-title">计算公式 — {{ p.display_name || p.api_name }}</div>

@@ -20,13 +20,3 @@ export function display(prop, raw) {
   }
   return { display: raw, unknownCode: true }
 }
-
-/**
- * 是否「只接受码表里的值」（2026-11-25 起为管道里按列配置的写入规则）：
- * 配了（unknown_policy = ALERT，场景包里的历史写法；或 REJECT）→ 码表外的值不写入、记为错误数据；
- * 没配（或 PASS）→ 什么值都写入，不记问题，读取时码表外的值原样显示。
- */
-export function onlyKnownCodes(prop) {
-  const policy = prop.transformConfig?.unknown_policy
-  return policy === 'ALERT' || policy === 'REJECT'
-}
