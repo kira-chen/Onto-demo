@@ -105,7 +105,6 @@ async function runAllNow() {
 
 // 展示用：问题类型的大白话
 const RULE_TEXT = {
-  UNKNOWN_ENUM: '不在码表里',
   REQUIRED_MISSING: '必填为空，这一行没写入',
   TYPE_ERROR: '格式不对',
   CONSTRAINT_VIOLATION: '不符合值类型约束',

@@ -584,7 +584,7 @@ function closeKeyMissing(type, collection, rowId) {
 /** 同步拿到合格值后，自动核销该字段该对象此前的类型/必填工单（未知码值仍走人工核销通道） */
 function autoResolve(propId, ontologyId) {
   for (const a of openAlertsOf(propId, ontologyId)) {
-    if (a.rule === 'TYPE_ERROR' || a.rule === 'REQUIRED_MISSING' || a.rule === 'CONSTRAINT_VIOLATION' || a.rule === 'UNKNOWN_ENUM') {
+    if (a.rule === 'TYPE_ERROR' || a.rule === 'REQUIRED_MISSING' || a.rule === 'CONSTRAINT_VIOLATION') {
       db.update('dqAlert', a.id, { status: 'RESOLVED', resolvedAt: now() })
     }
   }
@@ -867,14 +867,20 @@ export function replayDqAlert(alertId) {
     r.message = '这类问题不用手动核销：源系统里这些行改成一致后，下次运行管道会自动写入并关闭。'
     return r
   }
-  if (alert.rule === 'UNKNOWN_ENUM') {
-    // 第一版不检查码表外的值：这类问题只会是早先留下的，给出说明
-    r.resolved = false
-    r.message = '码表外的值现在照常写入、不再算错误数据；这条是早先留下的，可以忽略。'
-    return r
-  }
   throw new BizError('未知的问题类型: ' + alert.rule)
 }
+
+/**
+ * 清掉和当前规则不符的旧错误数据（2026-11-25）：第一版不再检查码表外的值，浏览器里早先记下的「不在码表里」一律删除。
+ */
+function dropStaleAlerts() {
+  const n = db.remove('dqAlert', (a) => a.rule === 'UNKNOWN_ENUM')
+  if (n) {
+    db.save()
+    console.info(`[sync] 清掉 ${n} 条不再适用的「不在码表里」错误数据`)
+  }
+}
+dropStaleAlerts()
 
 /* ---------------- 路由登记 ---------------- */
 
