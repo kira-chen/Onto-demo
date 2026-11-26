@@ -13,9 +13,6 @@ const STATUS_TEXT = { ACTIVE: '已启用', DRAFT: '草稿' }
 
 const route = useRoute()
 const meta = useMetaStore()
-/** 业务对象页两个页签共用同一个选中对象：打开时先选中 objectId，用户换对象时 emit select */
-const props0 = defineProps({ objectId: { type: Number, default: null } })
-const emit = defineEmits(['select'])
 
 /**
  * 业务对象页 = 本体映射（2026-11-24 与数据管道拆开）：只管对象有哪些字段、怎么取值、指向谁。
@@ -71,7 +68,7 @@ onMounted(async () => {
   } finally {
     typesLoading.value = false
   }
-  const qid = Number(route.query.objectTypeId) || props0.objectId
+  const qid = Number(route.query.objectTypeId)
   if (qid && types.value.some((t) => t.id === qid)) {
     selectType(qid)
   } else if (types.value.length) {
@@ -81,7 +78,6 @@ onMounted(async () => {
 
 async function selectType(id) {
   selectedId.value = id
-  emit('select', id)
   publishProblems.value = []
   await loadDetail()
   // DQ 告警「去翻译这个代码」动线：带 propertyId 时自动打开对应属性编辑（代码翻译表入口）
@@ -304,7 +300,7 @@ async function saveWizard() {
         <!-- ① 字段：数据从哪来；指向别的对象的字段直接标出 -->
         <div class="sec-head">
           <span class="sec-title">字段</span>
-          <span class="sec-sub">每个字段的值怎么来；来源表与列在<router-link :to="{ path: '/business-objects', query: { tab: 'pipeline', object: selectedId } }" class="sec-link">数据管道</router-link>里配</span>
+          <span class="sec-sub">每个字段的值怎么来；来源表与列在<router-link :to="{ path: '/pipelines', query: { object: selectedId } }" class="sec-link">数据管道</router-link>里配</span>
           <el-button size="small" class="sec-btn" @click="openPropDialog(null)">新增字段</el-button>
         </div>
         <el-table :data="tableRows" size="small" class="prop-table" @row-click="(row) => !row.__pk && openPropDialog(row)">

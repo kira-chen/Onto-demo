@@ -9,7 +9,7 @@ const routes = [
     meta: { portal: true, title: '选择场景包' },
   },
   { path: '/sources', redirect: '/sync-overview' },
-  // 2026-11-26 语义数据改为：对象查询 / 业务对象（含数据管道）/ 同步概览 / 数据问题；旧地址转到新页面（保留查询参数）
+  // 2026-11-26 语义数据改为：对象查询 / 业务对象 / 数据管道 / 同步概览 / 数据问题；旧地址转到新页面（保留查询参数）
   { path: '/modeling', redirect: (to) => ({ path: '/business-objects', query: to.query }) },
   { path: '/scenarios/:code/objects', redirect: (to) => ({ path: '/business-objects', query: to.query }) },
   { path: '/identity', redirect: { path: '/data-issues', query: { tab: 'resolve' } } },
@@ -20,13 +20,18 @@ const routes = [
       if (tab === 'overview') return { path: '/sync-overview' }
       if (tab === 'quality' || tab === 'issues') return { path: '/data-issues', query: { ...rest, tab: 'quality' } }
       if (tab === 'resolve' || tab === 'identity' || tab === 'pending') return { path: '/data-issues', query: { ...rest, tab: 'resolve' } }
-      return { path: '/business-objects', query: { ...rest, tab: 'pipeline' } }
+      return { path: '/pipelines', query: rest }
     },
   },
   {
     path: '/business-objects',
-    component: () => import('../views/BusinessObjectView.vue'),
-    meta: { title: '业务对象', subtitle: '每类业务对象的字段、关联，以及数据从哪几张表来' },
+    component: () => import('../views/ModelingView.vue'),
+    meta: { title: '业务对象', subtitle: '每类业务对象有哪些字段、指向哪些对象' },
+  },
+  {
+    path: '/pipelines',
+    component: () => import('../views/PipelineView.vue'),
+    meta: { title: '数据管道', subtitle: '每类业务对象的数据从哪几张表来：输入表 → 取列与清洗 → 认人 → 合并结果' },
   },
   {
     path: '/sync-overview',

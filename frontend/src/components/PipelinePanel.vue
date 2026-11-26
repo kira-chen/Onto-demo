@@ -14,9 +14,9 @@ import { relativeTime } from '../utils/format'
  * 列的类型沿用源表的数据结构，平台上不改；第一版唯一可配的写入规则是「必填」：必填列为空的行不写入，记入「数据质量检查」。
  * 非主表多行取共同值（不一致记入「数据质量检查」）。值的含义（字段名、码表、关联）在「业务对象」页（本体映射）。
  */
-const emit = defineEmits(['changed', 'select'])
+const emit = defineEmits(['changed'])
 const props0 = defineProps({
-  /** 打开时先选中的业务对象（业务对象页两个页签共用同一个选中对象） */
+  /** 打开时先选中的业务对象（从业务对象页、数据问题跳过来，地址栏 ?object=） */
   initialObject: { type: Number, default: null },
   /** 打开时直接打开设置的列（属性 id） */
   initialColumn: { type: Number, default: null },
@@ -59,7 +59,6 @@ async function loadDetail() {
 
 async function select(id) {
   selectedId.value = id
-  emit('select', id)
   identityEditing.value = false
   await loadDetail()
 }
