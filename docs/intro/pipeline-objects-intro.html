@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>数据管道与业务对象</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --bg-sunken: #f6f6f3;
+  --surface: #ffffff;
+  --ink: #2f2e2a;
+  --ink-strong: #1f1e1b;
+  --muted: #73716b;
+  --faint: #a19f98;
+  --line: rgba(47, 46, 42, 0.12);
+  --line-soft: rgba(47, 46, 42, 0.07);
+  --accent: #047857;
+  --accent-soft: #e7f5ee;
+  --accent-ink: #035e44;
+  /* 四类字段 */
+  --k-pipe: #047857;   --k-pipe-bg: #e7f5ee;
+  --k-live: #1d6fa8;   --k-live-bg: #e6f0f8;
+  --k-calc: #a86a12;   --k-calc-bg: #faf0de;
+  --k-fn:   #b03a5b;   --k-fn-bg:   #f9e7ec;
+  --warn: #a86a12;     --warn-bg: #faf0de;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #171716; --bg-sunken: #1f1f1d; --surface: #1d1d1b;
+    --ink: #e6e5e1; --ink-strong: #ffffff; --muted: #a3a19a; --faint: #75736d;
+    --line: rgba(255, 255, 255, 0.12); --line-soft: rgba(255, 255, 255, 0.07);
+    --accent: #34c48f; --accent-soft: rgba(52, 196, 143, 0.14); --accent-ink: #6fdcb3;
+    --k-pipe: #4fcf9c; --k-pipe-bg: rgba(79, 207, 156, 0.14);
+    --k-live: #6db3e8; --k-live-bg: rgba(109, 179, 232, 0.14);
+    --k-calc: #e0a64c; --k-calc-bg: rgba(224, 166, 76, 0.15);
+    --k-fn:   #ec7f9c; --k-fn-bg:   rgba(236, 127, 156, 0.14);
+    --warn: #e0a64c;   --warn-bg: rgba(224, 166, 76, 0.15);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #171716; --bg-sunken: #1f1f1d; --surface: #1d1d1b;
+  --ink: #e6e5e1; --ink-strong: #ffffff; --muted: #a3a19a; --faint: #75736d;
+  --line: rgba(255, 255, 255, 0.12); --line-soft: rgba(255, 255, 255, 0.07);
+  --accent: #34c48f; --accent-soft: rgba(52, 196, 143, 0.14); --accent-ink: #6fdcb3;
+  --k-pipe: #4fcf9c; --k-pipe-bg: rgba(79, 207, 156, 0.14);
+  --k-live: #6db3e8; --k-live-bg: rgba(109, 179, 232, 0.14);
+  --k-calc: #e0a64c; --k-calc-bg: rgba(224, 166, 76, 0.15);
+  --k-fn:   #ec7f9c; --k-fn-bg:   rgba(236, 127, 156, 0.14);
+  --warn: #e0a64c;   --warn-bg: rgba(224, 166, 76, 0.15);
+}
+:root[data-theme="light"] {
+  --bg: #ffffff; --bg-sunken: #f6f6f3; --surface: #ffffff;
+  --ink: #2f2e2a; --ink-strong: #1f1e1b; --muted: #73716b; --faint: #a19f98;
+  --line: rgba(47, 46, 42, 0.12); --line-soft: rgba(47, 46, 42, 0.07);
+  --accent: #047857; --accent-soft: #e7f5ee; --accent-ink: #035e44;
+  --k-pipe: #047857; --k-pipe-bg: #e7f5ee;
+  --k-live: #1d6fa8; --k-live-bg: #e6f0f8;
+  --k-calc: #a86a12; --k-calc-bg: #faf0de;
+  --k-fn:   #b03a5b; --k-fn-bg:   #f9e7ec;
+  --warn: #a86a12;   --warn-bg: #faf0de;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.7;
+}
+.page { max-width: 1080px; margin: 0 auto; padding: 56px 24px 72px; display: grid; gap: 72px; }
+h1, h2, h3 { color: var(--ink-strong); margin: 0; text-wrap: balance; }
+h1 { font-size: 34px; line-height: 1.3; font-weight: 700; letter-spacing: 0.01em; }
+h2 { font-size: 24px; line-height: 1.35; font-weight: 700; }
+h3 { font-size: 17px; line-height: 1.45; font-weight: 600; }
+p { margin: 0; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+.eyebrow { font-size: 12px; letter-spacing: 0.12em; color: var(--accent); font-weight: 600; }
+.lead { font-size: 17px; color: var(--muted); max-width: 46em; }
+.sec { display: grid; gap: 24px; }
+.sec-head { display: grid; gap: 8px; max-width: 46em; }
+.sec-head p { color: var(--muted); }
+
+/* ---------- 封面 ---------- */
+.cover { display: grid; gap: 16px; }
+.facts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.fact { display: flex; align-items: baseline; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--muted); }
+.fact b { color: var(--ink-strong); font-size: 15px; font-variant-numeric: tabular-nums; }
+
+/* ---------- 总览流程 ---------- */
+.flow { display: grid; grid-template-columns: 1fr 1.6fr 1.1fr 1fr; gap: 28px; align-items: stretch; }
+.lane { position: relative; display: grid; align-content: start; gap: 10px; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.lane + .lane::before {
+  content: ""; position: absolute; left: -24px; top: 50%; width: 20px; height: 2px; background: var(--accent);
+}
+.lane + .lane::after {
+  content: ""; position: absolute; left: -8px; top: calc(50% - 4px); border: 5px solid transparent; border-left-color: var(--accent); border-right: 0;
+}
+.lane-title { font-size: 12px; letter-spacing: 0.1em; color: var(--muted); font-weight: 600; }
+.lane-name { font-size: 18px; font-weight: 700; color: var(--ink-strong); }
+.lane.hl { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; font-size: 13px; border-radius: 6px; background: var(--bg-sunken); color: var(--ink); white-space: nowrap; }
+.chip.acc { background: var(--accent-soft); color: var(--accent-ink); }
+.steps-mini { display: grid; gap: 6px; }
+.steps-mini div { display: flex; gap: 8px; align-items: baseline; font-size: 14px; }
+.steps-mini span { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+.side-note { font-size: 13px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 8px; }
+.loop { margin-top: 14px; display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.loop .line { flex: 1; height: 0; border-top: 2px dashed var(--accent); opacity: 0.55; }
+.loop b { color: var(--accent-ink); font-weight: 600; }
+
+/* ---------- 管道四步 ---------- */
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.step { display: grid; align-content: start; gap: 10px; padding: 18px; border-radius: 10px; background: var(--bg-sunken); }
+.step-no { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--bg); font-weight: 700; font-size: 13px; }
+.step p { font-size: 14px; color: var(--muted); }
+.step .eg { font-size: 13px; color: var(--ink); border-left: 2px solid var(--accent); padding-left: 10px; }
+
+/* 一台设备三个系统 → 一个对象 */
+.merge { display: grid; grid-template-columns: 1.5fr auto 1fr; gap: 20px; align-items: center; padding: 22px; border: 1px solid var(--line); border-radius: 10px; }
+.srcs { display: grid; gap: 10px; }
+.src { display: grid; grid-template-columns: 112px 1fr; gap: 10px; align-items: baseline; padding: 10px 12px; border-radius: 8px; background: var(--bg-sunken); font-size: 13px; }
+.src .sys { color: var(--muted); }
+.src .row { font-family: var(--mono); font-size: 12px; color: var(--ink); overflow-wrap: anywhere; }
+.src .row em { font-style: normal; background: var(--warn-bg); color: var(--warn); padding: 0 4px; border-radius: 3px; }
+.arrow-big { font-size: 13px; color: var(--accent-ink); text-align: center; display: grid; gap: 4px; justify-items: center; }
+.arrow-big::before { content: "→"; font-size: 30px; line-height: 1; color: var(--accent); }
+.obj { padding: 16px; border: 1px solid var(--accent); border-radius: 10px; display: grid; gap: 8px; }
+.obj-name { font-size: 18px; font-weight: 700; color: var(--ink-strong); }
+.obj-id { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+
+/* ---------- 数据问题 ---------- */
+.issues { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.issue { display: grid; gap: 10px; padding: 20px; border: 1px solid var(--line); border-radius: 10px; }
+.issue .tag { justify-self: start; font-size: 12px; padding: 1px 8px; border-radius: 4px; }
+.tag.warn { background: var(--warn-bg); color: var(--warn); }
+.tag.acc { background: var(--accent-soft); color: var(--accent-ink); }
+.issue ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--muted); display: grid; gap: 4px; }
+.issue ul b { color: var(--ink); font-weight: 600; }
+.stat-row { display: flex; gap: 24px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--line-soft); }
+.stat b { display: block; font-size: 22px; color: var(--ink-strong); font-variant-numeric: tabular-nums; line-height: 1.3; }
+.stat span { font-size: 12px; color: var(--muted); }
+
+/* ---------- 业务对象 ---------- */
+.anatomy { display: grid; grid-template-columns: 1fr 1.25fr; gap: 24px; align-items: start; }
+.card-obj { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.card-obj header { display: flex; align-items: baseline; gap: 10px; padding: 14px 16px; background: var(--bg-sunken); }
+.card-obj header b { font-size: 17px; color: var(--ink-strong); }
+.pk { font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--accent); color: var(--bg); font-weight: 600; }
+.fields { display: grid; }
+.field { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--line-soft); font-size: 14px; }
+.field .v { color: var(--muted); font-variant-numeric: tabular-nums; }
+.k { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; margin-left: 8px; vertical-align: 1px; }
+.k.pipe { background: var(--k-pipe-bg); color: var(--k-pipe); }
+.k.live { background: var(--k-live-bg); color: var(--k-live); }
+.k.calc { background: var(--k-calc-bg); color: var(--k-calc); }
+.k.fn   { background: var(--k-fn-bg);   color: var(--k-fn); }
+.links { padding: 12px 16px; border-top: 1px solid var(--line); background: var(--bg-sunken); font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+.links b { color: var(--ink); font-weight: 600; }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.04em; border-bottom-color: var(--line); white-space: nowrap; }
+td:first-child { white-space: nowrap; }
+td .k { margin-left: 0; font-size: 12px; padding: 1px 8px; }
+.yes { color: var(--accent-ink); font-weight: 600; }
+.no { color: var(--faint); }
+
+.fk { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: center; padding: 18px; border-radius: 10px; background: var(--bg-sunken); }
+.fk .box { padding: 12px 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; display: grid; gap: 4px; }
+.fk .box b { color: var(--ink-strong); font-size: 14px; }
+.fk .eq { font-size: 13px; color: var(--accent-ink); text-align: center; font-weight: 600; }
+.fk-note { font-size: 13px; color: var(--muted); grid-column: 1 / -1; }
+
+/* ---------- 改数据 ---------- */
+.rule { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.rule > div { padding: 16px; display: grid; gap: 6px; border-right: 1px solid var(--line-soft); }
+.rule > div:last-child { border-right: 0; }
+.rule h3 { font-size: 15px; }
+.rule p { font-size: 13px; color: var(--muted); }
+.rule .fail { background: var(--warn-bg); }
+.rule .fail h3 { color: var(--warn); }
+
+.closing { display: grid; gap: 12px; padding: 28px; border-radius: 12px; background: var(--accent-soft); }
+.closing p { color: var(--ink); max-width: 46em; }
+.closing h2 { color: var(--accent-ink); }
+
+@media (max-width: 900px) {
+  .page { padding: 32px 16px 48px; gap: 52px; }
+  h1 { font-size: 26px; }
+  .flow, .steps, .issues, .anatomy, .rule { grid-template-columns: 1fr; }
+  .lane + .lane::before { left: 50%; top: -20px; width: 2px; height: 14px; }
+  .lane + .lane::after { left: calc(50% - 4px); top: -8px; border: 5px solid transparent; border-top-color: var(--accent); border-bottom: 0; }
+  .flow { gap: 24px; }
+  .merge, .fk { grid-template-columns: 1fr; }
+  .arrow-big::before { content: "↓"; }
+  .src { grid-template-columns: 1fr; gap: 2px; }
+  .rule > div { border-right: 0; border-bottom: 1px solid var(--line-soft); }
+}
+</style>
+</head>
+<body>
+<main class="page">
+
+  <!-- 封面 -->
+  <section class="cover">
+    <div class="eyebrow">ZILO 本体空间 · 能力介绍</div>
+    <h1>数据管道与业务对象：把各业务系统的表，变成一个个能查、能算、能改的业务对象</h1>
+    <p class="lead">企业的同一台设备、同一个客户，散落在好几个系统里，编号和叫法各不相同。数据管道负责把它们合成一行一个对象；业务对象负责定义这个对象有哪些字段、和谁有关系、哪些数据可以改。业务人员看到的，是对象，而不是表。</p>
+    <div class="facts">
+      <span class="fact">演示场景 <b>炼化设备智能运维</b></span>
+      <span class="fact"><b>5</b> 个业务系统</span>
+      <span class="fact"><b>9</b> 张源表</span>
+      <span class="fact"><b>8</b> 类业务对象</span>
+    </div>
+  </section>
+
+  <!-- 总览 -->
+  <section class="sec">
+    <div class="sec-head">
+      <h2>一条链路，从源表到业务对象</h2>
+      <p>数据从左往右流：源表进管道，合成业务对象，再交给查询、函数、动作和 AI 问答使用。业务人员改数据只能通过动作，动作先写回源系统。</p>
+    </div>
+    <div>
+      <div class="flow">
+        <div class="lane">
+          <div class="lane-title">业务系统的源表</div>
+          <div class="lane-name">原样同步</div>
+          <div class="chips">
+            <span class="chip">设备资产 EAM</span>
+            <span class="chip">DCS 位号系统</span>
+            <span class="chip">点检巡检 App</span>
+            <span class="chip">作业票系统</span>
+            <span class="chip">备件库存 MRO</span>
+          </div>
+        </div>
+        <div class="lane hl">
+          <div class="lane-title">数据管道</div>
+          <div class="lane-name">合成一行一个对象</div>
+          <div class="steps-mini">
+            <div><span>1</span>输入表：主表定编号</div>
+            <div><span>2</span>取列与清洗：设必填</div>
+            <div><span>3</span>认人：每一行属于谁</div>
+            <div><span>4</span>合并结果：一行一个对象</div>
+          </div>
+          <div class="side-note">有问题的数据进「数据问题」：质量检查只报错，认不准的交人确认</div>
+        </div>
+        <div class="lane hl">
+          <div class="lane-title">业务对象</div>
+          <div class="lane-name">字段 · 主键 · 关联</div>
+          <div class="chips">
+            <span class="chip acc">设备</span><span class="chip acc">维修工单</span><span class="chip acc">缺陷</span><span class="chip acc">位号</span>
+            <span class="chip acc">点检记录</span><span class="chip acc">作业票</span><span class="chip acc">备件</span><span class="chip acc">装置单元</span>
+          </div>
+        </div>
+        <div class="lane">
+          <div class="lane-title">使用</div>
+          <div class="lane-name">查、算、改、问</div>
+          <div class="chips">
+            <span class="chip">对象查询</span>
+            <span class="chip">函数</span>
+            <span class="chip">动作</span>
+            <span class="chip">AI 问答</span>
+          </div>
+        </div>
+      </div>
+      <div class="loop"><span>业务源系统</span><span class="line"></span><b>动作改数据：先写回源系统，成功了才改业务对象</b><span class="line"></span><span>动作</span></div>
+    </div>
+  </section>
+
+  <!-- 数据管道 -->
+  <section class="sec">
+    <div class="sec-head">
+      <div class="eyebrow">数据管道</div>
+      <h2>四步，把几张表合成一个对象</h2>
+      <p>每类业务对象一条管道。交付时由实施人员配置一次，之后每分钟在后台自动同步，只读有变化的行。</p>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <div class="step-no">1</div>
+        <h3>输入表</h3>
+        <p>选这类对象从哪几张表取数。第一张是主表，它的主键列就是对象编号。</p>
+        <div class="eg">设备：主表是 EAM 设备台账（编号 EQUNR），另接 DCS 位号表和点检记录</div>
+      </div>
+      <div class="step">
+        <div class="step-no">2</div>
+        <h3>取列与清洗</h3>
+        <p>每张表取哪几列，类型沿用源表。可以把某列设为必填，为空的行不写入。</p>
+        <div class="eg">维修成本 = 实际工时 × 工时费率，也在这一步按同一行算好存下</div>
+      </div>
+      <div class="step">
+        <div class="step-no">3</div>
+        <h3>认人</h3>
+        <p>别的表的每一行属于哪个对象：先查叫法对照，再按规则比对，像但拿不准的交人确认。</p>
+        <div class="eg">点检 App 里手写的「P-301A」和位号相同，自动认定为常压塔底泵A</div>
+      </div>
+      <div class="step">
+        <div class="step-no">4</div>
+        <h3>合并结果</h3>
+        <p>按编号拼成一行一个对象。各表负责各自的列，结果可以直接预览。</p>
+        <div class="eg">12 台设备、200 张维修工单、151 条点检记录，各自一行</div>
+      </div>
+    </div>
+
+    <div class="merge">
+      <div class="srcs">
+        <div class="src"><span class="sys">EAM 设备台账</span><span class="row">EQUNR=10004301 · EQKTX=常压塔底泵A · TECH_ID=P-301A</span></div>
+        <div class="src"><span class="sys">DCS 位号</span><span class="row">TagName=11P301A_VI01 · EquipDesc=<em>常底泵A</em></span></div>
+        <div class="src"><span class="sys">点检巡检 App</span><span class="row">recordId=XJ20260808-003 · deviceName=<em>P-301A</em></span></div>
+      </div>
+      <div class="arrow-big">同一台设备</div>
+      <div class="obj">
+        <div class="obj-name">常压塔底泵A</div>
+        <div class="obj-id">编号 10004301</div>
+        <dl class="kv">
+          <dt>位号</dt><dd>P-301A</dd>
+          <dt>各系统里的叫法</dt><dd>常底泵A、P-301A</dd>
+          <dt>关联</dt><dd>位号、点检记录、工单、缺陷</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- 数据问题 -->
+  <section class="sec">
+    <div class="sec-head">
+      <div class="eyebrow">数据问题</div>
+      <h2>没顺利进系统的数据，集中在一处</h2>
+      <p>分两种，处理方式不同：数据本身有错的，交给源系统改；数据没错但认不准属于谁的，由人确认一次。</p>
+    </div>
+    <div class="issues">
+      <div class="issue">
+        <span class="tag warn">数据质量检查</span>
+        <h3>只报错，源系统改好后自动关闭</h3>
+        <ul>
+          <li><b>必填为空</b>：这一行不写入，免得把残缺数据带进系统</li>
+          <li><b>认人用的列为空</b>：认不出是谁，这一行停在清洗</li>
+          <li><b>格式不对</b>、<b>多行写得不一样</b>：这一项先空着</li>
+        </ul>
+      </div>
+      <div class="issue">
+        <span class="tag acc">待确认解析结果</span>
+        <h3>人确认一次，以后自动认上</h3>
+        <ul>
+          <li>一页看全：这个写法、规则为什么没对上、源表里这样写的全部记录、候选对象的信息</li>
+          <li>确认后，这个写法记进叫法对照，管道和 AI 问答都认得</li>
+          <li>认错了可以撤销，撤销后马上回到待确认</li>
+        </ul>
+        <div class="stat-row">
+          <div class="stat"><b>897</b><span>首次同步读入的行</span></div>
+          <div class="stat"><b>816</b><span>自动归属的行</span></div>
+          <div class="stat"><b>16</b><span>交人确认的写法</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 业务对象 -->
+  <section class="sec">
+    <div class="sec-head">
+      <div class="eyebrow">业务对象</div>
+      <h2>一个对象，四类字段，一套关联</h2>
+      <p>业务对象定义这个对象「是什么」：有哪些字段、哪个是主键、和哪些对象有关系。字段按数据怎么来分成四类，存不存、能不能改各不相同。</p>
+    </div>
+    <div class="anatomy">
+      <div class="card-obj">
+        <header><b>常压塔底泵A</b><span class="pk">主键</span><span class="obj-id">10004301</span></header>
+        <div class="fields">
+          <div class="field"><span>设备名称<span class="k pipe">数据管道</span></span><span class="v">常压塔底泵A</span></div>
+          <div class="field"><span>位号<span class="k pipe">数据管道</span></span><span class="v">P-301A</span></div>
+          <div class="field"><span>设备状态<span class="k pipe">数据管道</span></span><span class="v">运行</span></div>
+          <div class="field"><span>振动（实时）<span class="k live">实时获取</span></span><span class="v">8.6 mm/s</span></div>
+          <div class="field"><span>累计工单数<span class="k calc">自动计算</span></span><span class="v">26</span></div>
+          <div class="field"><span>累计维修成本<span class="k calc">自动计算</span></span><span class="v">41,955 元</span></div>
+          <div class="field"><span>健康分<span class="k fn">函数算出</span></span><span class="v">46 · 危险</span></div>
+        </div>
+        <div class="links">
+          <div><b>指向</b>　所在单元：常压塔单元</div>
+          <div><b>被指向</b>　维修工单、缺陷、位号、点检记录、作业票</div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>字段类别</th><th>数据怎么来</th><th>存不存</th><th>动作能改</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="k pipe">数据管道</span></td><td>管道从源表取来；同一行能算的（如工时 × 费率）在管道里算好</td><td class="yes">存</td><td class="yes">能，先写回源系统</td></tr>
+            <tr><td><span class="k live">实时获取</span></td><td>打开时去源系统现取，如 DCS 测点当前值</td><td class="no">不存</td><td class="no">只读</td></tr>
+            <tr><td><span class="k calc">自动计算</span></td><td>沿关联汇总，如这台设备的工单数、维修成本合计</td><td class="no">不存，查看时现算</td><td class="no">只读</td></tr>
+            <tr><td><span class="k fn">函数算出</span></td><td>调用业务函数算出结论，如设备健康评分</td><td class="no">不存，带短缓存</td><td class="no">只读</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="fk">
+      <div class="box"><b>点检记录 XJ20260801-001</b><span>设备名（手写）：K201风机</span><span>所属设备编号：<span class="mono">10004350</span></span></div>
+      <div class="eq">外键 = 对方主键</div>
+      <div class="box"><b>设备 · 常压炉鼓风机</b><span>编号：<span class="mono">10004350</span></span><span>位号：K-201</span></div>
+      <p class="fk-note">对象之间靠外键关联：管道按叫法对照，把手写的「K201风机」换成设备编号存下来。人工确认一次之后，这台设备下的点检记录从 5 条变成 10 条；撤销确认，外键随之清空。</p>
+    </div>
+  </section>
+
+  <!-- 改数据 -->
+  <section class="sec">
+    <div class="sec-head">
+      <div class="eyebrow">改数据的规矩</div>
+      <h2>只能通过动作改，先写回源系统</h2>
+      <p>业务对象不是一份可以随手改的副本。每一次修改都走动作：有前置校验、先写回第三方系统、成功了才改对象、全程留痕。</p>
+    </div>
+    <div class="rule">
+      <div><h3>前置校验</h3><p>如：报废设备不能再变更状态，新状态不能和当前相同</p></div>
+      <div><h3>写回源系统</h3><p>改字段改源表对应的行；新建工单在主表插入一行</p></div>
+      <div><h3>改业务对象并留痕</h3><p>记下谁、什么时候、改了什么、改前改后的值</p></div>
+      <div class="fail"><h3>写回失败</h3><p>业务对象一个字都不改，提示失败原因</p></div>
+    </div>
+  </section>
+
+  <section class="closing">
+    <h2>一句话概括</h2>
+    <p>数据管道在后台把多个系统的表合成可信的业务对象，有问题的数据集中交给源系统或人来处理；业务对象把「是什么、和谁有关、怎么改」定义清楚，让查询、函数、动作和 AI 问答都站在同一套对象上工作。</p>
+  </section>
+
+</main>
+</body>
+</html>
