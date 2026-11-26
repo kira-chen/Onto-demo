@@ -16,7 +16,7 @@ import { BizError, db } from '../db'
 import { route } from '../router'
 import { inScope } from '../shared/scope'
 import { isBlank, objectsOfType, propsOfType } from '../shared/repo'
-import { createProperty, updateProperty, updateType } from './modeling'
+import { createProperty, isStoredProp, updateProperty, updateType } from './modeling'
 import { createTask, orderedTasks, runTask } from './sync'
 
 function typeOf(id) {
@@ -49,6 +49,14 @@ function rereadTables(typeId, sourceSystemId = null) {
 
 /** 一列：来自哪一列、类型（沿用源表结构，不在平台上改）、是否必填（第一版管道唯一可配的写入规则） */
 function columnView(p) {
+  const lc = p.lookupConfig
+  let lookup = null
+  if (lc != null) {
+    // 外键列：由本对象另一列按对方的叫法对照换成对方编号
+    const from = db.findOne('propertyDef', (x) => x.objectTypeId === p.objectTypeId && x.apiName === String(lc.from_prop))
+    const to = db.findOne('objectTypeDef', (x) => x.apiName === String(lc.to))
+    lookup = { from_field: from?.sourceField ?? String(lc.from_prop), from_name: from?.displayName ?? String(lc.from_prop), to_name: to?.displayName ?? String(lc.to) }
+  }
   return {
     prop_id: p.id,
     api_name: p.apiName,
@@ -56,7 +64,21 @@ function columnView(p) {
     source_field: p.sourceField,
     data_type: p.dataType,
     required: p.isRequired === true,
+    lookup,
   }
+}
+
+/** 按同一行算出、存下来的列（只用数据管道字段的公式）：管道里算好存下来 */
+function formulaColumns(props) {
+  const name = (api) => props.find((x) => x.apiName === api)?.displayName || api
+  return props
+    .filter((p) => p.mode === 'DERIVED' && isStoredProp(p))
+    .map((p) => ({
+      prop_id: p.id,
+      api_name: p.apiName,
+      display_name: p.displayName,
+      formula_text: String(p.deriveFormula).replace(/[A-Za-z_][A-Za-z0-9_]*/g, (w) => name(w)).replace(/\*/g, '×'),
+    }))
 }
 
 function counts(t) {
@@ -113,8 +135,9 @@ export function detail(id) {
       last_run: lastRun(k.id),
     }
   })
-  // 合并结果预览：前 10 个对象，列 = 各表贡献的列
-  const cols = inputs.flatMap((i) => i.columns.map((c) => ({ ...c, collection: i.collection, sys_code: i.system.code })))
+  // 合并结果预览：前 10 个对象，列 = 各表贡献的列 + 按同一行算出的列
+  const formulas = formulaColumns(props)
+  const cols = [...inputs.flatMap((i) => i.columns.map((c) => ({ ...c, collection: i.collection, sys_code: i.system.code }))), ...formulas]
   const rows = objectsOfType(t.id)
     .slice(0, 10)
     .map((o) => ({ ontology_id: o.ontologyId, values: Object.fromEntries(cols.map((c) => [c.api_name, (o.props || {})[c.api_name] ?? null])) }))
@@ -123,6 +146,7 @@ export function detail(id) {
     key: { strategy: t.pkStrategy ?? null, system: t.pkSourceSystemId != null ? sysBrief(t.pkSourceSystemId) : null, field: t.pkSourceField ?? null, prefix: t.pkPrefix ?? null },
     identity: db.clone(t.identityConfig) || {},
     inputs,
+    formulas,
     // 有列来自没接入管道的系统（脏配置）时照实列出，免得页面上「消失」
     orphan_columns: props
       .filter((p) => p.mode === 'MATERIALIZED' && !tasks.some((k) => Number(k.sourceSystemId) === Number(p.sourceSystemId)))

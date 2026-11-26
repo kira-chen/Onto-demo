@@ -133,6 +133,8 @@ export function normalizeActionDecl(decl, typeLookup = (n) => db.findOne('object
   for (const aObj of assignments) {
     const a = asMap(aObj)
     if (!propOf(target, a.prop)) throw new BizError(`${where} 要写的字段在 ${target.apiName} 上不存在: ${a.prop}`)
+    const notWritable = writableProblem(propOf(target, a.prop))
+    if (notWritable) throw new BizError(`${where}：${notWritable}`)
     const sources = ['from_param', 'from_prop', 'value'].filter((k) => k in a)
     if (effType === 'SET_PROPERTY' && 'from_prop' in a) throw new BizError(`${where} 改字段的取值只能是 from_param（取参数）或 value（固定值）`)
     if (sources.length !== 1) throw new BizError(`${where} 字段 ${a.prop} 的取值来源只能写 from_param / from_prop / value 其中一个`)
@@ -305,18 +307,31 @@ async function applyToOne(def, type, ontologyId, inputParams, performedBy, roleC
     const prop = sv(a.prop)
     const pd = db.findOne('propertyDef', (p) => p.objectTypeId === type.id && p.apiName === prop)
     if (!pd) throw new BizError('动作要写的属性不存在: ' + prop)
+    const notWritable = writableProblem(pd)
+    if (notWritable) {
+      r.ok = false
+      r.error = notWritable
+      return r
+    }
     // 取参数，或写固定值（2026-10-21：如「关闭」= 状态写死为已关闭码，只让人填原因）
     const newVal = 'value' in a && !('from_param' in a) ? (a.value === '$today' ? today() : db.clone(a.value)) : db.clone((params || {})[sv(a.from_param)]) ?? null
     before[prop] = db.clone(obj.props[prop]) ?? null
-    obj.props[prop] = newVal
     after[prop] = newVal
     touched.push(pd)
   }
-  // objectRepo.save(obj)：props 已就地修改，ontObject 无 updatedAt 列；推进数据版本让读时缓存作废
-  db.touch()
 
-  // 3. 回写源系统（可配置能力，非常开）：demo 的 mock 源只读，此处内建路径但优雅降级为「仅记录意图」
-  const writeback = writeBack(def, touched, ontologyId, after)
+  // 3. 先回写源系统，成功了才改业务对象（对齐官方 Action 的 writeback：外部失败则本体不变）
+  let writeback
+  try {
+    writeback = writeBackUpdate(type, ontologyId, touched, after)
+  } catch (e) {
+    r.ok = false
+    r.error = '回写源系统失败，业务对象没有改动：' + (e?.message || e)
+    return r
+  }
+  for (const [k, v] of Object.entries(after)) obj.props[k] = v
+  // ontObject 无 updatedAt 列；props 已就地修改，推进数据版本让读时缓存作废
+  db.touch()
 
   // 4. 审计留痕
   const edit = db.insert('ontologyEdit', {
@@ -398,8 +413,16 @@ function createObjectEffect(def, type, obj, effect, params, performedBy, r) {
   }
   const prefix = isBlank(effect.id_prefix) ? (isBlank(target.pkPrefix) ? 'NEW-' : sv(target.pkPrefix)) : sv(effect.id_prefix)
   const ontologyId = mintId(target, prefix)
+  // 先在目标对象的主表里插入一行，成功了才新建业务对象；之后同步读到这一行，按主键对上同一个对象
+  let writeback
+  try {
+    writeback = writeBackInsert(target, ontologyId, props)
+  } catch (e) {
+    r.ok = false
+    r.error = '回写源系统失败，没有新建：' + (e?.message || e)
+    return r
+  }
   db.insert('ontObject', { objectTypeId: target.id, ontologyId, props, syncedAt: null, createdBy: performedBy })
-  const writeback = writeBack(def, [], ontologyId, props)
   const edit = db.insert('ontologyEdit', {
     actionTypeId: def.id,
     actionApiName: def.apiName,
@@ -438,30 +461,115 @@ function today() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+/* ---------- 回写源系统（2026-11-26）：动作改数据，先写回第三方系统，成功了才改业务对象 ---------- */
+
+const idEq = (x, y) => x != null && y != null && Number(x) === Number(y)
+
 /**
- * 回写口径（对齐 fallback 铁律：能力内建、路径存在且可配置，非运行时强制常开）。
- * effect.writeback=true 且目标属性带 writeClass 时启用；demo 的 mock 源只读，故实际写回优雅降级为记录意图。
+ * 动作能改的只有「数据管道」字段（来自源表某一列）：实时获取、自动计算、函数算出都是只读的；
+ * 按叫法对照算出的外键也不能直接改（它跟着源列和对照走）。
+ * @returns 不能改时的提示；能改返回 null
  */
-function writeBack(def, touched, ontologyId, after) {
-  const wb = {}
-  const enabled = def.effect != null && def.effect.writeback === true
-  const writable = touched.filter((p) => p.writeClass != null && !isBlank(p.writeClass)).map((p) => p.apiName)
-  if (!enabled || !writable.length) {
-    wb.attempted = false
-    wb.detail = enabled
-      ? touched.length
-        ? '无带 writeClass 的可回写属性'
-        : '新建的对象只存在于本体；生产形态下按目标类型的 writeClass 写回源系统'
-      : '该动作未开启回写'
-    return wb
+export function writableProblem(pd) {
+  const name = `「${pd.displayName || pd.apiName}」`
+  if (pd.mode === 'VIRTUAL') return `${name}是实时获取的，只读，不能用动作改`
+  if (pd.mode === 'DERIVED' || pd.mode === 'FUNCTION') return `${name}是算出来的，只读，不能用动作改`
+  if (pd.lookupConfig != null) return `${name}是按叫法对照算出的编号，不能直接改；要改请改它依据的那一列`
+  if (pd.sourceSystemId == null || isBlank(pd.sourceField)) return `${name}没有对应的源表列，改了无法回写源系统`
+  return null
+}
+
+/** 某类对象从某个源系统取数的那张表：{ source, collection, keyField(认人列), task } */
+function tableOf(type, sourceSystemId) {
+  const source = db.get('sourceSystem', sourceSystemId)
+  const task = db.findOne('syncTask', (t) => idEq(t.objectTypeId, type.id) && idEq(t.sourceSystemId, sourceSystemId))
+  const cfg = task?.config || {}
+  if (!source || !cfg.collection) throw new BizError(`「${type.displayName}」在 ${source?.name ?? '该系统'} 没有接入的源表`)
+  if (source.status === 'DISABLED') throw new BizError(`数据来源「${source.name}」已停用`)
+  return { source, collection: sv(cfg.collection), keyField: cfg.record_key_field == null ? null : sv(cfg.record_key_field) }
+}
+
+const isMainOf = (type, sourceSystemId) => type.pkStrategy === 'BORROW' && idEq(type.pkSourceSystemId, sourceSystemId)
+
+/** 源表变更时间列按原有写法写入当前时间（保证增量同步读得到这一行） */
+function stampChange(records, changeField) {
+  if (!changeField) return null
+  const sample = records.map((r) => r[changeField]).find((v) => v != null && String(v) !== '')
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  const ymd = [d.getFullYear(), p(d.getMonth() + 1), p(d.getDate())]
+  const hms = [p(d.getHours()), p(d.getMinutes()), p(d.getSeconds())]
+  if (sample != null && /^\d{14}$/.test(String(sample))) return ymd.join('') + hms.join('')
+  if (sample != null && /^\d{8}$/.test(String(sample))) return ymd.join('')
+  if (sample != null && String(sample).includes('/')) return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${p(d.getMinutes())}`
+  return `${ymd.join('-')} ${hms.join(':')}`
+}
+
+/** 改字段：按字段来源分到各自的源表，找到这个对象对应的行改掉 */
+function writeBackUpdate(type, ontologyId, touched, after) {
+  const bySystem = new Map()
+  for (const pd of touched) {
+    if (!bySystem.has(pd.sourceSystemId)) bySystem.set(pd.sourceSystemId, [])
+    bySystem.get(pd.sourceSystemId).push(pd)
   }
-  // 生产形态：按 writeClass 调用源系统写接口。demo mock 源只读，故此处不做真实写，仅留痕。
-  wb.attempted = true
-  wb.ok = false
-  wb.props = writable
-  wb.detail = '回写路径已内建并按 writeClass 定向；demo mock 源只读，未实际写回（生产接入源写接口后即闭环）'
-  console.info(`动作 ${def.apiName} 对 ${ontologyId} 的回写意图：属性 ${JSON.stringify(writable)} → 源系统（demo 未实际写）`)
-  return wb
+  const done = []
+  for (const [sysId, pds] of bySystem) {
+    const t = tableOf(type, sysId)
+    const changeField = db.mock.changeField(t.source.code, t.collection)
+    // 这个对象在这张表里是哪几行：主表按主键列；其他表按认人列的值（已认定的叫法）
+    let match
+    if (isMainOf(type, sysId)) {
+      const pk = sv(type.pkSourceField)
+      match = (r) => sv(r[pk] ?? '') === ontologyId
+    } else {
+      const keys = new Set(
+        db.find('entityAlias', (a) => idEq(a.objectTypeId, type.id) && a.ontologyId === ontologyId && a.aliasSystem === t.source.code).map((a) => sv(a.aliasValue))
+      )
+      match = (r) => t.keyField != null && keys.has(sv(r[t.keyField] ?? '').trim())
+    }
+    const rowKey = db.mock.keyField(t.source.code, t.collection)
+    const rows = db.mock.writeRecords(t.source.code, t.collection, (records) => {
+      const hit = records.filter(match)
+      if (!hit.length) throw new BizError(`${t.source.name} 的 ${t.collection} 表里找不到这条数据`)
+      const stamp = stampChange(records, changeField)
+      for (const r of hit) {
+        for (const pd of pds) r[pd.sourceField] = db.clone(after[pd.apiName]) ?? null
+        if (stamp) r[changeField] = stamp
+      }
+      return hit.map((r) => sv(r[rowKey] ?? ''))
+    })
+    done.push({ system: t.source.name, collection: t.collection, rows, fields: pds.map((pd) => pd.sourceField) })
+  }
+  return { attempted: true, ok: true, targets: done, detail: done.map((x) => `已写回 ${x.system} · ${x.collection}（${x.rows.join('、')}）的 ${x.fields.join('、')}`).join('；') }
+}
+
+/** 新建对象：在目标对象的主表里插入一行（主键列 = 新编号，其余按字段对应的列填） */
+function writeBackInsert(target, ontologyId, props) {
+  if (target.pkStrategy !== 'BORROW' || target.pkSourceSystemId == null) throw new BizError(`「${target.displayName}」没有主表，无法写入源系统`)
+  const t = tableOf(target, target.pkSourceSystemId)
+  const row = { [sv(target.pkSourceField)]: ontologyId }
+  const pds = db.find('propertyDef', (p) => idEq(p.objectTypeId, target.id))
+  for (const pd of pds) {
+    if (!(pd.apiName in props)) continue
+    const problem = writableProblem(pd)
+    if (problem) throw new BizError(problem)
+    if (!idEq(pd.sourceSystemId, target.pkSourceSystemId)) throw new BizError(`「${pd.displayName}」来自另一个源系统，新建时写不进主表`)
+    row[pd.sourceField] = db.clone(props[pd.apiName]) ?? null
+  }
+  // 主表上的必填列没填，同步时这一行会被拦下：新建前就挡住
+  for (const pd of pds) {
+    if (pd.isRequired === true && idEq(pd.sourceSystemId, target.pkSourceSystemId) && !isBlank(pd.sourceField)) {
+      const v = row[pd.sourceField]
+      if (v == null || String(v).trim() === '') throw new BizError(`「${pd.displayName}」是必填，没有填`)
+    }
+  }
+  const changeField = db.mock.changeField(t.source.code, t.collection)
+  db.mock.writeRecords(t.source.code, t.collection, (records) => {
+    const stamp = stampChange(records, changeField)
+    if (stamp) row[changeField] = stamp
+    records.push(row)
+  })
+  return { attempted: true, ok: true, targets: [{ system: t.source.name, collection: t.collection, rows: [ontologyId], fields: Object.keys(row) }], detail: `已在 ${t.source.name} · ${t.collection} 新增一行（${ontologyId}）` }
 }
 
 // ---------- 校验 ----------

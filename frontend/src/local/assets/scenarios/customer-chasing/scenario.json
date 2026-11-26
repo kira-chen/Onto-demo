@@ -246,6 +246,18 @@
           "sort_order": 2
         },
         {
+          "api_name": "customer_id",
+          "display_name": "所属客户编号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "oms",
+          "lookup_config": {
+            "from_prop": "cust_code",
+            "to": "Customer",
+            "alias_system": "erp"
+          }
+        },
+        {
           "api_name": "status",
           "display_name": "订单状态",
           "data_type": "ENUM",
@@ -301,9 +313,8 @@
           "to": "Customer",
           "cardinality": "N:1",
           "join_rule": {
-            "from_prop": "cust_code",
-            "via": "alias",
-            "alias_system": "erp"
+            "from_prop": "customer_id",
+            "via": "direct"
           }
         }
       ]

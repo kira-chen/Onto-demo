@@ -7,7 +7,7 @@ import { useMetaStore } from '../stores/meta'
 import { relativeTime, cellText } from '../utils/format'
 
 // 取数方式的通俗叫法（列头小字，仅展示用）
-const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
+const MODE_TEXT = { MATERIALIZED: '数据管道', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
 
 const router = useRouter()
 const meta = useMetaStore()

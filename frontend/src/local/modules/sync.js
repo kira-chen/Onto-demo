@@ -155,6 +155,8 @@ export function runTask(taskId) {
   const c = newCounters()
   try {
     doRun(task, type, source, c)
+    // 这一轮可能新认上了叫法（自动认定），引用它的外键跟着重算
+    refreshLookups()
     run.status = 'SUCCESS'
     // 水位推进到「本轮见到的最大变更时间」；本轮没有新记录时保持原水位不动
     const advanced = c.watermarkTo == null ? null : new Date(c.watermarkTo).toISOString()
@@ -457,7 +459,7 @@ export function applyRecordToObject(type, source, allProps, ontologyId, record) 
   const props = { ...((obj && obj.props) || {}) }
 
   for (const p of allProps) {
-    if (p.mode !== 'MATERIALIZED' || !idEq(source.id, p.sourceSystemId)) {
+    if (p.mode !== 'MATERIALIZED' || !idEq(source.id, p.sourceSystemId) || p.lookupConfig != null) {
       continue
     }
     const raw = p.sourceField == null ? undefined : record[p.sourceField]
@@ -512,12 +514,46 @@ export function applyRecordToObject(type, source, allProps, ontologyId, record) 
     }
   }
 
+  // 外键：按叫法对照把本对象的某一列换成对方的编号（如点检记录的设备名 → 设备编号）
+  for (const p of allProps) {
+    if (p.lookupConfig != null) props[p.apiName] = lookupValue(p, props)
+  }
+
   if (obj) {
     db.update('ontObject', obj.id, { props, syncedAt: now() })
   } else {
     db.insert('ontObject', { objectTypeId: type.id, ontologyId, props, syncedAt: now() })
   }
   return dqCount
+}
+
+/**
+ * 外键字段（2026-11-26，对齐官方「外键 = 对方主键」）：lookup_config = { from_prop, to, alias_system }。
+ * 取本对象 from_prop 的值，到对方类型的叫法对照里查 alias_system 下的这个写法，查到就是对方编号，查不到为空。
+ * 叫法对照会变（自动认上、人工确认、撤销、改归属），所以除了同步时算，对照变了也要重算（refreshLookups）。
+ */
+function lookupValue(p, props) {
+  const cfg = p.lookupConfig || {}
+  const v = props[sv(cfg.from_prop)]
+  if (v == null || String(v).trim() === '') return null
+  const to = db.findOne('objectTypeDef', (t) => t.apiName === sv(cfg.to))
+  if (!to) return null
+  return findAlias(to.id, sv(cfg.alias_system), String(v).trim())?.ontologyId ?? null
+}
+
+/** 叫法对照变了之后，重算全部外键字段；返回改动的对象数 */
+export function refreshLookups() {
+  let changed = 0
+  for (const p of db.find('propertyDef', (x) => x.lookupConfig != null)) {
+    for (const o of objectsOfType(p.objectTypeId)) {
+      const next = lookupValue(p, o.props || {})
+      if ((o.props || {})[p.apiName] !== next) {
+        db.update('ontObject', o.id, { props: { ...(o.props || {}), [p.apiName]: next } })
+        changed++
+      }
+    }
+  }
+  return changed
 }
 
 /** @returns true=新开告警；同一属性+对象+规则+原始值已有 OPEN 告警则不重复 */

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import * as api from '../api'
 import SyncOverview from '../components/SyncOverview.vue'
 import { relativeTime } from '../utils/format'
@@ -64,21 +64,6 @@ const lastRunText = computed(() =>
 const lastSummary = computed(() => syncState.value.lastResult)
 
 
-/** 清空全部水位后整表重拉一次 */
-async function fullResync() {
-  try {
-    await ElMessageBox.confirm(
-      '会把每张源表从头完整读一遍（平时只读有变化的行）。数据按编号覆盖，不会重复；表大时会慢一些。',
-      '整表重拉',
-      { confirmButtonText: '重拉', cancelButtonText: '取消' }
-    )
-  } catch {
-    return
-  }
-  await api.resetSyncWatermark()
-  await runAllNow()
-}
-
 /** 手动触发一次全局同步 */
 async function runAllNow() {
   const result = runOnce('manual')
@@ -130,7 +115,6 @@ onUnmounted(() => {
         <el-button type="primary" :loading="syncState.running" @click="runAllNow">
           {{ syncState.running ? '同步中…' : '立即全部同步' }}
         </el-button>
-        <el-button :disabled="syncState.running" @click="fullResync">整表重拉</el-button>
         <div class="sync-meta">
           <div class="sync-line">
             <el-switch v-model="autoEnabled" size="small" />

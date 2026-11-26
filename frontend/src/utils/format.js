@@ -48,3 +48,6 @@ export function cellText(v) {
 export const MODE_LABEL = { MATERIALIZED: '物化', VIRTUAL: '虚拟', DERIVED: '派生', FUNCTION: '函数' }
 export const MODE_LABEL_LIVE = { MATERIALIZED: '物化', VIRTUAL: '实时', DERIVED: '派生', FUNCTION: '函数' }
 export const MODE_TAG = { MATERIALIZED: 'primary', VIRTUAL: 'success', DERIVED: 'warning', FUNCTION: 'danger' }
+
+/** 公式是否沿关联汇总（count / sum / avg / max / min） */
+export const isLinkAggregate = (formula) => /\b(count|sum|avg|max|min)\s*\(/.test(String(formula || ''))

@@ -176,6 +176,8 @@ async function propertyView(p, obj, forceRefresh, role) {
         v.value = db.clone(stored)
         v.status = 'OK'
         badge.synced_at = obj.syncedAt ?? null
+        // 管道里按同一行算好存下的列（页面上归「数据管道」）
+        badge.stored = true
       } else {
         // 依赖含虚拟 / 函数属性的派生：读取时现算
         try {

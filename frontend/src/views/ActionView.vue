@@ -9,7 +9,7 @@ import { relativeTime } from '../utils/format'
 /**
  * 动作页：动力层里「做」的那一半。
  * 左栏列出场景包声明的动作（按对象类型分组）；右侧展示它的声明（作用对象、参数、前置规则、副作用、参数来源函数）
- * 与最近的执行留痕（对象、前后值、新建的对象、回写意图、发起人）。
+ * 与最近的执行留痕（对象、前后值、新建的对象、回写源系统的结果、发起人）。
  * 动作在对象详情页上对具体对象执行。新建走「用一句话新建」（2026-10-21 AI 试点）；自建的动作可以删除，场景包自带的不能删。
  */
 
@@ -185,7 +185,7 @@ function goObject(type, id) {
                 </ul>
               </template>
               <span v-else class="dim">{{ selected.effect?.type || '无' }}</span>
-              <div class="dim wb">{{ selected.effect?.writeback ? '开启回写：生产形态下按 write_class 写回源系统；demo 的源只读，只记录回写意图' : '不回写源系统' }}</div>
+              <div class="dim wb">执行时先写回源系统，成功了才改业务对象</div>
             </div>
           </div>
         </div>
@@ -212,7 +212,7 @@ function goObject(type, id) {
             <el-table-column label="回写" width="90">
               <template #default="{ row }">
                 <el-tooltip :content="row.writeback?.detail || ''" placement="top">
-                  <el-tag size="small" :type="row.writeback?.attempted ? 'warning' : 'info'" effect="plain">{{ row.writeback?.attempted ? '已记意图' : '未回写' }}</el-tag>
+                  <el-tag size="small" :type="row.writeback?.ok ? 'success' : 'info'" effect="plain">{{ row.writeback?.ok ? '已回写' : '未回写' }}</el-tag>
                 </el-tooltip>
               </template>
             </el-table-column>

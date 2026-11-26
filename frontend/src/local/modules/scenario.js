@@ -153,6 +153,7 @@ function doImport(code, def) {
         functionConfig: p.function_config == null ? null : db.clone(p.function_config),
         resolverConfig: p.resolver_config == null ? null : db.clone(p.resolver_config),
         transformConfig: p.transform_config == null ? null : db.clone(p.transform_config),
+        lookupConfig: p.lookup_config == null ? null : db.clone(p.lookup_config),
         isRequired: p.is_required === true,
         sensitivity: p.sensitivity == null ? 'PUBLIC' : str(p.sensitivity),
         writeClass: str(p.write_class),
@@ -308,6 +309,8 @@ export function reset() {
   db.remove('sharedPropertyType', () => true)
   db.remove('valueType', () => true)
   db.remove('sourceSystem', () => true)
+  // 动作回写过的源数据（2026-11-26）一并回到出厂数据
+  for (const s of db.scenarios.list()) db.scenarios.resetRecords(s.code)
   return {
     message:
       '已清空全部数据（业务对象、数据来源、同步来的数据、叫法登记、处理记录），回到初始状态。装入场景后数据来源会重新登记。',
@@ -378,6 +381,8 @@ export function uninstall(code) {
 
   // 自动化规则（连同它们生成的待办与运行记录）先清：规则引用本包的对象与动作
   removed.automations = removeRulesOfScenario(code)
+  // 动作回写过的源数据（2026-11-26）回到出厂数据，再装入时从干净的源表开始
+  db.scenarios.resetRecords(code)
 
   for (const ot of asList(def.object_types)) {
     const t = db.findOne('objectTypeDef', (x) => x.apiName === str(ot?.api_name))

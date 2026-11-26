@@ -736,6 +736,18 @@
           "source_field": "EquipDesc"
         },
         {
+          "api_name": "equipment_id",
+          "display_name": "所属设备编号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "dcs",
+          "lookup_config": {
+            "from_prop": "equip_desc",
+            "to": "Equipment",
+            "alias_system": "dcs"
+          }
+        },
+        {
           "api_name": "param_type",
           "display_name": "测点类型",
           "data_type": "ENUM",
@@ -843,9 +855,8 @@
           "to": "Equipment",
           "cardinality": "N:1",
           "join_rule": {
-            "from_prop": "equip_desc",
-            "via": "alias",
-            "alias_system": "dcs"
+            "from_prop": "equipment_id",
+            "via": "direct"
           }
         }
       ]
@@ -875,6 +886,18 @@
           "source_system": "insp",
           "source_field": "deviceName",
           "is_required": true
+        },
+        {
+          "api_name": "equipment_id",
+          "display_name": "所属设备编号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "insp",
+          "lookup_config": {
+            "from_prop": "device_name",
+            "to": "Equipment",
+            "alias_system": "insp"
+          }
         },
         {
           "api_name": "check_item",
@@ -940,9 +963,8 @@
           "to": "Equipment",
           "cardinality": "N:1",
           "join_rule": {
-            "from_prop": "device_name",
-            "via": "alias",
-            "alias_system": "insp"
+            "from_prop": "equipment_id",
+            "via": "direct"
           }
         }
       ]
@@ -971,6 +993,18 @@
           "mode": "MATERIALIZED",
           "source_system": "ptw",
           "source_field": "device_code"
+        },
+        {
+          "api_name": "equipment_id",
+          "display_name": "作业设备编号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "ptw",
+          "lookup_config": {
+            "from_prop": "device_code",
+            "to": "Equipment",
+            "alias_system": "tagno"
+          }
         },
         {
           "api_name": "area_code",
@@ -1038,9 +1072,8 @@
           "to": "Equipment",
           "cardinality": "N:1",
           "join_rule": {
-            "from_prop": "device_code",
-            "via": "alias",
-            "alias_system": "tagno"
+            "from_prop": "equipment_id",
+            "via": "direct"
           }
         },
         {

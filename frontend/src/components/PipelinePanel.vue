@@ -313,13 +313,26 @@ function cell(v) {
           <div class="cols-table">{{ tableTitle(i.system.code, i.collection) }}</div>
           <div class="cols">
             <span v-if="i.main" class="col-chip pk-chip" title="主表的这一列是对象编号"><code>{{ pl.key.field }}</code> → 编号 <span class="pk-tag">主键</span></span>
-            <span v-for="c in i.columns" :key="c.prop_id" class="col-chip clickable" title="点开设置写入规则" @click="openRule(i, c)">
-              <code>{{ c.source_field }}</code> → {{ c.display_name }}
-              <span v-if="ruleSummary(c)" class="rule-sum">{{ ruleSummary(c) }}</span>
-              <a href="#" class="x" title="不取这一列" @click.prevent.stop="removeColumn(c)">×</a>
-            </span>
+            <template v-for="c in i.columns" :key="c.prop_id">
+              <!-- 外键列：由另一列按对方的叫法对照换成对方编号 -->
+              <span v-if="c.lookup" class="col-chip">
+                <code>{{ c.lookup.from_field }}</code> → {{ c.display_name }}
+                <span class="rule-sum">按叫法对照换成{{ c.lookup.to_name }}编号</span>
+              </span>
+              <span v-else class="col-chip clickable" title="点开设置写入规则" @click="openRule(i, c)">
+                <code>{{ c.source_field }}</code> → {{ c.display_name }}
+                <span v-if="ruleSummary(c)" class="rule-sum">{{ ruleSummary(c) }}</span>
+                <a href="#" class="x" title="不取这一列" @click.prevent.stop="removeColumn(c)">×</a>
+              </span>
+            </template>
             <span v-if="!i.columns.length" class="dim">不取列，只用来认人</span>
             <a href="#" class="link small" @click.prevent="openColumn(i)">+ 取一列</a>
+          </div>
+        </div>
+        <div v-if="pl.formulas?.length" class="cols-row">
+          <div class="cols-table">算出的列</div>
+          <div class="cols">
+            <span v-for="f in pl.formulas" :key="f.prop_id" class="col-chip">{{ f.display_name }} = {{ f.formula_text }}</span>
           </div>
         </div>
         <div v-if="pl.orphan_columns.length" class="dim small">另有 {{ pl.orphan_columns.length }} 个字段的来源系统没有接入管道：{{ pl.orphan_columns.map((c) => c.display_name).join('、') }}</div>
@@ -395,7 +408,9 @@ function cell(v) {
                 </th>
                 <th v-for="c in pl.preview.columns" :key="c.api_name">
                   <div>{{ c.display_name }}</div>
-                  <div class="th-src">{{ tableTitle(c.sys_code, c.collection) }} · {{ c.source_field }}</div>
+                  <div v-if="c.formula_text" class="th-src">= {{ c.formula_text }}</div>
+                  <div v-else-if="c.lookup" class="th-src">{{ c.lookup.from_name }} · 按叫法对照</div>
+                  <div v-else class="th-src">{{ tableTitle(c.sys_code, c.collection) }} · {{ c.source_field }}</div>
                 </th>
               </tr>
             </thead>

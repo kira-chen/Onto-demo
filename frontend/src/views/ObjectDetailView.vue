@@ -8,7 +8,9 @@ import ActionApplyDialog from '../components/ActionApplyDialog.vue'
 import { relativeTime, cellText, MODE_TAG } from '../utils/format'
 
 // 取数方式的通俗叫法（仅展示用）
-const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
+const MODE_TEXT = { MATERIALIZED: '数据管道', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
+/** 管道里按同一行算好存下的公式列，归「数据管道」 */
+const modeKind = (p) => ((p.badge?.mode || p.mode) === 'DERIVED' && p.badge?.stored ? 'MATERIALIZED' : p.badge?.mode || p.mode)
 
 
 const route = useRoute()
@@ -227,8 +229,8 @@ async function openAgentView() {
 
           <div class="prop-badges">
             <span v-if="p.badge?.source_name" class="badge-src">{{ p.badge.source_name }}</span>
-            <el-tag size="small" :type="MODE_TAG[p.badge?.mode || p.mode] || 'info'">
-              {{ MODE_TEXT[p.badge?.mode || p.mode] || p.mode }}
+            <el-tag size="small" :type="MODE_TAG[modeKind(p)] || 'info'">
+              {{ MODE_TEXT[modeKind(p)] || p.mode }}
             </el-tag>
             <span class="badge-time">{{ badgeTime(p) }}</span>
             <el-tag v-if="p.badge?.mode === 'VIRTUAL' && p.badge?.cache_hit" size="small" type="info" effect="plain">缓存</el-tag>
@@ -270,7 +272,7 @@ async function openAgentView() {
 
       <!-- 动作区 -->
       <template v-if="objectActions.length || edits.length">
-        <div class="section-title">可以对它做什么（动作层：前置校验 → 改数据或新建对象 → 留痕 → 回写意图）</div>
+        <div class="section-title">可以对它做什么（动作层：前置校验 → 回写源系统 → 改数据或新建对象 → 留痕）</div>
         <div class="fn-area">
           <div v-for="a in objectActions" :key="a.api_name" class="fn-card">
             <div class="fn-head">

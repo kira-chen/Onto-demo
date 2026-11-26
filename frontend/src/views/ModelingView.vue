@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
-import { MODE_TAG, pascalSuggest } from '../utils/format'
+import { MODE_TAG, isLinkAggregate, pascalSuggest } from '../utils/format'
 import PropertyDialog from '../components/PropertyDialog.vue'
 
 // 取数方式 / 状态的通俗叫法（仅展示用）
@@ -110,9 +110,14 @@ async function loadDetail() {
 /** 「数据从哪来」的大白话 */
 function sourceSummary(p) {
   const src = p.sourceSystemId ? sourceMap.value[p.sourceSystemId]?.name || '来源系统' : ''
+  if (p.mode === 'MATERIALIZED' && p.lookupConfig) {
+    const to = types.value.find((t) => t.apiName === p.lookupConfig.to)?.displayName || p.lookupConfig.to
+    return `由「${propName(p.lookupConfig.from_prop)}」按叫法对照换成${to}编号`
+  }
   if (p.mode === 'MATERIALIZED') return ''
   if (p.mode === 'VIRTUAL') return `${src || '来源系统'} · 查看时实时取`
-  if (p.mode === 'DERIVED') return '由其他字段计算'
+  if (p.mode === 'DERIVED' && isLinkAggregate(p.deriveFormula)) return '沿关联汇总，查看时现算'
+  if (p.mode === 'DERIVED') return '= ' + String(p.deriveFormula || '').replace(/[A-Za-z_][A-Za-z0-9_]*/g, (w) => propName(w)).replace(/\*/g, '×') + (isStored(p) ? '' : '（查看时现算）')
   if (p.mode === 'FUNCTION') return `函数「${fnNames.value[p.functionConfig?.function] || p.functionConfig?.function || ''}」算出`
   return '—'
 }
@@ -140,6 +145,19 @@ const inNames = computed(() => [
 ])
 
 const propName = (api) => properties.value.find((p) => p.apiName === api)?.displayName || api
+/** 存下来的字段：管道的列，或只用这些字段按同一行算出的公式（与数据层 isStoredProp 同口径） */
+function isStored(p, seen = new Set()) {
+  if (p.mode === 'MATERIALIZED') return true
+  if (p.mode !== 'DERIVED' || !p.deriveFormula || isLinkAggregate(p.deriveFormula) || seen.has(p.apiName)) return false
+  seen.add(p.apiName)
+  const deps = String(p.deriveFormula).match(/[A-Za-z_][A-Za-z0-9_]*/g) || []
+  return deps.every((d) => {
+    const q = properties.value.find((x) => x.apiName === d)
+    return q != null && isStored(q, seen)
+  })
+}
+/** 页面上字段归哪一类：存下来的公式归「数据管道」 */
+const modeKind = (p) => (p.mode === 'DERIVED' && isStored(p) ? 'MATERIALIZED' : p.mode)
 
 function openPropDialog(p) {
   editingProperty.value = p || null
@@ -317,7 +335,7 @@ async function saveWizard() {
                 {{ row.pkText }}
               </template>
               <template v-else>
-                <el-tag size="small" :type="MODE_TAG[row.mode] || 'info'" class="mode-tag">{{ MODE_TEXT[row.mode] || row.mode }}</el-tag>
+                <el-tag size="small" :type="MODE_TAG[modeKind(row)] || 'info'" class="mode-tag">{{ MODE_TEXT[modeKind(row)] || row.mode }}</el-tag>
                 {{ sourceSummary(row) }}
               </template>
             </template>

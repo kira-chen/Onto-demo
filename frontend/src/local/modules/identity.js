@@ -4,7 +4,7 @@
 import { BizError, db, now } from '../db'
 import { route } from '../router'
 import { inScope } from '../shared/scope'
-import { applyRecordToObject, mint, reconcileObject, resetWatermark, runTask } from './sync'
+import { applyRecordToObject, mint, reconcileObject, refreshLookups, resetWatermark, runTask } from './sync'
 import { javaString } from '../shared/valueNormalizer'
 import * as NameSimilarity from '../shared/nameSimilarity'
 import { aliasSystemName } from '../shared/repo'
@@ -231,7 +231,15 @@ export function searchObjectsForCandidate(candidateId, keyword, limit = 20) {
  * @param createNew 可选：系统里确实没有这个对象 —— 以这条外部记录新建一个对象（编号自动生成），
  *                  不再只能驳回丢弃。与 targetOntologyId 互斥。
  */
-export function decide(candidateId, accept, targetOntologyId, decidedBy, createNew = false) {
+/** 叫法对照变了（确认、撤销、改归属、手工登记）之后，引用它的外键字段跟着重算 */
+const thenRefresh = (fn) => (...args) => {
+  const out = fn(...args)
+  refreshLookups()
+  return out
+}
+
+export const decide = thenRefresh(decideInner)
+function decideInner(candidateId, accept, targetOntologyId, decidedBy, createNew = false) {
   const c = db.mustGet('aliasCandidate', candidateId, '候选不存在: ' + candidateId)
   if (c.status !== 'PENDING') {
     throw new BizError('候选已裁决过: ' + c.status)
@@ -326,7 +334,8 @@ function createFromCandidate(c, type, decidedBy) {
  * 在读取时按台账解析，因此立即跟随到新对象；该源记录下次被同步时写入新对象。
  * 系统自动识别（AUTO:）的对应关系由规则产生，不在这里改。
  */
-export function reassignAlias(aliasId, targetOntologyId, user) {
+export const reassignAlias = thenRefresh(reassignAliasInner)
+function reassignAliasInner(aliasId, targetOntologyId, user) {
   const a = db.mustGet('entityAlias', aliasId, '叫法不存在: ' + aliasId)
   if (!isManualAlias(a)) {
     throw new BizError('这条对应关系是系统按规则自动识别的，不能手工改归属')
@@ -385,7 +394,8 @@ export function ledger(objectTypeId, manualOnly = false) {
   return result
 }
 
-export function addAlias(objectTypeId, ontologyId, aliasSystem, aliasValue, user) {
+export const addAlias = thenRefresh(addAliasInner)
+function addAliasInner(objectTypeId, ontologyId, aliasSystem, aliasValue, user) {
   if (!findObject(objectTypeId, ontologyId)) {
     throw new BizError('对象不存在: ' + ontologyId)
   }
@@ -410,6 +420,7 @@ export function addAlias(objectTypeId, ontologyId, aliasSystem, aliasValue, user
 /** deleteById：不存在时静默 */
 export function removeAlias(aliasId) {
   db.remove('entityAlias', aliasId)
+  refreshLookups()
 }
 
 /** 顶部统计条：已归户 / 待确认 / 多源覆盖率 */

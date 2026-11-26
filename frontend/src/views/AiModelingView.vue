@@ -29,7 +29,7 @@ const modelReplaced = computed(() => current.value?.scenarioModelReplaced === tr
 const scenarioName = computed(() => scenario.value?.name || current.value?.fromScenarioName || scenarioCode.value)
 
 const DATA_TYPES = ['STRING', 'INT', 'DECIMAL', 'MONEY', 'DATE', 'BOOL', 'ENUM']
-const MODE_TEXT = { MATERIALIZED: '定时同步', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
+const MODE_TEXT = { MATERIALIZED: '数据管道', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
 const PROVIDER_TEXT = { iflytek: '讯飞', openai: 'OpenAI', anthropic: 'Claude' }
 
 // ---------- AI 接入状态 ----------

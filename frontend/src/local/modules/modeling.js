@@ -37,6 +37,7 @@ const PROPERTY_FIELDS = {
   deriveFormula: 'str',
   functionConfig: 'json',
   transformConfig: 'json',
+  lookupConfig: 'json',
   freshnessSlaS: 'int',
   forceRefreshOnAction: 'bool',
   writeClass: 'str',
@@ -336,7 +337,13 @@ export function validate(t) {
     const label = `字段「${jstr(p.displayName)}」`
     switch (p.mode == null ? '' : p.mode) {
       case 'MATERIALIZED':
-        if (p.sourceSystemId == null || isBlank(p.sourceField)) {
+        if (p.lookupConfig != null) {
+          // 外键字段：由本对象另一列按对方的叫法对照换成对方编号
+          const lc = p.lookupConfig
+          if (!propNames.has(jstr(lc.from_prop))) problems.push(label + '按哪一列换编号没配好：' + jstr(lc.from_prop) + ' 不是本对象的字段')
+          if (!db.findOne('objectTypeDef', (x) => x.apiName === jstr(lc.to))) problems.push(label + '要换成编号的对方对象不存在：' + jstr(lc.to))
+          if (isBlank(lc.alias_system)) problems.push(label + '没写按哪个系统的叫法对照来换')
+        } else if (p.sourceSystemId == null || isBlank(p.sourceField)) {
           problems.push(label + '选了定时同步，但还没配数据来自哪个系统的哪个字段')
         }
         break
@@ -403,6 +410,11 @@ export function validate(t) {
               if (need != null && !otherProps.has(need)) {
                 problems.push(`${label}的计算公式里「${a.link}」没有字段: ${need}`)
               }
+            }
+            // 沿关联汇总只能汇总对方存下来的字段（数据管道的列）：对方也是汇总、实时或函数算出的字段不存，汇总不了
+            const target = a.prop == null ? null : db.findOne('propertyDef', (x) => x.objectTypeId === otherId && x.apiName === a.prop)
+            if (target && !isStoredProp(target)) {
+              problems.push(`${label}的计算公式汇总了「${target.displayName || a.prop}」，它不是数据管道存下来的字段，汇总不了`)
             }
           }
           for (const dep of dependencies(p.deriveFormula)) {
@@ -482,6 +494,25 @@ export function validate(t) {
     }
   }
   return problems
+}
+
+/**
+ * 存下来的字段：数据管道的列（含外键），以及只用这些字段、按同一行算出的公式（管道里算好存下）。
+ * 沿关联汇总的、用到实时获取或函数算出字段的公式，查看时现算，不存；实时获取、函数算出本身也不存。
+ */
+export function isStoredProp(p, seen = new Set()) {
+  if (p.mode === 'MATERIALIZED') return true
+  if (p.mode !== 'DERIVED' || p.deriveFormula == null || seen.has(p.id)) return false
+  seen.add(p.id)
+  try {
+    if (aggregates(p.deriveFormula).length) return false
+  } catch {
+    return false
+  }
+  return dependencies(p.deriveFormula).every((dep) => {
+    const d = db.findOne('propertyDef', (x) => x.objectTypeId === p.objectTypeId && x.apiName === dep)
+    return d != null && isStoredProp(d, seen)
+  })
 }
 
 /**

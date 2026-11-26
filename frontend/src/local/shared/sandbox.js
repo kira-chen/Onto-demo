@@ -19,6 +19,8 @@ export function sandboxBusy() {
  */
 export async function withTransaction(fn) {
   const snapshot = TABLES.map((t) => [t, db.clone(db.all(t))])
+  // 动作会回写源表（2026-11-26）：源数据的本机修改一起快照，失败时一起还原
+  const sources = db.scenarios.snapshotOverrides()
   busy++
   try {
     return await fn()
@@ -27,6 +29,7 @@ export async function withTransaction(fn) {
       const live = db.all(t)
       live.splice(0, live.length, ...rows)
     }
+    db.scenarios.restoreOverrides(sources)
     db.touch()
     throw e
   } finally {
@@ -36,6 +39,7 @@ export async function withTransaction(fn) {
 
 export async function withSandbox(fn) {
   const snapshot = TABLES.map((t) => [t, db.clone(db.all(t))])
+  const sources = db.scenarios.snapshotOverrides()
   busy++
   try {
     return await fn()
@@ -44,6 +48,7 @@ export async function withSandbox(fn) {
       const live = db.all(t)
       live.splice(0, live.length, ...rows)
     }
+    db.scenarios.restoreOverrides(sources)
     busy--
     db.touch()
   }

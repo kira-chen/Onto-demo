@@ -335,6 +335,15 @@ export const db = {
       dirty = true
       db.scenarios.rebuildMock()
     },
+    /** 源数据本机修改的快照 / 还原（沙箱试跑与情景模拟用：动作会回写源表，试完要连源数据一起还原） */
+    snapshotOverrides() {
+      return clone(state.overrides)
+    },
+    restoreOverrides(snap) {
+      state.overrides = clone(snap) || {}
+      dirty = true
+      db.scenarios.rebuildMock()
+    },
     /** 丢弃对该场景包的全部本机修改，回到出厂数据 */
     resetRecords(code) {
       if (state.overrides[code]) {
@@ -383,6 +392,18 @@ export const db = {
       const keyField = db.mock.keyField(sys, collection)
       if (!keyField) return undefined
       return db.mock.records(sys, collection).find((r) => String(r[keyField]) === String(id))
+    },
+    /**
+     * 改写某张源表（动作回写用）：mutate 拿到这张表当前记录的副本，就地改；改完作为本机修改保存并立即生效。
+     * 表归属哪个场景包按 codeOfCollection 判定（导入的优先于内置的）。
+     */
+    writeRecords(sys, collection, mutate) {
+      const code = db.scenarios.codeOfCollection(sys, collection)
+      if (!code) throw new BizError(`源表 ${sys}/${collection} 不属于任何场景包，无法写入`)
+      const records = clone(db.scenarios.recordsOf(code, sys, collection))
+      const out = mutate(records)
+      db.scenarios.setRecords(code, sys, collection, records)
+      return out
     },
     /** 全部记录的字段并集 */
     fields(sys, collection) {
