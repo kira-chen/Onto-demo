@@ -218,7 +218,7 @@ async function resetModelIt() {
           <span class="panel-title">业务对象<span class="panel-sub">{{ scenario?.model_override ? '（AI 建模启用的模型）' : '（场景包自带的模型）' }}</span></span>
           <!-- 还没有业务对象时用 AI 建模生成；有了之后只留查看入口 -->
           <el-button v-if="scenario && !objectTypes.length" size="small" type="primary" @click="router.push(`/scenarios/${code}/ai-modeling`)">AI 建模</el-button>
-          <router-link v-else-if="imported" :to="`/scenarios/${code}/objects`" class="more">查看业务对象 →</router-link>
+          <router-link v-else-if="imported" to="/business-objects" class="more">查看业务对象 →</router-link>
         </div>
         <div v-if="scenario && !objectTypes.length" class="empty-obj">还没有业务对象，点「AI 建模」用这个场景包的源数据生成。</div>
         <div class="objects">

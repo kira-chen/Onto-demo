@@ -396,7 +396,7 @@ async function publish() {
     )
       .then(() => router.push('/modeling'))
       .catch((action) => {
-        if (action === 'cancel') router.push('/sync')
+        if (action === 'cancel') router.push('/sync-overview')
       })
   } catch (e) {
     /* 拦截器已提示（message 会说明缺什么） */

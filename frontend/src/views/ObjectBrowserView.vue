@@ -213,7 +213,7 @@ function onSortChange({ prop, order }) {
         >
           <template #default>
             {{ searchResult.hint || '登记过的编号、简称、别名才搜得到。' }}
-            系统认不准的叫法会进<router-link :to="{ path: '/sync', query: { tab: 'resolve' } }">数据管道 · 待确认解析结果</router-link>，认过一次以后就能直接搜到。
+            系统认不准的叫法会进<router-link :to="{ path: '/data-issues', query: { tab: 'resolve' } }">数据问题 · 待确认解析结果</router-link>，认过一次以后就能直接搜到。
           </template>
         </el-alert>
       </div>
@@ -265,7 +265,7 @@ function onSortChange({ prop, order }) {
         </el-table-column>
       </el-table>
       <div v-if="!tableLoading && !rows.length" class="empty-hint">
-        还没有数据——到<router-link to="/sync">数据管道</router-link>点「立即全部同步」抓一批过来
+        还没有数据——到<router-link to="/sync-overview">同步概览</router-link>点「立即全部同步」抓一批过来
       </div>
     </el-card>
 

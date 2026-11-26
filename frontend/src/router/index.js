@@ -8,17 +8,36 @@ const routes = [
     component: () => import('../views/ScenarioListView.vue'),
     meta: { portal: true, title: '选择场景包' },
   },
-  { path: '/sources', redirect: '/sync' },
-  // 业务对象 2026-11-24 起收进「场景信息」，旧地址转到当前场景包下（保留查询参数，如定位到某个字段）
+  { path: '/sources', redirect: '/sync-overview' },
+  // 2026-11-26 语义数据改为：对象查询 / 业务对象（含数据管道）/ 同步概览 / 数据问题；旧地址转到新页面（保留查询参数）
+  { path: '/modeling', redirect: (to) => ({ path: '/business-objects', query: to.query }) },
+  { path: '/scenarios/:code/objects', redirect: (to) => ({ path: '/business-objects', query: to.query }) },
+  { path: '/identity', redirect: { path: '/data-issues', query: { tab: 'resolve' } } },
   {
-    path: '/modeling',
+    path: '/sync',
     redirect: (to) => {
-      const code = readCurrentScenario()
-      return code ? { path: `/scenarios/${code}/objects`, query: to.query } : '/'
+      const { tab, ...rest } = to.query
+      if (tab === 'overview') return { path: '/sync-overview' }
+      if (tab === 'quality' || tab === 'issues') return { path: '/data-issues', query: { ...rest, tab: 'quality' } }
+      if (tab === 'resolve' || tab === 'identity' || tab === 'pending') return { path: '/data-issues', query: { ...rest, tab: 'resolve' } }
+      return { path: '/business-objects', query: { ...rest, tab: 'pipeline' } }
     },
   },
-  // 身份合并 2026-11-24 收进「数据管道 · 认人」页签（管道第 ③ 步认不出的行在那里处理），旧地址转过去
-  { path: '/identity', redirect: { path: '/sync', query: { tab: 'resolve' } } },
+  {
+    path: '/business-objects',
+    component: () => import('../views/BusinessObjectView.vue'),
+    meta: { title: '业务对象', subtitle: '每类业务对象的字段、关联，以及数据从哪几张表来' },
+  },
+  {
+    path: '/sync-overview',
+    component: () => import('../views/SyncOverviewView.vue'),
+    meta: { title: '同步概览', subtitle: '各业务对象的数据同步情况' },
+  },
+  {
+    path: '/data-issues',
+    component: () => import('../views/DataIssuesView.vue'),
+    meta: { title: '数据问题', subtitle: '需要确认的解析结果和数据质量问题' },
+  },
   {
     path: '/objects',
     component: () => import('../views/ObjectBrowserView.vue'),
@@ -31,11 +50,6 @@ const routes = [
   },
   // AI 建模是场景包的一个功能（2026-10-20），不再单独占一级菜单；旧地址回到场景包列表
   { path: '/ai-modeling', redirect: '/scenarios' },
-  {
-    path: '/sync',
-    component: () => import('../views/SyncMonitorView.vue'),
-    meta: { title: '数据管道', subtitle: '各业务系统的源表怎么合成一行一个业务对象：输入表 → 取列与清洗 → 认人 → 合并结果' },
-  },
   {
     path: '/functions',
     component: () => import('../views/FunctionView.vue'),
@@ -72,12 +86,6 @@ const routes = [
     path: '/scenarios/:code',
     component: () => import('../views/ScenarioInfoView.vue'),
     meta: { title: '场景信息', subtitle: '这个场景包的基本信息：简介、包含哪些来源系统、源表和业务对象；装入与 AI 建模都在这里' },
-  },
-  {
-    path: '/scenarios/:code/objects',
-    component: () => import('../views/ObjectTypesView.vue'),
-    props: true,
-    meta: { title: '业务对象', subtitle: '定义系统里有哪些业务对象、每个对象有哪些字段、字段的数据从哪来' },
   },
   {
     path: '/scenarios/:code/sources',
