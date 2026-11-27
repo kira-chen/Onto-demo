@@ -203,16 +203,16 @@ async function openAgentView() {
             </template>
             <template v-else-if="p.status === 'UNAVAILABLE'">
               <span class="value unavailable-text">暂时取不到</span>
-              <el-tooltip :content="p.error || '来源系统连不上'">
+              <el-tooltip :content="p.error || '源系统连不上'">
                 <span class="warn-icon">⚠</span>
               </el-tooltip>
             </template>
             <template v-else>
               <span class="value">{{ cellText(p.value) }}</span>
-              <el-tooltip v-if="p.status === 'UNKNOWN_CODE'" :content="`这个代码还没翻译（来源系统里存的是「${p.raw_value}」），已记为错误数据`">
+              <el-tooltip v-if="p.status === 'UNKNOWN_CODE'" :content="`这个代码还没翻译（源系统里存的是「${p.raw_value}」），已记入「数据质量检查」`">
                 <span class="warn-icon">⚠</span>
               </el-tooltip>
-              <el-tooltip v-if="p.status === 'DEGRADED'" :content="p.error || '来源系统连不上，这是最后一次取到的值'">
+              <el-tooltip v-if="p.status === 'DEGRADED'" :content="p.error || '源系统连不上，这是最后一次取到的值'">
                 <el-tag size="small" type="warning" effect="dark" class="degraded-tag">连不上，显示最后取到的值</el-tag>
               </el-tooltip>
             </template>
@@ -225,7 +225,7 @@ async function openAgentView() {
             <el-tag v-if="p.badge?.mode === 'VIRTUAL' && p.badge?.cache_hit" size="small" type="info" effect="plain">缓存</el-tag>
           </div>
           <div v-if="p.badge?.mode === 'DERIVED' && p.badge?.formula" class="prop-formula">
-            <code>= {{ p.badge.formula }}</code>
+            <span>= {{ p.badge.formula_text || p.badge.formula }}</span>
           </div>
           <div v-if="p.badge?.mode === 'FUNCTION' && p.badge?.function" class="prop-formula">
             <el-tooltip :content="p.badge.summary || ''" :disabled="!p.badge.summary" placement="top">

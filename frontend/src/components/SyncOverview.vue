@@ -19,26 +19,26 @@ const emit = defineEmits(['open-pending'])
         <div class="stat-title">{{ s.display_name }}</div>
         <div class="stat-nums">
           <div class="stat-item">
-            <div class="stat-value">{{ s.objects }}</div>
+            <div class="stat-num">{{ s.objects }}</div>
             <div class="stat-label">个对象</div>
           </div>
           <div class="stat-item">
-            <div class="stat-value">{{ s.aliases }}</div>
+            <div class="stat-num">{{ s.aliases }}</div>
             <div class="stat-label">各系统里的叫法</div>
           </div>
           <div class="stat-item">
             <a
               v-if="pendingByType[s.object_type]"
               href="#"
-              class="stat-value pending"
+              class="stat-num"
               @click.prevent="emit('open-pending', s.object_type)"
             >{{ pendingByType[s.object_type] }}</a>
-            <div v-else class="stat-value">0</div>
+            <div v-else class="stat-num">0</div>
             <div class="stat-label">条待确认</div>
           </div>
         </div>
       </div>
-      <el-empty v-if="!loading && !stats.length" description="还没有业务对象" :image-size="48" />
+      <div v-if="!loading && !stats.length" class="empty-hint">还没有业务对象</div>
     </div>
   </div>
 </template>
@@ -66,20 +66,7 @@ const emit = defineEmits(['open-pending'])
   display: flex;
   gap: 22px;
 }
-.stat-value {
-  display: block;
-  font-size: 20px;
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-  text-decoration: none;
-}
-a.stat-value.pending {
-  color: var(--c-warning);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.stat-label {
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-}
+
+
+
 </style>

@@ -1,8 +1,9 @@
 <script setup>
+import BackLink from './common/BackLink.vue'
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as api from '../api'
-import { cellText } from '../utils/format'
+import { cellText, pct } from '../utils/format'
 
 /**
  * 待确认解析结果 · 逐条确认（2026-11-25 重做）：一页从上到下读完一条——
@@ -36,7 +37,6 @@ const objName = computed(() => c.value?.object_type?.display_name || '对象')
 const probeField = computed(() => c.value?.evidence?.match_field || null)
 const probeValue = computed(() => c.value?.evidence?.record_value ?? c.value?.alias_value)
 const probeLabel = computed(() => (probeField.value ? props.ctx.fieldLabel(c.value, probeField.value) || probeField.value : '名称'))
-const pct = (s) => (s == null ? null : Math.round(Number(s) * 100))
 
 /* ---------------- 自动规则逐条结果 ---------------- */
 const ruleResults = computed(() => {
@@ -160,7 +160,7 @@ const goNext = () => cursor.value < queue.value.length - 1 && cursor.value++
 <template>
   <div class="review">
     <div class="topbar">
-      <el-button size="small" text @click="emit('back')">← 返回列表</el-button>
+      <BackLink label="返回列表" @click="emit('back')" />
       <span v-if="c" class="pos">第 {{ cursor + 1 }} / {{ queue.length }} 条</span>
       <span class="grow"></span>
       <template v-if="c">
@@ -170,7 +170,7 @@ const goNext = () => cursor.value < queue.value.length - 1 && cursor.value++
     </div>
 
     <el-empty v-if="!c" description="都确认完了">
-      <el-button @click="emit('back')">返回列表</el-button>
+      <BackLink label="返回列表" @click="emit('back')" />
     </el-empty>
 
     <template v-else>

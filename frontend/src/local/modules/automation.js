@@ -59,7 +59,7 @@ export function normalizeRule(decl, typeLookup = defaultTypeLookup) {
   const trigType = isBlank(trig.type) ? null : String(trig.type)
   if (!TRIGGERS[trigType]) throw new BizError(`${where} 的 trigger.type 只能是 ${Object.keys(TRIGGERS).join(' / ')}`)
   const type = isBlank(trig.object_type) ? null : typeLookup(String(trig.object_type))
-  if (!type) throw new BizError(`${where} 的触发对象类型不存在: ${trig.object_type}`)
+  if (!type) throw new BizError(`${where} 的触发业务对象不存在: ${trig.object_type}`)
   const properties = asList(trig.properties).map(String)
   if (trigType === 'PROPERTY_CHANGED' && !properties.length) throw new BizError(`${where} 是「字段变化」触发，须在 trigger.properties 里列出盯哪些字段`)
   for (const p of properties) checkProp(type, p, where)
@@ -220,6 +220,8 @@ function normalizeWhen(cObj, scope, where) {
     checkPath(String(c.ref), scope, where)
     out.ref = String(c.ref)
   } else if ('value' in c) out.value = db.clone(c.value)
+  // 条件在页面上的中文名（如函数结果里的「建议」），可省
+  if (!isBlank(c.label)) out.label = String(c.label)
   return out
 }
 
@@ -416,7 +418,7 @@ async function fire(rule, type, obj, read, res) {
     const rel = relatedObjects(type, obj, rule.subject.link)
     subjectType = rel.type
     subjectObj = rel.objects[0]
-    if (!subjectObj) throw new BizError(`沿关系 ${rule.subject.link} 找不到处理对象（可能还没归户）`)
+    if (!subjectObj) throw new BizError(`找不到关联的处理对象（可能这条记录还没认出属于谁）`)
   }
   const ctx = { trigger: { type, obj }, subject: { type: subjectType, obj: subjectObj }, fn: {}, read }
   const evidence = []
@@ -771,7 +773,7 @@ export function ruleView(r) {
     effects: asList(r.effects).map((e) => {
       const v = db.clone(e)
       if (e.title) v.title_display = templateLabel(e.title, r)
-      if (e.when?.length) v.when = e.when.map((w) => ({ ...db.clone(w), path_display: pathLabel(w.path, r) }))
+      if (e.when?.length) v.when = e.when.map((w) => ({ ...db.clone(w), path_display: pathLabel(w.path, r, w.label) }))
       if (e.type === 'RUN_FUNCTION') v.function_display = db.findOne('functionDef', (f) => f.apiName === e.function)?.displayName ?? e.function
       const actionName = e.type === 'RUN_ACTION' ? e.action : e.suggestion?.action
       if (actionName) v.action_display = db.findOne('actionTypeDef', (a) => a.apiName === actionName)?.displayName ?? actionName
@@ -788,7 +790,7 @@ export function ruleView(r) {
 }
 
 /** 模板路径的中文说法（规则页展示用）：{subject.$display} → 「类型名」名称、fn.x.result.y → 「函数名」的 result.y */
-function pathLabel(path, r) {
+function pathLabel(path, r, label = null) {
   const [head, ...rest] = String(path).split('.')
   if (head === 'trigger' || head === 'subject') {
     const typeId = head === 'trigger' ? r.objectTypeId : r.subjectTypeId
@@ -802,7 +804,8 @@ function pathLabel(path, r) {
   if (head === 'fn') {
     const eff = asList(r.effects).find((e) => e.type === 'RUN_FUNCTION' && e.as === rest[0])
     const fnName = eff ? db.findOne('functionDef', (f) => f.apiName === eff.function)?.displayName ?? eff.function : rest[0]
-    return `「${fnName}」的 ${rest.slice(1).join('.')}`
+    // 函数结果里的哪一项：规则声明了 label 就用中文名，否则显示路径
+    return `「${fnName}」的${label || ' ' + rest.slice(1).join('.')}`
   }
   if (head === 'today') return '今天'
   return path

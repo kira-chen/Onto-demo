@@ -181,13 +181,13 @@ const metaText = computed(() => {
         <span class="dim">AI 的理解：</span>{{ result.understanding || result.request }}
         <a href="#" class="link" @click.prevent="step = 'input'">改需求</a>
       </div>
-      <el-empty v-if="!items.length" description="AI 没有拆出可以新建的内容，换个说法试试" :image-size="60" />
+      <div v-if="!items.length" class="empty-hint">AI 没有拆出可以新建的内容，换个说法试试</div>
       <div v-for="(it, i) in items" :key="i" class="item" :class="{ bad: !it.check?.ok }">
         <div class="item-head">
           <el-checkbox v-model="picked[i]" :disabled="!it.check?.ok" />
           <span class="kind" :class="KIND_STYLE[it.kind]">{{ it.kind_text }}</span>
           <span class="item-name">{{ it.decl.display_name }}</span>
-          <code class="api">{{ it.kind_tech }} · {{ it.decl.api_name }}</code>
+          <span class="dim small">建成后在「{{ it.kind_tech }}」页</span>
         </div>
         <div class="item-summary">{{ it.summary }}</div>
         <div v-if="it.why" class="dim small">为什么归这一类：{{ it.why }}</div>
@@ -404,17 +404,9 @@ const metaText = computed(() => {
 .done-row {
   margin: 4px 0;
 }
-.link {
-  color: var(--c-accent);
-  text-decoration: none;
-  margin-left: 6px;
-}
-.small {
-  font-size: var(--fs-xs);
-}
-.dim {
-  color: var(--c-text-faint);
-}
+
+
+
 .wait {
   margin-right: var(--space-3);
 }

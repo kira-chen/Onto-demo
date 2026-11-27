@@ -242,7 +242,7 @@ export const decide = thenRefresh(decideInner)
 function decideInner(candidateId, accept, targetOntologyId, decidedBy, createNew = false) {
   const c = db.mustGet('aliasCandidate', candidateId, '候选不存在: ' + candidateId)
   if (c.status !== 'PENDING') {
-    throw new BizError('候选已裁决过: ' + c.status)
+    throw new BizError('这条已经处理过了（' + ({ ACCEPTED: '已确认', REJECTED: '已忽略' }[c.status] || c.status) + '）')
   }
   const r = {}
   if (!accept) {
@@ -269,10 +269,10 @@ function decideInner(candidateId, accept, targetOntologyId, decidedBy, createNew
   }
   const ontologyId = !isBlank(targetOntologyId) ? targetOntologyId : c.candidateOntologyId
   if (ontologyId == null) {
-    throw new BizError('该候选无算法归属，请指定 target_ontology_id')
+    throw new BizError('系统没有推荐的对象，请先选一个')
   }
   if (!findObject(type.id, ontologyId)) {
-    throw new BizError('归属对象不存在: ' + ontologyId)
+    throw new BizError('要确认的对象不存在: ' + ontologyId)
   }
 
   db.insert('entityAlias', {
@@ -348,7 +348,7 @@ function reassignAliasInner(aliasId, targetOntologyId, user) {
     throw new BizError('已经对应在这个对象上了')
   }
   if (!findObject(a.objectTypeId, target)) {
-    throw new BizError('归属对象不存在: ' + target)
+    throw new BizError('要改成的对象不存在: ' + target)
   }
   const from = a.ontologyId
   db.update('entityAlias', a.id, { ontologyId: target, confidence: 1, confirmedBy: 'FDE:' + user })

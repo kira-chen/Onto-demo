@@ -108,13 +108,13 @@ async function loadDetail() {
 
 /** 「数据从哪来」的大白话 */
 function sourceSummary(p) {
-  const src = p.sourceSystemId ? sourceMap.value[p.sourceSystemId]?.name || '来源系统' : ''
+  const src = p.sourceSystemId ? sourceMap.value[p.sourceSystemId]?.name || '源系统' : ''
   if (p.mode === 'MATERIALIZED' && p.lookupConfig) {
     const to = types.value.find((t) => t.apiName === p.lookupConfig.to)?.displayName || p.lookupConfig.to
     return `由「${propName(p.lookupConfig.from_prop)}」按叫法对照换成${to}编号`
   }
   if (p.mode === 'MATERIALIZED') return ''
-  if (p.mode === 'VIRTUAL') return `${src || '来源系统'} · 查看时实时取`
+  if (p.mode === 'VIRTUAL') return `${src || '源系统'} · 查看时实时取`
   if (p.mode === 'DERIVED' && isLinkAggregate(p.deriveFormula)) return '沿关联汇总，查看时现算'
   if (p.mode === 'DERIVED') return '= ' + String(p.deriveFormula || '').replace(/[A-Za-z_][A-Za-z0-9_]*/g, (w) => propName(w)).replace(/\*/g, '×') + (isStored(p) ? '' : '（查看时现算）')
   if (p.mode === 'FUNCTION') return `函数「${fnNames.value[p.functionConfig?.function] || p.functionConfig?.function || ''}」算出`
@@ -128,7 +128,7 @@ const tableRows = computed(() => {
   const sys = t.pkSourceSystemId != null ? sourceMap.value[t.pkSourceSystemId]?.name : null
   const pkText =
     t.pkStrategy === 'BORROW' && t.pkSourceField
-      ? `主表 ${sys || '来源系统'} 的 ${t.pkSourceField}`
+      ? `主表 ${sys || '源系统'} 的 ${t.pkSourceField}`
       : t.pkStrategy === 'MINT'
         ? `平台生成（前缀 ${t.pkPrefix || ''}）`
         : '还没定：到数据管道加一张主表'
@@ -231,7 +231,7 @@ async function removeLink(l) {
   }
   try {
     await api.deleteLink(l.id)
-    ElMessage.success('已删除')
+    ElMessage.success('已取消关联')
     await loadDetail()
   } catch (e) {
     /* 拦截器已提示 */
@@ -368,7 +368,7 @@ async function saveWizard() {
           </el-radio-group>
         </el-form-item>
         <el-form-item v-if="linkForm.via === 'alias'" label="叫法来自" required>
-          <el-input v-model="linkForm.aliasSystem" placeholder="来源系统代号，如 dcs" />
+          <el-input v-model="linkForm.aliasSystem" placeholder="源系统代号，如 dcs" />
         </el-form-item>
       </el-form>
       <template #footer>

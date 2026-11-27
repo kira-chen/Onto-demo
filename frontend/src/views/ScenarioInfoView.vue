@@ -2,7 +2,7 @@
 /**
  * 场景信息（2026-10-20 从原「场景设置」拆出；进入场景包后默认落在这一页）：
  * 场景包的基本信息与操作——简介可改（存本机）、装入并同步、AI 建模、恢复出厂模型（2026-10-20 去掉「清空」）；
- * 以及它包含什么：来源系统与源表（点进「数据接入 · 源数据」看原始数据）、模型里的业务对象。
+ * 以及它包含什么：源系统与源表（点进「数据接入 · 源数据」看原始数据）、模型里的业务对象。
  * 直接打开某个场景包的地址时，它会成为当前场景（见 router 守卫）。
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -112,7 +112,7 @@ async function resetModelIt() {
     await ElMessageBox.confirm(
       '这个场景包的业务对象现在用的是 AI 建模启用的模型。恢复后回到场景包自带的模型；已装入时会先清空当前业务对象（连同同步来的数据、待确认与已确认记录），再按出厂模型重新装入并同步。',
       '恢复出厂模型',
-      { type: 'warning', confirmButtonText: '恢复', cancelButtonText: '先不了' }
+      { type: 'warning', confirmButtonText: '恢复', cancelButtonText: '取消' }
     )
   } catch {
     return
@@ -137,7 +137,6 @@ async function resetModelIt() {
     <div class="head">
       <div class="title-row">
         <h2 class="name">{{ scenario?.name || code }}</h2>
-        <code class="code">{{ code }}</code>
         <el-tag v-if="scenario" size="small" type="info" effect="plain">{{ scenario.origin === 'BUILTIN' ? '自带' : '导入的' }}</el-tag>
         <el-tag v-if="scenario" size="small" :type="imported ? 'success' : 'info'" effect="plain">{{ imported ? '已装入' : '未装入' }}</el-tag>
         <el-tag v-if="scenario?.model_override" size="small" type="warning" effect="plain">AI 模型</el-tag>
@@ -189,17 +188,17 @@ async function resetModelIt() {
 
     <!-- 概况 -->
     <div class="stats">
-      <div class="stat"><span class="num">{{ systems.length }}</span><span class="label">来源系统</span></div>
-      <div class="stat"><span class="num">{{ tableCount }}</span><span class="label">源表</span></div>
-      <div class="stat"><span class="num">{{ recordCount }}</span><span class="label">条记录</span></div>
-      <div class="stat" :class="{ dim: !imported }"><span class="num">{{ objectTypes.length }}</span><span class="label">类业务对象</span></div>
+      <div class="stat-card"><span class="stat-num">{{ systems.length }}</span><span class="stat-label">源系统</span></div>
+      <div class="stat-card"><span class="stat-num">{{ tableCount }}</span><span class="stat-label">源表</span></div>
+      <div class="stat-card"><span class="stat-num">{{ recordCount }}</span><span class="stat-label">条记录</span></div>
+      <div class="stat-card" :class="{ empty: !imported }"><span class="stat-num">{{ objectTypes.length }}</span><span class="stat-label">类业务对象</span></div>
     </div>
 
     <!-- 包含什么 -->
     <div class="panels">
       <section class="panel">
         <div class="panel-head">
-          <span class="panel-title">来源系统与源表</span>
+          <span class="panel-title">源系统与源表</span>
           <a href="#" class="more" @click.prevent="openTable()">查看数据源 →</a>
         </div>
         <div v-for="s in systems" :key="s.code" class="sys">
@@ -220,11 +219,10 @@ async function resetModelIt() {
           <el-button v-if="scenario && !objectTypes.length" size="small" type="primary" @click="router.push(`/scenarios/${code}/ai-modeling`)">AI 建模</el-button>
           <router-link v-else-if="imported" to="/business-objects" class="more">查看业务对象 →</router-link>
         </div>
-        <div v-if="scenario && !objectTypes.length" class="empty-obj">还没有业务对象，点「AI 建模」用这个场景包的源数据生成。</div>
+        <div v-if="scenario && !objectTypes.length" class="empty-hint">还没有业务对象，点「AI 建模」用这个场景包的源数据生成。</div>
         <div class="objects">
           <div v-for="ot in objectTypes" :key="ot.api_name" class="obj">
             <span class="obj-name">{{ ot.display_name || ot.api_name }}</span>
-            <code class="obj-api">{{ ot.api_name }}</code>
             <span class="obj-meta">{{ (ot.properties || []).length }} 个字段</span>
           </div>
         </div>
@@ -320,46 +318,19 @@ async function resetModelIt() {
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: var(--space-3);
 }
-.stat {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  padding: var(--space-3) var(--space-4);
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-.empty-obj {
-  font-size: var(--fs-sm);
-  color: var(--c-text-faint);
-}
-.stat.dim {
-  border-style: dashed;
-}
-.stat.dim .num {
-  color: var(--c-text-faint);
-}
-.num {
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-}
-.label {
-  font-size: var(--fs-sm);
-  color: var(--c-text-muted);
-}
+
+
+
+
+
+
 .panels {
   margin-top: var(--space-4);
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
   gap: var(--space-4);
 }
-.panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4);
-}
+
 .panel-head {
   display: flex;
   align-items: baseline;
@@ -367,17 +338,8 @@ async function resetModelIt() {
   gap: var(--space-2);
   margin-bottom: var(--space-3);
 }
-.panel-title {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-}
-.panel-sub {
-  margin-left: var(--space-1);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-regular);
-  color: var(--c-text-faint);
-}
+
+
 .more {
   font-size: var(--fs-sm);
   color: var(--c-accent);

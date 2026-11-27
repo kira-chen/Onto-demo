@@ -25,7 +25,7 @@ const FUNCS = new Set(['count', 'sum', 'avg', 'max', 'min'])
 /** 校验一个用于分组或指标的属性：存在、可读、可用 */
 function usableProp(type, name, role, purpose) {
   const p = propByApiName(type.id, name)
-  if (!p) throw new BizError(`对象类型「${type.displayName || type.apiName}」没有字段: ${name}`)
+  if (!p) throw new BizError(`业务对象「${type.displayName || type.apiName}」没有字段: ${name}`)
   if (p.mode === 'VIRTUAL') throw new BizError(`字段「${p.displayName}」是实时获取的，不落库，不能用来${purpose}`)
   if (p.mode === 'DERIVED' && aggregates(p.deriveFormula).length) {
     throw new BizError(`字段「${p.displayName}」是沿关系聚合算出来的，不落库，不能用来${purpose}`)
@@ -101,9 +101,9 @@ export async function aggregate(body, roleCode) {
     const linkName = groupBy.slice(0, dot)
     const propName = groupBy.slice(dot + 1)
     const link = db.findOne('linkDef', (l) => l.fromObjectTypeId === type.id && l.apiName === linkName)
-    if (!link) throw new BizError(`对象类型「${type.displayName || type.apiName}」没有名为 ${linkName} 的出边关系（分组只支持沿出边一跳）`)
+    if (!link) throw new BizError(`业务对象「${type.displayName || type.apiName}」没有名为 ${linkName} 的出边关系（分组只支持沿出边一跳）`)
     const toType = db.get('objectTypeDef', link.toObjectTypeId)
-    if (!toType) throw new BizError('关系指向的对象类型不存在')
+    if (!toType) throw new BizError('关系指向的业务对象不存在')
     const p = usableProp(toType, propName, role, '分组')
     return { key: groupBy, kind: 'link', link, toType, prop: p, label: `${link.displayName} · ${p.displayName}` }
   })
@@ -201,7 +201,7 @@ export async function aggregate(body, roleCode) {
 /** 某类型可用于分组 / 统计的字段清单（页面下拉用） */
 export function aggregateOptions(typeApiName) {
   const type = db.findOne('objectTypeDef', (t) => t.apiName === typeApiName)
-  if (!type) throw new BizError('对象类型不存在: ' + typeApiName)
+  if (!type) throw new BizError('业务对象不存在: ' + typeApiName)
   const props = db.find('propertyDef', (p) => p.objectTypeId === type.id).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id)
   const usable = props.filter((p) => p.mode !== 'VIRTUAL' && !(p.mode === 'DERIVED' && aggregates(p.deriveFormula).length))
   const groupable = usable.filter((p) => ['STRING', 'ENUM', 'BOOL', 'DATE', 'INT'].includes(p.dataType) || p.mode === 'FUNCTION').map((p) => ({ key: p.apiName, label: p.displayName, mode: p.mode }))

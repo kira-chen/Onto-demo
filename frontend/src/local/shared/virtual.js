@@ -46,7 +46,7 @@ export async function resolveVirtual(prop, ontologyId, objectProps, forceRefresh
     }
   }
   const source = db.get('sourceSystem', prop.sourceSystemId)
-  if (!source) throw new BizError('虚拟属性来源系统不存在')
+  if (!source) throw new BizError('虚拟属性源系统不存在')
   // 对象缺取数参数（如人工新建、尚无设备位号的设备）时只让这个字段不可用，不拖垮整个对象详情
   let path
   try {
@@ -78,7 +78,7 @@ export async function resolveVirtual(prop, ontologyId, objectProps, forceRefresh
 /** 建模工作台「试跑一次」：临时 resolver 配置 + 样例参数，返回原始返回与提取结果 */
 export async function testRunVirtual(sourceSystemId, resolverConfig, sampleParams) {
   const source = db.get('sourceSystem', sourceSystemId)
-  if (!source) throw new BizError('来源系统不存在')
+  if (!source) throw new BizError('源系统不存在')
   const params = sampleParams || {}
   const path = renderPath(String(resolverConfig.call), String(params.ontology_id ?? ''), params)
   const begin = Date.now()

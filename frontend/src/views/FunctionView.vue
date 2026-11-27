@@ -7,7 +7,7 @@ import FunctionResult from '../components/FunctionResult.vue'
 import FunctionInputForm from '../components/FunctionInputForm.vue'
 import AiBuilderDialog from '../components/AiBuilderDialog.vue'
 import { useMetaStore } from '../stores/meta'
-import { relativeTime } from '../utils/format'
+import { relativeTime, performerText } from '../utils/format'
 
 /**
  * 函数计算：函数层的手动执行 + 在线编辑入口。
@@ -263,8 +263,8 @@ function inputHint(inp) {
 function runInputText(r) {
   return Object.entries(r.input || {})
     .filter(([, v]) => v != null)
-    .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`)
-    .join('  ')
+    .map(([k, v]) => `${selected.value?.inputs?.find((i) => i.name === k)?.label || k}：${typeof v === 'object' ? JSON.stringify(v) : v}`)
+    .join('；')
 }
 
 /* ---------------- 编辑 ---------------- */
@@ -433,7 +433,7 @@ function cancelEdit() {
       <aside class="side-list">
         <el-button type="primary" size="small" class="new-btn" @click="aiDialog = true">用一句话新建</el-button>
         <el-button size="small" text class="new-btn manual-btn" @click="startCreate">手写代码新建（进阶）</el-button>
-        <el-empty v-if="!functions.length && !creating" :image-size="60" description="还没有函数。装入一个带函数声明的场景包，或者直接新建一个。" />
+        <div v-if="!functions.length && !creating" class="empty-hint">还没有函数。装入场景包，或者用一句话新建一个</div>
         <div v-for="g in grouped" :key="g.title" class="side-section">
           <div class="side-group">{{ g.title }}</div>
           <div
@@ -484,7 +484,7 @@ function cancelEdit() {
           <template v-if="mode === 'run' && selected">
             <div class="tag-row">
               <el-tag v-if="selected.object_type" size="small" type="warning" effect="plain">作用于 {{ selected.object_type_display }}</el-tag>
-              <el-tag size="small" type="info" effect="plain">{{ selected.builtin ? '来自场景包 ' + selected.scenario_code : '自定义函数' }}</el-tag>
+              <el-tag size="small" type="info" effect="plain">{{ selected.builtin ? '场景包自带' : '自建' }}</el-tag>
             </div>
             <FunctionInputForm :inputs="selected.inputs" :form="form" :object-options="objectOptions" :object-loading="objectLoading" />
             <div class="run-row">
@@ -513,7 +513,7 @@ function cancelEdit() {
                 <el-input v-model="draft.description" type="textarea" :rows="2" />
               </el-form-item>
               <div class="grid-3">
-                <el-form-item label="绑定对象类型（可空 = 通用）">
+                <el-form-item label="作用于哪个业务对象（可空 = 通用）">
                   <el-select v-model="draft.object_type" clearable placeholder="通用">
                     <el-option v-for="t in meta.objectTypes" :key="t.apiName" :value="t.apiName" :label="`${t.displayName}（${t.apiName}）`" />
                   </el-select>
@@ -545,7 +545,7 @@ function cancelEdit() {
                       </el-select>
                     </template>
                   </el-table-column>
-                  <el-table-column label="对象类型" width="140">
+                  <el-table-column label="业务对象" width="140">
                     <template #default="{ row }">
                       <el-select v-if="row.type === 'OBJECT_ID' || row.type === 'OBJECT_SET'" v-model="row.object_type" size="small">
                         <el-option v-for="t in meta.objectTypes" :key="t.apiName" :value="t.apiName" :label="t.displayName" />
@@ -589,7 +589,7 @@ function cancelEdit() {
                   <div><code>ctx.today</code> 今天（yyyy-MM-dd）· <code>ctx.role</code> 当前查看角色 · <code>ctx.fail(msg)</code> 按业务错误中断</div>
                   <div><code>ctx.objects(type)</code> 某类型全部对象 · <code>ctx.object(type, id)</code> 单个对象（<code>.ontologyId</code> / <code>.props.字段</code>）</div>
                   <div><code>ctx.related(type, obj, '关系')</code> 沿关系取关联对象，入边写 <code>'WorkOrder.equipment'</code> 限定对方类型</div>
-                  <div><code>await ctx.virtual(type, obj, prop)</code> 实时属性 → <code>{ value, status }</code> · <code>ctx.label(type, prop, 原始码)</code> 码表翻译 · <code>ctx.display(type, obj)</code> 展示名</div>
+                  <div><code>await ctx.virtual(type, obj, prop)</code> 实时字段 → <code>{ value, status }</code> · <code>ctx.label(type, prop, 原始码)</code> 码表翻译 · <code>ctx.display(type, obj)</code> 展示名</div>
                   <div><code>ctx.resolveSet(定义)</code> 求解对象集 → <code>[{ type, ontologyIds }]</code> · <code>await ctx.call('别的函数', input)</code> 调用其它函数拿 output</div>
                   <div><code>ctx.canSee(type, prop)</code> 当前角色能否看该字段 · <code>ctx.daysBetween(a, b)</code> / <code>ctx.addDays(d, n)</code> / <code>ctx.parseDate(s)</code></div>
                   <div class="muted">返回对象必须带 summary；rows 配 columns [{key,label}] 会渲染成表格；components 渲染成分项得分；evidence [{label,value}] / recommendations / triggers / notes 渲染成列表。</div>
@@ -628,7 +628,7 @@ function cancelEdit() {
               <template #default="{ row }">
                 <div class="run-detail">
                   <FunctionResult v-if="row.output" :run="{ function: selected, input: row.input, output: row.output, meta: { latency_ms: row.latency_ms } }" compact />
-                  <span v-else class="empty-text">{{ row.ok ? '函数内部调用，只留了结论' : row.error }}</span>
+                  <span v-else class="dim small">{{ row.ok ? '函数内部调用，只留了结论' : row.error }}</span>
                 </div>
               </template>
             </el-table-column>
@@ -650,10 +650,10 @@ function cancelEdit() {
               <template #default="{ row }">{{ row.latency_ms }} ms</template>
             </el-table-column>
             <el-table-column label="发起" width="90">
-              <template #default="{ row }">{{ row.nested ? '函数内部' : row.performed_by }}</template>
+              <template #default="{ row }">{{ row.nested ? '函数内部' : performerText(row.performed_by) }}</template>
             </el-table-column>
           </el-table>
-          <div v-else class="empty-text">还没执行过</div>
+          <div v-else class="empty-hint">还没执行过</div>
         </div>
       </main>
     </div>
@@ -834,10 +834,7 @@ function cancelEdit() {
   font-family: var(--font-mono);
   font-size: 12px;
 }
-.empty-text {
-  color: var(--c-text-faint);
-  font-size: var(--fs-sm);
-}
+
 .test-params {
   width: 100%;
   padding: var(--space-3);

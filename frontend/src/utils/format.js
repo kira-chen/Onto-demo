@@ -89,6 +89,13 @@ export function whoText(v) {
   return i >= 0 ? s.slice(i + 1) : s
 }
 
+/** 函数执行是谁发起的 */
+export function performerText(v) {
+  const s = String(v ?? '')
+  if (s.startsWith('AUTO:')) return '自动化规则'
+  return { ACTION: '动作', AI: 'AI 问答', PROPERTY: '字段计算', 试跑: '试跑', 情景对比: '情景模拟', USER: '手动执行', FDE: '手动执行' }[s] || whoText(s)
+}
+
 /** 0~1 的相似度 → 百分数 */
 export const pct = (s) => (s == null ? null : Math.round(Number(s) * 100))
 

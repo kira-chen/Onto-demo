@@ -241,17 +241,8 @@ function goTodos() {
   flex-direction: column;
   gap: var(--space-4);
 }
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-}
-.toolbar-hint {
-  font-size: var(--fs-xs);
-  color: var(--c-text-faint);
-}
+
+
 .toolbar-actions {
   display: flex;
   gap: var(--space-2);
@@ -349,9 +340,7 @@ function goTodos() {
   font-size: var(--fs-xs);
   color: var(--c-warning);
 }
-.small {
-  font-size: var(--fs-xs);
-}
+
 .rule-foot {
   display: flex;
   flex-wrap: wrap;
@@ -366,25 +355,12 @@ function goTodos() {
 .run-one {
   margin-left: auto;
 }
-.link {
-  color: var(--c-accent);
-  text-decoration: none;
-  font-weight: var(--fw-semibold);
-}
-.panel-title {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-  margin-bottom: var(--space-3);
-}
+
+
 .fired {
   display: inline-block;
   margin-right: var(--space-3);
 }
-.err {
-  color: var(--c-danger);
-}
-.dim {
-  color: var(--c-text-faint);
-}
+
+
 </style>

@@ -214,21 +214,9 @@ function resolutionText(t) {
 .todo-page {
   min-height: 300px;
 }
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-  margin-bottom: var(--space-4);
-}
-.toolbar-hint {
-  font-size: var(--fs-xs);
-  color: var(--c-text-faint);
-}
-.toolbar-hint a {
-  color: var(--c-accent);
-  text-decoration: none;
-}
+
+
+
 .list {
   display: flex;
   flex-direction: column;
@@ -349,7 +337,5 @@ function resolutionText(t) {
 .note {
   color: var(--c-text);
 }
-.dim {
-  color: var(--c-text-faint);
-}
+
 </style>

@@ -36,7 +36,7 @@ const ALIAS_LIMIT = 60
 
 function typeOrFail(apiName, where) {
   const t = isBlank(apiName) ? null : db.findOne('objectTypeDef', (x) => x.apiName === String(apiName))
-  if (!t) throw new BizError(`${where}：对象类型不存在 ${apiName}`)
+  if (!t) throw new BizError(`${where}：业务对象不存在 ${apiName}`)
   return t
 }
 

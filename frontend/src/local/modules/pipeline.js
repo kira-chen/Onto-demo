@@ -25,7 +25,7 @@ function typeOf(id) {
 
 function sysBrief(id) {
   const s = db.get('sourceSystem', id)
-  return s ? { id: s.id, code: s.code, name: s.name } : { id, code: null, name: '来源系统' }
+  return s ? { id: s.id, code: s.code, name: s.name } : { id, code: null, name: '源系统' }
 }
 
 const isMain = (t, task) => t.pkStrategy === 'BORROW' && Number(task.sourceSystemId) === Number(t.pkSourceSystemId)
@@ -166,7 +166,7 @@ export function addInput(id, body) {
   const collection = isBlank(body?.collection) ? null : String(body.collection)
   const keyField = isBlank(body?.keyField) ? null : String(body.keyField)
   if (!sysId || !collection || !keyField) throw new BizError('选好表和用哪一列')
-  const sys = db.mustGet('sourceSystem', sysId, '来源系统不存在')
+  const sys = db.mustGet('sourceSystem', sysId, '源系统不存在')
   if (!db.mock.collections(sys.code).includes(collection)) throw new BizError(`${sys.name} 里没有这张表: ${collection}`)
   if (db.findOne('syncTask', (k) => k.objectTypeId === t.id && Number(k.sourceSystemId) === sysId)) {
     throw new BizError(`${sys.name} 已经有一张表接入这条管道了（一个系统只能接一张表）`)
@@ -186,9 +186,9 @@ export function removeInput(id, taskId) {
   const t = typeOf(id)
   const k = db.mustGet('syncTask', taskId, '输入表不存在')
   if (k.objectTypeId !== t.id) throw new BizError('这张表不在这条管道里')
-  if (isMain(t, k)) throw new BizError('主表提供对象编号，不能去掉')
+  if (isMain(t, k)) throw new BizError('主表提供对象编号，不能删除')
   if (propsOfType(t.id).some((p) => p.mode === 'MATERIALIZED' && Number(p.sourceSystemId) === Number(k.sourceSystemId))) {
-    throw new BizError('还有列取自这张表，先把这些列去掉')
+    throw new BizError('还有列取自这张表，先删除这些列')
   }
   db.remove('syncRun', (r) => r.taskId === k.id)
   db.remove('syncTask', k.id)

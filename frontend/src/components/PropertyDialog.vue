@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
-import { cellText } from '../utils/format'
+import { cellText, DATA_TYPES } from '../utils/format'
 
 const props = defineProps({
   modelValue: Boolean,
@@ -19,12 +19,11 @@ const visible = computed({
   set: (v) => emit('update:modelValue', v),
 })
 
-const DATA_TYPES = ['STRING', 'INT', 'DECIMAL', 'MONEY', 'DATE', 'BOOL', 'ENUM']
 
 // 三种取数方式的通俗说明（仅展示用）
 const MODE_HINT = {
-  MATERIALIZED: '把来源系统的值存下来，按周期更新',
-  VIRTUAL: '不存副本，每次查看时现从来源系统取',
+  MATERIALIZED: '把源系统的值存下来，按周期更新',
+  VIRTUAL: '不存副本，每次查看时现从源系统取',
   DERIVED: '由本对象的其他字段算出来',
   FUNCTION: '把一个函数的结果当字段：查看时现算，不落库；列表可排序、AI 取数可见，但不能用来筛选',
 }
@@ -244,7 +243,7 @@ function removeCodeRow(idx) {
 
 async function runResolverTest() {
   if (!form.sourceSystemId) {
-    ElMessage.warning('请先选择来源系统')
+    ElMessage.warning('请先选择源系统')
     return
   }
   let params
@@ -301,11 +300,11 @@ async function save() {
     return
   }
   if (form.mode === 'MATERIALIZED' && (!form.sourceSystemId || !form.sourceField)) {
-    ElMessage.warning('定时同步的字段，需要选好来源系统和对应字段')
+    ElMessage.warning('数据管道的字段，需要选好源系统和对应字段')
     return
   }
   if (form.mode === 'VIRTUAL' && (!form.sourceSystemId || !form.resolverConfig.call)) {
-    ElMessage.warning('实时获取的字段，需要选好来源系统并填写取数地址')
+    ElMessage.warning('实时获取的字段，需要选好源系统并填写取数地址')
     return
   }
   if (form.mode === 'DERIVED' && !form.deriveFormula) {
@@ -409,7 +408,7 @@ async function save() {
         <el-col :span="12">
           <el-form-item label="必填">
             <el-switch v-model="form.isRequired" />
-            <div class="field-hint">必填字段同步时为空会记为错误数据。</div>
+            <div class="field-hint">必填字段同步时为空，这一行不写入，记入「数据质量检查」。</div>
           </el-form-item>
         </el-col>
       </el-row>
@@ -479,7 +478,7 @@ async function save() {
             </div>
             <div class="test-cols">
               <div class="test-col">
-                <div class="test-col-title">来源系统返回的原文</div>
+                <div class="test-col-title">源系统返回的原文</div>
                 <pre class="json-view">{{ JSON.stringify(resolverResult.raw, null, 2) }}</pre>
               </div>
               <div class="test-col">
@@ -549,7 +548,7 @@ async function save() {
         <el-form-item label-width="0">
           <div class="codemap-box">
             <div class="codemap-hint">
-              来源系统里存的是代码（如 30），这里把它翻译成人能看懂的话（如 拣货中）。左列是来源系统里实际出现过的代码（自动汇总），右列填翻译；没翻译过的代码按下面的策略处理。
+              源系统里存的是代码（如 30），这里把它翻译成人能看懂的话（如 拣货中）。左列是源系统里实际出现过的代码（自动汇总），右列填翻译；没翻译过的代码按下面的策略处理。
             </div>
             <div v-for="(row, idx) in codeRows" :key="idx" class="codemap-row">
               <el-input v-model="row.code" placeholder="代码" class="codemap-code" :disabled="row.observed" />

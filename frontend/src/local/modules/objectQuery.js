@@ -9,7 +9,7 @@ import { BizError, db } from '../db'
 import { route } from '../router'
 import { inScope } from '../shared/scope'
 import { canSee, describeAccess, MASK, resolveRole } from '../shared/accessPolicy'
-import { dependencies, evaluate } from '../shared/derive'
+import { aggregates, dependencies, evaluate } from '../shared/derive'
 import { targetOf } from '../shared/linkResolver'
 import { resolveVirtual } from '../shared/virtual'
 import { evaluateFunctionProperty } from './functionLayer'
@@ -24,6 +24,36 @@ function viewerOf(role) {
 }
 
 /* ---------------- 公共方法 ---------------- */
+
+/**
+ * 公式的中文说法（页面展示用）：count(WorkOrder.equipment) → 关联的维修工单个数；
+ * sum(WorkOrder.equipment.cost) → 关联的维修工单的维修成本(元)合计；本对象字段换成中文名，* 换成 ×。
+ */
+function formulaText(type, formula) {
+  let out = String(formula ?? '')
+  let aggs = []
+  try {
+    aggs = aggregates(out)
+  } catch {
+    return out
+  }
+  const FN = { count: '个数', sum: '合计', avg: '平均值', max: '最大值', min: '最小值' }
+  for (let i = aggs.length - 1; i >= 0; i--) {
+    const a = aggs[i]
+    const other = a.fromType ? db.findOne('objectTypeDef', (t) => t.apiName === a.fromType) : null
+    const otherName = other?.displayName ?? a.fromType ?? a.link
+    const pn = (api) => (other && propByApiName(other.id, api)?.displayName) || api
+    let where = ''
+    if (a.filter) {
+      const fp = other && propByApiName(other.id, a.filter.prop)
+      const v = fp ? transformDisplay(fp, a.filter.value).display ?? a.filter.value : a.filter.value
+      where = `（${pn(a.filter.prop)}${a.filter.op === '=' ? '为' : a.filter.op}${v}）`
+    }
+    const text = a.func === 'count' ? `关联的${otherName}${where}个数` : `关联的${otherName}${where}的${pn(a.prop)}${FN[a.func] || a.func}`
+    out = out.slice(0, a.start) + text + out.slice(a.end)
+  }
+  return out.replace(/[A-Za-z_][A-Za-z0-9_]*/g, (w) => propByApiName(type.id, w)?.displayName || w).replace(/\*/g, '×')
+}
 
 /** 算出来的数保留两位小数（平均值、比率这类，避免 10.038461538461538） */
 const tidy = (n) => (typeof n === 'number' && Number.isFinite(n) && !Number.isInteger(n) ? Math.round(n * 100) / 100 : n)
@@ -152,7 +182,7 @@ export async function refreshProperty(typeApiName, ontologyId, propApiName, role
   const obj = objectOf(type.id, ontologyId)
   if (!obj) throw new BizError('对象不存在: ' + ontologyId)
   const prop = propByApiName(type.id, propApiName)
-  if (!prop) throw new BizError('属性不存在: ' + propApiName)
+  if (!prop) throw new BizError('字段不存在: ' + propApiName)
   return propertyView(prop, obj, true, role)
 }
 
@@ -209,6 +239,7 @@ async function propertyView(p, obj, forceRefresh, role) {
     }
     case 'DERIVED': {
       badge.formula = p.deriveFormula
+      badge.formula_text = formulaText(db.get('objectTypeDef', p.objectTypeId), p.deriveFormula)
       const r = await derivedValue(p, obj, role, forceRefresh)
       v.value = r.value
       v.status = r.status

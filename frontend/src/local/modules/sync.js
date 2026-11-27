@@ -141,7 +141,7 @@ export function runTask(taskId) {
     throw new BizError('业务对象「' + type.displayName + '」还是草稿，先到「业务对象」页启用它再同步')
   }
   if (source.status === 'DISABLED') {
-    throw new BizError('数据来源「' + source.name + '」已停用，恢复后才能同步')
+    throw new BizError('源系统「' + source.name + '」已停用，恢复后才能同步')
   }
 
   const run = db.insert('syncRun', {
@@ -711,8 +711,8 @@ export function runAll() {
           : type.status !== 'ACTIVE'
             ? `业务对象「${type.displayName}」还是草稿，启用后才会同步`
             : !source
-              ? '数据来源不存在'
-              : `数据来源「${source.name}」已停用`,
+              ? '源系统不存在'
+              : `源系统「${source.name}」已停用`,
       })
       continue
     }
@@ -789,7 +789,7 @@ export function createTask(body) {
     (x) => idEq(x.objectTypeId, objectTypeId) && idEq(x.sourceSystemId, sourceSystemId)
   )
   if (dup) {
-    throw new BizError('该对象类型 × 源系统的同步任务已存在')
+    throw new BizError('该业务对象 × 源系统的同步任务已存在')
   }
   const saved = db.insert('syncTask', {
     objectTypeId,

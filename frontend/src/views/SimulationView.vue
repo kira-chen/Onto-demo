@@ -266,7 +266,7 @@ const goObj = (type, id) => goObject(router, type, id)
     <div class="page-grid">
       <aside class="side-list">
         <el-button type="primary" size="small" class="new-btn" @click="createSim">新建情景</el-button>
-        <el-empty v-if="!sims.length" :image-size="60" description="还没有情景" />
+        <div v-if="!sims.length" class="empty-hint">还没有情景</div>
         <div v-for="s in sims" :key="s.id" class="side-item" :class="{ active: current?.id === s.id }" @click="select(s.id)">
           <div class="side-name">{{ s.name }}</div>
           <div class="side-meta">
@@ -420,7 +420,7 @@ const goObj = (type, id) => goObject(router, type, id)
           </el-form-item>
         </template>
         <template v-else>
-          <el-form-item label="对象类型">
+          <el-form-item label="业务对象">
             <el-select v-model="form.object_type" filterable style="width: 100%" @change="onTypeChange">
               <el-option v-for="t in types" :key="t.apiName" :value="t.apiName" :label="t.displayName" />
             </el-select>

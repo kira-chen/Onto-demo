@@ -473,7 +473,7 @@
       "api_name": "adjustPromisedDate",
       "display_name": "调整订单交期",
       "object_type": "SalesOrder",
-      "description": "催货处置：为一个或一批订单改承诺交期。改动落本体编辑审计，并按 write_class 触发回源意图。",
+      "description": "催货处置：为一个或一批订单改承诺交期。执行时先回写 OMS，成功后再改订单并留痕。",
       "params": [
         {
           "name": "new_date",

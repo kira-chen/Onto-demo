@@ -191,7 +191,7 @@ onMounted(() => {
           </template>
         </template>
       </nav>
-      <div class="nav-hint">装入（或 AI 建模）→ 数据自动接入 → 处理待确认 → 查对象、算函数、做动作，或直接问 AI</div>
+      <div class="nav-hint">装入场景包 → 数据管道自动同步 → 处理数据问题 → 查对象、算函数、做动作，或直接问 AI</div>
     </el-aside>
     <el-container>
       <el-header class="topbar" height="60px">

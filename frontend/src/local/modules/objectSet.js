@@ -132,7 +132,7 @@ function assertFilterable(type, filters, role) {
             (toType ? `：{"type":"${toType.apiName}","filter":[{"prop":"${name.slice(linkName.length + 1)}","op":"eq","value":"…"}],"path":["${type.apiName}.${linkName}"]}` : '')
         )
       }
-      throw new BizError(`对象类型「${type.displayName || type.apiName}」没有字段: ${name}`)
+      throw new BizError(`业务对象「${type.displayName || type.apiName}」没有字段: ${name}`)
     }
     if (p.mode === 'VIRTUAL') {
       throw new BizError(`字段「${p.displayName || name}」是实时获取的，不落库，不能用来筛选`)
@@ -155,7 +155,7 @@ function assertFilterable(type, filters, role) {
 function base(def, role) {
   const typeName = sv(def.type)
   const type = db.findOne('objectTypeDef', (t) => t.apiName === typeName)
-  if (!type) throw new BizError('对象类型不存在: ' + typeName)
+  if (!type) throw new BizError('业务对象不存在: ' + typeName)
   const filters = Array.isArray(def.filter) ? def.filter : []
   assertFilterable(type, filters, role)
   const ids = new Set()
@@ -255,7 +255,7 @@ function stepLink(from, step) {
     }
   }
   if (!out.length) {
-    throw new BizError('对象类型 ' + misses.join('、') + ' 上没有名为 ' + step + ' 的关系')
+    throw new BizError('业务对象 ' + misses.join('、') + ' 上没有名为 ' + step + ' 的关系')
   }
   return normalize(out)
 }
@@ -300,7 +300,7 @@ function combine(def, depth, role) {
 
 function requireType(id) {
   const t = db.get('objectTypeDef', id)
-  if (!t) throw new BizError('关系指向的对象类型不存在: ' + id)
+  if (!t) throw new BizError('关系指向的业务对象不存在: ' + id)
   return t
 }
 

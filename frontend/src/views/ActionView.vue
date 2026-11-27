@@ -215,7 +215,7 @@ const goObj = (type, id) => goObject(router, type, id)
               <template #default="{ row }">{{ row.performed_by }}</template>
             </el-table-column>
           </el-table>
-          <div v-else class="empty-text">还没执行过</div>
+          <div v-else class="empty-hint">还没执行过</div>
         </div>
       </main>
     </div>
@@ -280,8 +280,5 @@ ul.plain {
   font-family: var(--font-mono);
   font-size: 12px;
 }
-.empty-text {
-  color: var(--c-text-faint);
-  font-size: var(--fs-sm);
-}
+
 </style>

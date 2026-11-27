@@ -46,7 +46,7 @@ const routes = [
   {
     path: '/objects',
     component: () => import('../views/ObjectBrowserView.vue'),
-    meta: { title: '对象查询', subtitle: '用平时的叫法查一个对象的全部信息' },
+    meta: { title: '对象查询', subtitle: '用平时的叫法查对象，看各类业务对象的列表和统计' },
   },
   {
     path: '/objects/:type/:id',
@@ -63,7 +63,7 @@ const routes = [
   {
     path: '/actions',
     component: () => import('../views/ActionView.vue'),
-    meta: { title: '动作', subtitle: '对本体对象做一件事：改字段或新建关联对象；每次执行都有前置校验与留痕' },
+    meta: { title: '动作', subtitle: '对业务对象做一件事：改字段或新建对象；先校验，再回写源系统，然后改数据并留痕' },
   },
   {
     path: '/simulations',
@@ -84,18 +84,18 @@ const routes = [
   {
     path: '/playground',
     component: () => import('../views/QueryPlaygroundView.vue'),
-    meta: { title: 'AI 问答', subtitle: '用业务语言提问，AI 通过本体取数、调函数后作答；可以展开看它每一步做了什么' },
+    meta: { title: 'AI 问答', subtitle: '用业务语言提问，AI 查业务对象、调函数后作答；可以展开看它每一步做了什么' },
   },
   { path: '/scenarios', redirect: '/' },
   {
     path: '/scenarios/:code',
     component: () => import('../views/ScenarioInfoView.vue'),
-    meta: { title: '场景信息', subtitle: '这个场景包的基本信息：简介、包含哪些来源系统、源表和业务对象；装入与 AI 建模都在这里' },
+    meta: { title: '场景信息', subtitle: '这个场景包的基本信息：简介、包含哪些源系统、源表和业务对象；装入与 AI 建模都在这里' },
   },
   {
     path: '/scenarios/:code/sources',
     component: () => import('../views/SourceDataView.vue'),
-    meta: { title: '源数据', subtitle: '这个场景包里各来源系统的原始表，以及每个字段被哪个业务对象字段取用' },
+    meta: { title: '源数据', subtitle: '这个场景包里各源系统的原始表，以及每个字段被哪个业务对象字段取用' },
   },
   {
     path: '/scenarios/:code/ai-modeling',

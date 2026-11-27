@@ -1,4 +1,6 @@
 <script setup>
+import { DATA_TYPES, MODE_TEXT } from '../utils/format'
+import BackLink from '../components/common/BackLink.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -28,8 +30,6 @@ const usesThisDraft = computed(() => current.value?.scenarioUsesThisDraft === tr
 const modelReplaced = computed(() => current.value?.scenarioModelReplaced === true)
 const scenarioName = computed(() => scenario.value?.name || current.value?.fromScenarioName || scenarioCode.value)
 
-const DATA_TYPES = ['STRING', 'INT', 'DECIMAL', 'MONEY', 'DATE', 'BOOL', 'ENUM']
-const MODE_TEXT = { MATERIALIZED: '数据管道', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
 const PROVIDER_TEXT = { iflytek: '讯飞', openai: 'OpenAI', anthropic: 'Claude' }
 
 // ---------- AI 接入状态 ----------
@@ -186,7 +186,7 @@ async function regenerate() {
     await ElMessageBox.confirm('重新生成会覆盖你当前在第②步做的所有修改，确定要重新生成吗？', '重新生成', {
       type: 'warning',
       confirmButtonText: '确定重新生成',
-      cancelButtonText: '先不了',
+      cancelButtonText: '取消',
     })
   } catch {
     return
@@ -239,7 +239,7 @@ function removeObject(oi) {
   ElMessageBox.confirm(`确定删除对象「${model.value.object_types[oi].display_name}」吗？`, '删除业务对象', {
     type: 'warning',
     confirmButtonText: '确定删除',
-    cancelButtonText: '先不了',
+    cancelButtonText: '取消',
   })
     .then(() => model.value.object_types.splice(oi, 1))
     .catch(() => {})
@@ -373,7 +373,7 @@ async function publish() {
             `这个模型里没有的动作与函数也会一并去掉；然后按新模型重新装入并同步一次。源数据不变，原来的模型可以随时「恢复出厂模型」。`
         : `会用这个模型作为「${n}」的业务对象，按它装入并同步一次。源数据不变，原来的模型可以随时「恢复出厂模型」。`,
       '启用这个模型',
-      { type: 'warning', confirmButtonText: '替换并启用', cancelButtonText: '再看看' }
+      { type: 'warning', confirmButtonText: '替换并启用', cancelButtonText: '取消' }
     )
   } catch {
     return
@@ -390,7 +390,7 @@ async function publish() {
     meta.bump?.()
     const names = (r.object_types || []).join('、')
     ElMessageBox.confirm(
-      `「${n}」已改用这个模型：${names}。` + (sync ? `已自动同步一次，写入 ${sync.stats.upserted} 条数据。` : '') + '接下来可以到「业务对象」看模型，或到「数据管道」看同步情况。',
+      `「${n}」已改用这个模型：${names}。` + (sync ? `已自动同步一次，写入 ${sync.stats.upserted} 条数据。` : '') + '接下来可以到「业务对象」看模型，或到「同步概览」看同步情况。',
       '启用成功',
       { type: 'success', confirmButtonText: '去业务对象', cancelButtonText: '去数据管道', distinguishCancelAndClose: true }
     )
@@ -412,7 +412,7 @@ async function resetModel() {
     await ElMessageBox.confirm(
       `「${n}」会回到场景包自带的模型。已装入时会先清空当前业务对象（连同同步来的数据、待确认与已确认记录），再按出厂模型重新装入并同步。这个 AI 草稿会保留，之后还可以再启用。`,
       '恢复出厂模型',
-      { type: 'warning', confirmButtonText: '恢复', cancelButtonText: '先不了' }
+      { type: 'warning', confirmButtonText: '恢复', cancelButtonText: '取消' }
     )
   } catch {
     return
@@ -451,7 +451,7 @@ function applyRaw() {
     model.value = obj
     expandAllObjects()
   } catch {
-    ElMessage.error('不是合法的 JSON 对象，没有回写到模型')
+    ElMessage.error('不是合法的 JSON 对象，没有同步到模型')
   }
 }
 </script>
@@ -459,10 +459,10 @@ function applyRaw() {
 <template>
   <div>
   <div class="scope-bar">
-    <router-link :to="`/scenarios/${scenarioCode}`" class="back">← 场景信息</router-link>
+    <BackLink :to="`/scenarios/${scenarioCode}`" label="返回场景信息" />
     <span class="scope-name">{{ scenario?.name || scenarioCode }}</span>
-    <el-tag v-if="scenario?.imported" size="small">已装入</el-tag>
-    <el-tag v-if="scenario?.model_override" size="small" type="warning">正在用 AI 模型</el-tag>
+    <el-tag v-if="scenario?.imported" size="small" type="success" effect="plain">已装入</el-tag>
+    <el-tag v-if="scenario?.model_override" size="small" type="warning" effect="plain">AI 模型</el-tag>
     <el-button v-if="modelReplaced" size="small" :loading="resetting" class="scope-reset" @click="resetModel">恢复出厂模型</el-button>
     <span class="scope-hint">一个场景包对应一套业务对象。这里用它的源数据让 AI 生成模型，可以和场景包自带的模型对比；启用即替换这个场景包的业务对象，随时可以恢复出厂模型。</span>
   </div>
@@ -505,7 +505,7 @@ function applyRaw() {
               :closable="false"
               show-icon
               class="status-tip"
-              :title="`材料已从场景包「${current.fromScenarioName || current.fromScenario}」带入：业务说明、来源系统和表结构，每张表取前 20 条作为给 AI 看的样例。启用时使用场景包里的全部数据。可以在下面补充或修改。`"
+              :title="`材料已从场景包「${current.fromScenarioName || current.fromScenario}」带入：业务说明、源系统和表结构，每张表取前 20 条作为给 AI 看的样例。启用时使用场景包里的全部数据。可以在下面补充或修改。`"
             />
             <div class="field-label">业务描述</div>
             <el-input
@@ -730,8 +730,8 @@ function applyRaw() {
                         <div class="src-pair">
                           <el-select :model-value="linkRule(row).via" size="small" class="via-select"
                                      @update:model-value="(v) => (linkRule(row).via = v)">
-                            <el-option label="直接用统一编号" value="direct" />
-                            <el-option label="先查叫法对照表" value="alias" />
+                            <el-option label="直接用编号" value="direct" />
+                            <el-option label="先查叫法对照" value="alias" />
                           </el-select>
                           <el-input v-if="linkRule(row).via === 'alias'" :model-value="linkRule(row).alias_system"
                                     size="small" class="alias-input" placeholder="对方系统"
@@ -764,7 +764,7 @@ function applyRaw() {
               <el-collapse v-model="rawOpen" class="raw-collapse" @change="onRawToggle">
                 <el-collapse-item name="raw" title="查看/编辑原始 JSON（高级）">
                   <el-input v-model="rawText" type="textarea" :rows="16" class="mono-area" @blur="applyRaw" />
-                  <div class="raw-hint">直接改整个模型 JSON；点到别处（失焦）时校验并回写到上面的结构化编辑区</div>
+                  <div class="raw-hint">直接改整个模型 JSON；点到别处（失焦）时校验并同步到上面的结构化编辑区</div>
                 </el-collapse-item>
               </el-collapse>
             </template>
@@ -815,14 +815,8 @@ function applyRaw() {
   gap: var(--space-2);
   margin-bottom: var(--space-3);
 }
-.back {
-  color: var(--c-accent);
-  text-decoration: none;
-  font-size: var(--fs-sm);
-}
-.back:hover {
-  text-decoration: underline;
-}
+
+
 .scope-name {
   font-weight: var(--fw-semibold);
   color: var(--c-text-strong);

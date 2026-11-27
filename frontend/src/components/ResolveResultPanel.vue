@@ -1,9 +1,10 @@
 <script setup>
+import ObjectFilter from './common/ObjectFilter.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
-import { relativeTime } from '../utils/format'
+import { relativeTime, whoText, pct } from '../utils/format'
 import CandidateReview from './CandidateReview.vue'
 import { usePipelineLabels } from './usePipelineLabels'
 
@@ -48,10 +49,7 @@ const objectSel = computed({
 })
 
 const probeValue = (c) => c.evidence?.record_value ?? c.alias_value
-function scorePct(c) {
-  const s = c.score ?? c.evidence?.name_sim
-  return s == null ? null : Math.round(Number(s) * 100)
-}
+const scorePct = (c) => pct(c.score ?? c.evidence?.name_sim)
 
 function toRow(c) {
   const what = c.object_type?.display_name || '对象'
@@ -80,11 +78,6 @@ function toRow(c) {
 /* ---------------- 已确认：人工确认过的写法 ---------------- */
 const confirmed = ref([])
 const confirmedLoading = ref(false)
-function whoText(v) {
-  const s = String(v || '')
-  const i = s.indexOf(':')
-  return i >= 0 ? s.slice(i + 1) : s
-}
 async function loadConfirmed() {
   confirmedLoading.value = true
   try {
@@ -122,7 +115,7 @@ async function undo(row) {
     await ElMessageBox.confirm(`撤销后，「${row.alias.alias_value}」回到待确认，可以重新确认。`, '撤销这次确认', {
       type: 'warning',
       confirmButtonText: '撤销',
-      cancelButtonText: '不撤销',
+      cancelButtonText: '取消',
     })
   } catch {
     return
@@ -167,9 +160,7 @@ const reviewList = computed(() => pendingRows.value.map((r) => r.cand))
           <el-radio-button value="pending">待确认（{{ pendingRows.length }}）</el-radio-button>
           <el-radio-button value="confirmed">已确认</el-radio-button>
         </el-radio-group>
-        <el-select v-model="objectSel" size="small" clearable placeholder="全部业务对象" style="width: 160px">
-          <el-option v-for="o in objectOptions" :key="o.value" :label="o.label" :value="o.value" />
-        </el-select>
+        <ObjectFilter v-model="objectSel" :options="objectOptions" />
       </div>
 
       <el-table v-if="view === 'pending'" v-loading="loading" :data="pendingRows" size="small" stripe :row-key="(r) => r.key">
@@ -228,16 +219,6 @@ const reviewList = computed(() => pendingRows.value.map((r) => r.cand))
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-3);
-}
-.empty-hint {
-  text-align: center;
-  color: var(--c-text-muted);
-  font-size: var(--fs-sm);
-  padding: 18px 0;
-}
+
+
 </style>

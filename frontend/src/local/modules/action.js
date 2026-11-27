@@ -81,7 +81,7 @@ export function normalizeActionDecl(decl, typeLookup = (n) => db.findOne('object
   const where = `动作 ${apiName}`
   if (isBlank(decl.display_name)) throw new BizError(`${where} 缺少 display_name`)
   const type = isBlank(decl.object_type) ? null : typeLookup(String(decl.object_type))
-  if (!type) throw new BizError(`${where} 的作用对象类型不存在: ${decl.object_type}`)
+  if (!type) throw new BizError(`${where} 的作用业务对象不存在: ${decl.object_type}`)
   const propOf = (t, name) => propByApiName(t.id, String(name))
 
   const names = new Set()
@@ -135,7 +135,7 @@ export function normalizeActionDecl(decl, typeLookup = (n) => db.findOne('object
   let target = type
   if (effType === 'CREATE_OBJECT') {
     target = isBlank(effect.target_type) ? null : typeLookup(String(effect.target_type))
-    if (!target) throw new BizError(`${where} 要新建的对象类型不存在: ${effect.target_type}`)
+    if (!target) throw new BizError(`${where} 要新建的业务对象不存在: ${effect.target_type}`)
   }
   for (const aObj of assignments) {
     const a = asMap(aObj)
@@ -211,7 +211,7 @@ export async function apply(actionApiName, targets, objectSet, params, performed
   if (!def) throw new BizError('动作不存在: ' + actionApiName)
   if (def.status !== 'ACTIVE') throw new BizError('动作已停用: ' + actionApiName)
   const type = db.get('objectTypeDef', def.objectTypeId)
-  if (!type) throw new BizError('动作绑定的对象类型不存在')
+  if (!type) throw new BizError('动作绑定的业务对象不存在')
 
   const ids = []
   if (targets != null) ids.push(...targets)
@@ -313,7 +313,7 @@ async function applyToOne(def, type, ontologyId, inputParams, performedBy, roleC
     const a = asMap(aObj)
     const prop = sv(a.prop)
     const pd = db.findOne('propertyDef', (p) => p.objectTypeId === type.id && p.apiName === prop)
-    if (!pd) throw new BizError('动作要写的属性不存在: ' + prop)
+    if (!pd) throw new BizError('动作要改的字段不存在: ' + prop)
     const notWritable = writableProblem(pd)
     if (notWritable) {
       r.ok = false
@@ -406,13 +406,13 @@ function pathGet(root, path) {
 function createObjectEffect(def, type, obj, effect, params, performedBy, r) {
   const targetName = sv(effect.target_type)
   const target = db.findOne('objectTypeDef', (t) => t.apiName === targetName)
-  if (!target) throw new BizError('动作要新建的对象类型不存在: ' + targetName)
+  if (!target) throw new BizError('动作要新建的业务对象不存在: ' + targetName)
   const props = {}
   for (const aObj of asList(effect.assignments)) {
     const a = asMap(aObj)
     const prop = sv(a.prop)
     const pd = db.findOne('propertyDef', (p) => p.objectTypeId === target.id && p.apiName === prop)
-    if (!pd) throw new BizError(`动作要写的属性在 ${targetName} 上不存在: ${prop}`)
+    if (!pd) throw new BizError(`动作要写的字段在 ${targetName} 上不存在: ${prop}`)
     let v
     if ('from_param' in a) v = params[sv(a.from_param)]
     else if ('from_prop' in a) v = sv(a.from_prop) === '$id' ? obj.ontologyId : obj.props[sv(a.from_prop)]
@@ -494,7 +494,7 @@ function tableOf(type, sourceSystemId) {
   const task = db.findOne('syncTask', (t) => idEq(t.objectTypeId, type.id) && idEq(t.sourceSystemId, sourceSystemId))
   const cfg = task?.config || {}
   if (!source || !cfg.collection) throw new BizError(`「${type.displayName}」在 ${source?.name ?? '该系统'} 没有接入的源表`)
-  if (source.status === 'DISABLED') throw new BizError(`数据来源「${source.name}」已停用`)
+  if (source.status === 'DISABLED') throw new BizError(`源系统「${source.name}」已停用`)
   return { source, collection: sv(cfg.collection), keyField: cfg.record_key_field == null ? null : sv(cfg.record_key_field) }
 }
 

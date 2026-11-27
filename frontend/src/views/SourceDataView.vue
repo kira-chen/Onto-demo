@@ -1,4 +1,5 @@
 <script setup>
+import BackLink from '../components/common/BackLink.vue'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import SourceTables from '../components/SourceTables.vue'
@@ -13,7 +14,7 @@ const initialTable = computed(() => (typeof route.query.table === 'string' ? rou
 
 <template>
   <div class="back-bar">
-    <router-link :to="`/scenarios/${code}`" class="back">← 返回场景信息</router-link>
+    <BackLink :to="`/scenarios/${code}`" label="返回场景信息" />
   </div>
   <SourceTables :key="code" :code="code" :initial-table="initialTable" />
 </template>
@@ -22,12 +23,6 @@ const initialTable = computed(() => (typeof route.query.table === 'string' ? rou
 .back-bar {
   margin-bottom: var(--space-3);
 }
-.back {
-  color: var(--c-accent);
-  text-decoration: none;
-  font-size: var(--fs-sm);
-}
-.back:hover {
-  text-decoration: underline;
-}
+
+
 </style>

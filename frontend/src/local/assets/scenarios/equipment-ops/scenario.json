@@ -1,7 +1,7 @@
 {
   "code": "equipment-ops",
   "name": "炼化设备智能运维",
-  "description": "EAM / DCS / 点检 App / 作业票 / 备件 MRO 五个源、九张表，各用各的字段命名与设备编码。对象：装置单元、设备、工单、缺陷、位号、点检记录、作业票、备件。预埋剧情：位号强证据自动归户、口语设备名进待确认队列、近名不同机、码表外枚举告警、带单位与货币符号的数值归一、实时位号穿透与降级。",
+  "description": "EAM / DCS / 点检 App / 作业票 / 备件 MRO 五个源系统、九张表，各用各的字段命名与设备编码。业务对象：装置单元、设备、维修工单、缺陷、位号、点检记录、作业票、备件。预设情节：写成位号的自动认上、口语设备名进待确认解析结果、名字相近的不同设备、带单位与货币符号的数值统一、实时数据连不上时显示最后取到的值。",
   "data_as_of": "2026-09-20",
   "auto_publish": true,
   "value_types": [
@@ -1309,7 +1309,7 @@
       "api_name": "changeEquipmentStatus",
       "display_name": "变更设备状态",
       "object_type": "Equipment",
-      "description": "运维处置：把一台或一批设备切换到新状态（如转检修、恢复运行）。改动落本体编辑审计，并按 write_class 记录回写 EAM 的意图。",
+      "description": "运维处置：把一台或一批设备切换到新状态（如转检修、恢复运行）。执行时先回写 EAM，成功后再改设备状态并留痕。",
       "params": [
         {
           "name": "new_status",
@@ -1554,7 +1554,7 @@
         }
       ],
       "output": {
-        "description": "result.score 健康分、result.grade 等级、components 五项分项得分与依据、recommendations 处置建议"
+        "description": "健康分与等级、五项分项得分与依据、处置建议"
       },
       "source_file": "functions/equipmentHealthScore.fn.js"
     },
@@ -1587,7 +1587,7 @@
         }
       ],
       "output": {
-        "description": "rows 按优先级排序的设备清单（健康分、等级、优先级、主要原因），result.top 前几名设备名"
+        "description": "按优先级排好的设备清单（健康分、等级、优先级、主要原因）和排在最前的几台"
       },
       "source_file": "functions/maintenancePriorityRanking.fn.js"
     },
@@ -1620,7 +1620,7 @@
         }
       ],
       "output": {
-        "description": "rows 每种备件的可用 / 安全库存 / 预计需求 / 缺口 / 可支撑天数 / 风险，result.at_risk 有风险的种数"
+        "description": "每种备件的可用量、安全库存、预计需求、缺口、可支撑天数和风险，以及有风险的种数"
       },
       "source_file": "functions/sparePartGapForecast.fn.js"
     },
@@ -1645,7 +1645,7 @@
         }
       ],
       "output": {
-        "description": "result.advice 建议、result.reasons 理由、result.suggested_order 工单草稿（设备号 / 工单类型 / 描述 / 优先级）、triggers 继续观察时的再评估触发条件"
+        "description": "是否开单的建议和理由、工单草稿（设备、工单类型、描述、优先级），继续观察时的再评估条件"
       },
       "source_file": "functions/defectWorkOrderAdvice.fn.js"
     }
@@ -1743,7 +1743,8 @@
               "value": [
                 "立即开单",
                 "建议开单"
-              ]
+              ],
+              "label": "建议"
             }
           ],
           "title": "紧急缺陷待开单：{trigger.defect_desc}",
@@ -1767,7 +1768,8 @@
               "value": [
                 "立即开单",
                 "建议开单"
-              ]
+              ],
+              "label": "建议"
             }
           ],
           "title": "紧急缺陷待确认：{trigger.defect_desc}",

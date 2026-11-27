@@ -136,7 +136,7 @@ function doImport(code, def) {
     for (const impl of asList(ot.implements)) {
       const ifaceId = interfaceIdByApiName.get(str(impl))
       if (ifaceId == null) {
-        throw new BizError(`对象类型 ${t.apiName} 声明实现了未声明的接口: ${jstr(impl)}`)
+        throw new BizError(`业务对象 ${t.apiName} 声明实现了未声明的接口: ${jstr(impl)}`)
       }
       db.insert('objectTypeInterface', { objectTypeId: t.id, interfaceId: ifaceId })
     }
@@ -198,7 +198,7 @@ function doImport(code, def) {
   for (const tm of asList(def.sync_tasks)) {
     const type = typeByApiName.get(str(tm.object_type))
     const sys = sysByCode.get(str(tm.source_system))
-    if (!type || !sys) throw new BizError('同步任务引用了未声明的对象类型或源系统: ' + jstr(tm))
+    if (!type || !sys) throw new BizError('同步任务引用了未声明的业务对象或源系统: ' + jstr(tm))
     if (!db.findOne('syncTask', (x) => x.objectTypeId === type.id && x.sourceSystemId === sys.id)) {
       db.insert('syncTask', {
         objectTypeId: type.id,
@@ -216,7 +216,7 @@ function doImport(code, def) {
   let actionCount = 0
   for (const am of asList(def.action_types)) {
     const type = typeByApiName.get(str(am.object_type))
-    if (!type) throw new BizError('动作类型引用了未声明的对象类型: ' + jstr(am.object_type))
+    if (!type) throw new BizError('动作类型引用了未声明的业务对象: ' + jstr(am.object_type))
     const apiName = str(am.api_name)
     if (db.findOne('actionTypeDef', (x) => x.apiName === apiName)) continue
     db.insert('actionTypeDef', {
@@ -313,7 +313,7 @@ export function reset() {
   for (const s of db.scenarios.list()) db.scenarios.resetRecords(s.code)
   return {
     message:
-      '已清空全部数据（业务对象、数据来源、同步来的数据、叫法登记、处理记录），回到初始状态。装入场景后数据来源会重新登记。',
+      '已清空全部数据（业务对象、源系统、同步来的数据、叫法登记、处理记录），回到初始状态。装入场景后源系统会重新登记。',
   }
 }
 

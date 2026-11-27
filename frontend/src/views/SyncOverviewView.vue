@@ -68,7 +68,7 @@ const lastSummary = computed(() => syncState.value.lastResult)
 async function runAllNow() {
   const result = runOnce('manual')
   if (!result) {
-    ElMessage.info(syncState.value.running ? '正在同步中，请稍候' : '没有可运行的同步任务，先到「场景包」装入一个场景')
+    ElMessage.info(syncState.value.running ? '正在同步中，请稍候' : '没有可运行的同步任务，先到「场景信息」装入场景包')
     return
   }
   const { succeeded, total, failed, skipped, stats: st } = result

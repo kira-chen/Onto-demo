@@ -168,7 +168,7 @@ async function resetData() {
         </div>
 
         <div class="sys-facts">
-          <span class="fact"><b>来源系统</b>{{ activeSystem.name }}</span>
+          <span class="fact"><b>源系统</b>{{ activeSystem.name }}</span>
           <span v-if="activeSystem.style" class="fact"><b>命名风格</b>{{ activeSystem.style }}</span>
           <span v-if="activeSystem.idHint" class="fact"><b>对象标识</b>{{ activeSystem.idHint }}</span>
           <span v-if="activeSystem.timeHint" class="fact"><b>时间格式</b>{{ activeSystem.timeHint }}</span>
@@ -184,11 +184,11 @@ async function resetData() {
                   <div class="th-name">
                     {{ f.name }}
                     <span v-if="f.name === tableDef.key" class="th-tag key">主键</span>
-                    <span v-if="f.evidence" class="th-tag ev" title="跨系统认出同一个对象的线索">归户线索</span>
+                    <span v-if="f.evidence" class="th-tag ev" title="跨系统认出同一个对象的线索">认人线索</span>
                     <span v-if="f.sensitive" class="th-tag sens" title="对低许可级角色脱敏">敏感</span>
                   </div>
                   <div class="th-label">{{ f.label || '—' }}</div>
-                  <div v-if="f.mappedTo.length" class="th-map" :title="'本体里取用这个字段的属性：' + f.mappedTo.join('、')">→ {{ f.mappedTo[0] }}<template v-if="f.mappedTo.length > 1"> 等 {{ f.mappedTo.length }} 处</template></div>
+                  <div v-if="f.mappedTo.length" class="th-map" :title="'业务对象里用到这一列的字段：' + f.mappedTo.join('、')">→ {{ f.mappedTo[0] }}<template v-if="f.mappedTo.length > 1"> 等 {{ f.mappedTo.length }} 处</template></div>
                 </th>
               </tr>
             </thead>
@@ -196,7 +196,7 @@ async function resetData() {
               <tr v-for="(r, i) in rows" :key="i">
                 <td v-for="f in tableDef.fields" :key="f.name" :class="{ mono: f.mono, wide: f.wide }">
                   <span class="cell">
-                      <span v-if="isEmpty(r[f.name])" class="empty">{{ r[f.name] === '' ? '（空串）' : 'null' }}</span>
+                      <span v-if="isEmpty(r[f.name])" class="empty">{{ r[f.name] === '' ? '（空串）' : '（空）' }}</span>
                       <template v-else>{{ cellText(r[f.name]) }}</template>
                       <span v-if="enumText(f, r[f.name])" class="enum">{{ enumText(f, r[f.name]) }}</span>
                       <span v-else-if="isUnknownEnum(f, r[f.name])" class="enum unknown">码表外</span>

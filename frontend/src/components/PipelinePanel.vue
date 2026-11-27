@@ -133,7 +133,7 @@ async function saveInput() {
 }
 async function removeInput(i) {
   try {
-    await ElMessageBox.confirm(`不再从「${tableTitle(i.system.code, i.collection)}」取数？`, '去掉输入表', { type: 'warning' })
+    await ElMessageBox.confirm(`不再从「${tableTitle(i.system.code, i.collection)}」取数？`, '删除输入表', { type: 'warning' })
   } catch {
     return
   }
@@ -235,7 +235,7 @@ async function saveColumn() {
 }
 async function removeColumn(c) {
   try {
-    await ElMessageBox.confirm(`不再取 ${c.source_field} 这一列？业务对象上的「${c.display_name}」字段和它已有的值会一起去掉。`, '去掉这一列', { type: 'warning' })
+    await ElMessageBox.confirm(`不再取 ${c.source_field} 这一列？业务对象上的「${c.display_name}」字段和它已有的值会一起删除。`, '删除这一列', { type: 'warning' })
   } catch {
     return
   }
@@ -279,7 +279,7 @@ async function removeColumn(c) {
             <div class="ic-top">
               <el-tag v-if="i.main" size="small" type="success" effect="dark">主表</el-tag>
               <b>{{ tableTitle(i.system.code, i.collection) }}</b>
-              <a v-if="!i.main" href="#" class="x" title="去掉" @click.prevent="removeInput(i)">×</a>
+              <a v-if="!i.main" href="#" class="x" title="删除" @click.prevent="removeInput(i)">×</a>
             </div>
             <div class="ic-sub">{{ i.system.name }} · {{ i.collection }} · {{ i.total ?? '—' }} 行</div>
             <div class="ic-run">
@@ -320,12 +320,12 @@ async function removeColumn(c) {
             <span v-for="f in pl.formulas" :key="f.prop_id" class="col-chip">{{ f.display_name }} = {{ f.formula_text }}</span>
           </div>
         </div>
-        <div v-if="pl.orphan_columns.length" class="dim small">另有 {{ pl.orphan_columns.length }} 个字段的来源系统没有接入管道：{{ pl.orphan_columns.map((c) => c.display_name).join('、') }}</div>
+        <div v-if="pl.orphan_columns.length" class="dim small">另有 {{ pl.orphan_columns.length }} 个字段的源系统没有接入管道：{{ pl.orphan_columns.map((c) => c.display_name).join('、') }}</div>
       </section>
 
       <!-- ③ 认人 -->
       <section class="step">
-        <div class="step-head"><span class="no">3</span><span class="step-title">认人</span><span class="step-sub">每张表的每一行属于哪个{{ pl.object_type.display_name }}；认人用的列为空的行停在清洗，记入「数据质量检查」；认不准的进「待确认解析结果」，由人来认</span></div>
+        <div class="step-head"><span class="no">3</span><span class="step-title">认人</span><span class="step-sub">每张表的每一行属于哪个{{ pl.object_type.display_name }}；认人用的列为空的行停在清洗，记入「数据质量检查」；认不准的进「待确认解析结果」，由人确认</span></div>
         <div v-if="!main" class="dim">先加一张主表，它的主键列会成为对象编号。</div>
         <template v-else>
           <div class="rule-line">
@@ -342,7 +342,7 @@ async function removeColumn(c) {
               <ul v-if="identityText.length">
                 <li v-for="(t, k) in identityText" :key="k">{{ t }}</li>
               </ul>
-              <div v-else class="dim">还没设规则：认不出的行都进「待确认解析结果」，由人来认。</div>
+              <div v-else class="dim">还没设规则：认不出的行都进「待确认解析结果」，由人确认。</div>
               <a href="#" class="link" @click.prevent="identityEditing = true">修改规则</a>
             </template>
             <el-form v-else label-width="96px" class="rule-form">
@@ -359,7 +359,7 @@ async function removeColumn(c) {
                   <el-button size="small" @click="identityForm.strong.push({ prop: '', field: '' })">加一条</el-button>
                 </div>
               </el-form-item>
-              <el-form-item label="相似交人认">
+              <el-form-item label="相似交人确认">
                 <div class="rf-row">
                   <el-input v-model="identityForm.fuzzy.field" placeholder="对方表里的列名" style="width: 180px" />
                   <span class="dim">≈</span>
@@ -413,7 +413,7 @@ async function removeColumn(c) {
     <!-- 加一张表 -->
     <el-dialog v-model="inputDialog" :title="main ? '加一张输入表' : '加主表'" width="480px">
       <el-form label-width="110px">
-        <el-form-item label="来源系统">
+        <el-form-item label="源系统">
           <el-select v-model="inputForm.sourceSystemId" style="width: 100%" @change="onInputSystem">
             <el-option v-for="s in meta.sourceSystems" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>

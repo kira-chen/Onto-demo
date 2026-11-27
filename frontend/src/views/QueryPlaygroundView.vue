@@ -172,7 +172,7 @@ function metaChips(step) {
       <div v-if="showTrace" class="panel">
         <div class="panel-title">执行链路（每一步的输入 / 输出）</div>
         <details class="sys-prompt">
-          <summary>System Prompt（本次拼装结果，含今天日期与本体模型简表）</summary>
+          <summary>系统提示词（本次拼装结果，含今天日期与业务对象简表）</summary>
           <pre class="mono">{{ result.system_prompt }}</pre>
         </details>
 
@@ -221,23 +221,9 @@ function metaChips(step) {
 .cfg-alert {
   border-radius: var(--radius-md);
 }
-.panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-lg);
-  padding: var(--space-5);
-}
-.panel-title {
-  font-size: var(--fs-md);
-  font-weight: 600;
-  color: var(--c-text-strong);
-  margin-bottom: var(--space-2);
-}
-.panel-sub {
-  font-size: var(--fs-sm);
-  color: var(--c-text-muted);
-  margin-bottom: var(--space-3);
-}
+
+
+
 .examples {
   margin-top: var(--space-3);
   display: flex;

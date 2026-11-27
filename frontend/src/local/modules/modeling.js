@@ -153,7 +153,7 @@ export function createProperty(objectTypeId, body) {
   const t = getType(objectTypeId)
   const p = fromBody(PROPERTY_FIELDS, body, PROPERTY_DEFAULTS)
   if (db.findOne('propertyDef', (x) => x.objectTypeId === t.id && x.apiName === p.apiName)) {
-    throw new BizError(`属性 api_name 已存在: ${p.apiName}`)
+    throw new BizError(`字段标识已存在: ${p.apiName}`)
   }
   p.objectTypeId = t.id
   checkSensitivity(p.sensitivity)
@@ -163,7 +163,7 @@ export function createProperty(objectTypeId, body) {
 export const createProp = createProperty
 
 export function updateProperty(propId, body) {
-  const p = db.mustGet('propertyDef', propId, `属性不存在: ${propId}`)
+  const p = db.mustGet('propertyDef', propId, `字段不存在: ${propId}`)
   const patch = fromBody(PROPERTY_FIELDS, body)
   const changes = {}
   for (const f of [
@@ -253,10 +253,10 @@ function markDraftOnStructuralChange(objectTypeId) {
 
 /** 码表映射编辑器左列：该属性在源系统实际出现过的码值 */
 export function observedValues(propId) {
-  const p = db.mustGet('propertyDef', propId, `属性不存在: ${propId}`)
+  const p = db.mustGet('propertyDef', propId, `字段不存在: ${propId}`)
   if (p.sourceSystemId == null || p.sourceField == null) return []
   const s = db.get('sourceSystem', p.sourceSystemId)
-  if (!s) throw new BizError('来源系统不存在')
+  if (!s) throw new BizError('源系统不存在')
   // 优先取同步任务配置里的集合，否则扫该源全部集合找包含该字段的
   const task = db.findOne('syncTask', (t) => t.objectTypeId === p.objectTypeId && t.sourceSystemId === s.id)
   const collection = task ? (task.config == null ? null : task.config.collection ?? null) : null
@@ -320,14 +320,14 @@ export function validate(t) {
   // 1. 编号规则完整
   if (t.pkStrategy === 'BORROW') {
     if (t.pkSourceSystemId == null || isBlank(t.pkSourceField)) {
-      problems.push('编号规则选了「沿用来源系统的编号」，但还没选定是哪个系统的哪个字段')
+      problems.push('编号规则选了「沿用源系统的编号」，但还没选定是哪个系统的哪个字段')
     }
   } else if (t.pkStrategy === 'MINT') {
     if (isBlank(t.pkPrefix)) {
       problems.push('编号规则选了「平台自动生成」，但还没填编号前缀（如 c_）')
     }
   } else {
-    problems.push('还没选编号规则（沿用来源系统编号 / 平台自动生成）')
+    problems.push('还没选编号规则（沿用源系统编号 / 平台自动生成）')
   }
   // 2. 属性逐条校验
   const props = listProps(t.id)
@@ -344,12 +344,12 @@ export function validate(t) {
           if (!db.findOne('objectTypeDef', (x) => x.apiName === jstr(lc.to))) problems.push(label + '要换成编号的对方对象不存在：' + jstr(lc.to))
           if (isBlank(lc.alias_system)) problems.push(label + '没写按哪个系统的叫法对照来换')
         } else if (p.sourceSystemId == null || isBlank(p.sourceField)) {
-          problems.push(label + '选了定时同步，但还没配数据来自哪个系统的哪个字段')
+          problems.push(label + '是数据管道的字段，但还没配数据来自哪个系统的哪个字段')
         }
         break
       case 'VIRTUAL':
         if (p.sourceSystemId == null || p.resolverConfig == null || p.resolverConfig.call == null) {
-          problems.push(label + '选了实时获取，但还没配来源系统或取数地址')
+          problems.push(label + '选了实时获取，但还没配源系统或取数地址')
         }
         break
       case 'FUNCTION': {
@@ -427,7 +427,7 @@ export function validate(t) {
         }
         break
       default:
-        problems.push(label + '还没选取数方式（定时同步 / 实时获取 / 自动计算）')
+        problems.push(label + '还没选数据怎么来（数据管道 / 实时获取 / 自动计算 / 函数算出）')
     }
     if (p.dataType === 'ENUM') {
       const cfg = p.transformConfig
@@ -489,7 +489,7 @@ export function validate(t) {
       }
       const via = 'via' in rule ? jstr(rule.via) : 'direct'
       if (via === 'alias' && rule.alias_system == null) {
-        problems.push(label + '选了「经叫法对照表转换」，但还没写对方编号来自哪个系统')
+        problems.push(label + '选了「经叫法对照转换」，但还没写对方编号来自哪个系统')
       }
     }
   }
@@ -587,8 +587,8 @@ function validateIdentity(t, props, propNames) {
   if (identity == null || Object.keys(identity).length === 0) {
     if (needsIdentity) {
       problems.push(
-        `这个对象要从 ${sourceCount} 个系统取数，但还没配归户规则（靠哪个字段认出「是同一个客户」）` +
-          '——不配的话，非权威源的记录会全部进待确认队列等人工裁决'
+        `这个对象要从 ${sourceCount} 个系统取数，但还没配认人规则（靠哪个字段认出是同一个对象）` +
+          '——不配的话，主表以外的记录会全部进「待确认解析结果」等人确认'
       )
     }
     return problems
@@ -597,20 +597,20 @@ function validateIdentity(t, props, propNames) {
   if (Array.isArray(identity.strong)) {
     for (const rule of identity.strong) {
       if (!isMap(rule)) {
-        problems.push('归户规则的强证据项格式不对，应为 {prop, field}')
+        problems.push('认人规则里「相同即认定」的一项没写全：要写对哪个字段、比源表哪一列')
         continue
       }
       const prop = rule.prop
       if (prop == null || !propNames.has(jstr(prop))) {
-        problems.push('归户强证据引用了不存在的字段: ' + jstr(prop))
+        problems.push('认人规则「相同即认定」用到了不存在的字段: ' + jstr(prop))
       }
       if (rule.field == null) {
-        problems.push(`归户强证据「${jstr(prop)}」还没写对应源系统里的字段名`)
+        problems.push(`认人规则「相同即认定」的「${jstr(prop)}」还没写比源表哪一列`)
       }
       // 强证据比的是落库值：虚拟/派生属性从不落库，配上去会让该源记录全量进待确认队列
       const sp = props.find((x) => x.apiName === jstr(prop))
       if (sp && sp.mode !== 'MATERIALIZED') {
-        problems.push(`归户强证据「${jstr(prop)}」必须是定时同步的字段，实时获取/自动计算的字段不落库，永远匹配不上`)
+        problems.push(`认人规则「相同即认定」的「${jstr(prop)}」必须是数据管道的字段：实时获取、自动计算的字段不存，永远比不上`)
       }
     }
   }
@@ -619,14 +619,14 @@ function validateIdentity(t, props, propNames) {
     const fuzzy = identity.fuzzy
     const prop = fuzzy.prop
     if (prop == null || !propNames.has(jstr(prop))) {
-      problems.push('归户模糊匹配引用了不存在的字段: ' + jstr(prop))
+      problems.push('认人规则「相似交人确认」用到了不存在的字段: ' + jstr(prop))
     }
     if (fuzzy.field == null) {
-      problems.push('归户模糊匹配还没写对应源系统里的字段名')
+      problems.push('认人规则「相似交人确认」还没写比源表哪一列')
     }
     const fp = props.find((x) => x.apiName === jstr(prop))
     if (fp && fp.mode !== 'MATERIALIZED') {
-      problems.push(`归户模糊匹配「${jstr(prop)}」必须是定时同步的字段`)
+      problems.push(`认人规则「相似交人确认」的「${jstr(prop)}」必须是数据管道的字段`)
     }
     const threshold = fuzzy.threshold
     if (threshold != null) {
@@ -634,9 +634,9 @@ function validateIdentity(t, props, propNames) {
       const s = jstr(threshold).trim()
       const v = s === '' ? NaN : Number(s)
       if (Number.isNaN(v) && !/^[+-]?NaN$/.test(s)) {
-        problems.push('归户模糊匹配的相似度阈值不是数字: ' + jstr(threshold))
+        problems.push('认人规则「相似交人确认」的相似度不是数字: ' + jstr(threshold))
       } else if (v <= 0 || v > 1) {
-        problems.push('归户模糊匹配的相似度阈值应在 0~1 之间，当前: ' + jstr(threshold))
+        problems.push('认人规则「相似交人确认」的相似度应在 0~1 之间，当前: ' + jstr(threshold))
       }
     }
   }

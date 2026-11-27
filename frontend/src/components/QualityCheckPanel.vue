@@ -1,4 +1,5 @@
 <script setup>
+import ObjectFilter from './common/ObjectFilter.vue'
 import { computed, onMounted, watch } from 'vue'
 import { relativeTime } from '../utils/format'
 import { usePipelineLabels } from './usePipelineLabels'
@@ -61,9 +62,7 @@ const objectOptions = computed(() => [...new Map(allRows.value.map((r) => [r.typ
 <template>
   <div>
     <div class="toolbar">
-      <el-select v-model="objectSel" size="small" clearable placeholder="全部业务对象" style="width: 160px">
-        <el-option v-for="o in objectOptions" :key="o.value" :label="o.label" :value="o.value" />
-      </el-select>
+      <ObjectFilter v-model="objectSel" :options="objectOptions" />
     </div>
     <el-table v-loading="loading" :data="rows" size="small" stripe :row-key="(r) => r.key">
       <el-table-column label="业务对象" width="90">
@@ -89,15 +88,6 @@ const objectOptions = computed(() => [...new Map(allRows.value.map((r) => [r.typ
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--space-3);
-}
-.empty-hint {
-  text-align: center;
-  color: var(--c-text-muted);
-  font-size: var(--fs-sm);
-  padding: 18px 0;
-}
+
+
 </style>

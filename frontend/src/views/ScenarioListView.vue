@@ -165,17 +165,17 @@ const glyph = (row) => String(row.name || row.code || '?').trim().charAt(0)
                 <div class="desc" :title="row.description">{{ row.description }}</div>
 
                 <div class="stats">
-                  <div class="stat">
-                    <div class="num">{{ row.source_systems ?? 0 }}</div>
-                    <div class="label">来源系统</div>
+                  <div class="stat-card">
+                    <div class="stat-num">{{ row.source_systems ?? 0 }}</div>
+                    <div class="stat-label">源系统</div>
                   </div>
-                  <div class="stat">
-                    <div class="num">{{ row.collections ?? 0 }}</div>
-                    <div class="label">数据表</div>
+                  <div class="stat-card">
+                    <div class="stat-num">{{ row.collections ?? 0 }}</div>
+                    <div class="stat-label">源表</div>
                   </div>
-                  <div class="stat" :class="{ empty: !row.imported }">
-                    <div class="num">{{ row.object_types ?? 0 }}</div>
-                    <div class="label">业务对象</div>
+                  <div class="stat-card" :class="{ empty: !row.imported }">
+                    <div class="stat-num">{{ row.object_types ?? 0 }}</div>
+                    <div class="stat-label">类业务对象</div>
                   </div>
                 </div>
 
@@ -483,29 +483,11 @@ const glyph = (row) => String(row.name || row.code || '?').trim().charAt(0)
   grid-template-columns: repeat(3, 1fr);
   gap: var(--space-2);
 }
-.stat {
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  padding: var(--space-2) 0;
-  text-align: center;
-}
-.stat.empty {
-  border-style: dashed;
-}
-.stat.empty .num {
-  color: var(--c-text-faint);
-}
-.num {
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-  line-height: var(--lh-tight);
-}
-.label {
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-  margin-top: 2px;
-}
+
+
+
+
+
 .card-foot {
   display: flex;
   align-items: center;

@@ -70,7 +70,7 @@ export function normalizeDecl(decl, objectTypeByApiName) {
     const t = objectTypeByApiName
       ? objectTypeByApiName(sv(decl.object_type))
       : db.findOne('objectTypeDef', (x) => x.apiName === sv(decl.object_type))
-    if (!t) throw new BizError(`函数 ${apiName} 绑定了不存在的对象类型: ${decl.object_type}`)
+    if (!t) throw new BizError(`函数 ${apiName} 绑定了不存在的业务对象: ${decl.object_type}`)
     objectTypeId = t.id
   }
   const seen = new Set()
@@ -368,7 +368,7 @@ function makeContext(role, performedBy, depth, opts = {}) {
     async virtual(typeApiName, obj, propApiName) {
       const t = typeByApiName(typeApiName)
       const p = propByApiName(t.id, propApiName)
-      if (!p || p.mode !== 'VIRTUAL') throw new BizError(`${typeApiName}.${propApiName} 不是实时获取的属性`)
+      if (!p || p.mode !== 'VIRTUAL') throw new BizError(`${typeApiName}.${propApiName} 不是实时获取的字段`)
       try {
         return await resolveVirtual(p, obj.ontologyId, obj.props || {}, false)
       } catch (e) {
