@@ -6,7 +6,7 @@ import * as api from '../api'
 import ActionApplyDialog from '../components/ActionApplyDialog.vue'
 import { useTodoStore } from '../stores/todo'
 import { onSyncState } from '../local/scheduler'
-import { relativeTime, fmtTime } from '../utils/format'
+import { relativeTime, fmtTime, PRIORITY, toneTag, whoText, goObject as openObject } from '../utils/format'
 
 /**
  * 待办（T4，2026-10-21）：自动化规则在同步后发现情况时生成的处理事项。
@@ -22,8 +22,6 @@ const STATUS_TABS = [
   { value: 'DONE', label: '已完成' },
   { value: 'DISMISSED', label: '已忽略' },
 ]
-const PRIORITY = { HIGH: { text: '高', type: 'danger' }, MEDIUM: { text: '中', type: 'warning' }, LOW: { text: '低', type: 'info' } }
-const TONE_TYPE = { good: 'success', warn: 'warning', bad: 'danger', info: 'info' }
 
 const status = ref('OPEN')
 const todos = ref([])
@@ -91,7 +89,7 @@ async function close(t, st) {
   let note = ''
   try {
     const r = await ElMessageBox.prompt('可以留一句说明（选填）', title, {
-      confirmButtonText: st === 'DONE' ? '标记完成' : '忽略',
+      confirmButtonText: st === 'DONE' ? '已线下处理' : '忽略',
       cancelButtonText: '取消',
       inputPlaceholder: st === 'DONE' ? '如：已通知相关人员处理' : '如：已核实，无需处理',
       inputValidator: (v) => (v && v.length > 200 ? '最多 200 个字' : true),
@@ -102,7 +100,7 @@ async function close(t, st) {
   }
   try {
     await api.closeTodo(t.id, st, note)
-    ElMessage.success(st === 'DONE' ? '已标记完成' : '已忽略')
+    ElMessage.success(st === 'DONE' ? '已标记为线下处理' : '已忽略')
     load()
   } catch (e) {
     /* 拦截器已提示 */
@@ -112,18 +110,13 @@ async function close(t, st) {
 /* ---------------- 展示 ---------------- */
 
 function goObject(ref) {
-  if (ref?.object_type && ref.exists !== false) router.push(`/objects/${ref.object_type}/${encodeURIComponent(ref.ontology_id)}`)
+  if (ref?.exists !== false) openObject(router, ref?.object_type, ref?.ontology_id)
 }
 
 function goRule(t) {
   router.push({ path: '/automations', query: { rule: t.rule } })
 }
 
-function tagOf(h, ev) {
-  if (h.tone) return TONE_TYPE[h.tone] || 'info'
-  const t = ev.tones?.[String(h.value)]
-  return t ? TONE_TYPE[t] || 'info' : null
-}
 
 function resolutionText(t) {
   const r = t.resolution || {}
@@ -180,7 +173,7 @@ function resolutionText(t) {
           <router-link :to="{ path: '/functions', query: { fn: ev.function } }" class="ev-fn">ƒ {{ ev.display_name }}</router-link>
           <span v-for="h in ev.headline || []" :key="h.label" class="ev-item">
             <span class="ev-label">{{ h.label }}</span>
-            <el-tag v-if="tagOf(h, ev)" size="small" :type="tagOf(h, ev)" effect="plain">{{ h.value }}</el-tag>
+            <el-tag v-if="toneTag(h, ev)" size="small" :type="toneTag(h, ev)" effect="plain">{{ h.value }}</el-tag>
             <b v-else>{{ h.value }}</b>
           </span>
         </div>
@@ -199,7 +192,7 @@ function resolutionText(t) {
             ，新建了 <a href="#" class="obj mono" @click.prevent="goObject(t.resolution.created)">{{ t.resolution.created.ontology_id }}</a>
           </template>
           <span v-if="t.resolution?.note" class="note">「{{ t.resolution.note }}」</span>
-          <span class="dim">· {{ t.resolved_by }} · {{ relativeTime(t.resolved_at) }}</span>
+          <span class="dim">· {{ whoText(t.resolved_by) }} · {{ relativeTime(t.resolved_at) }}</span>
         </footer>
       </article>
     </div>

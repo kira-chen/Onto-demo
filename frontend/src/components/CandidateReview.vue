@@ -192,7 +192,7 @@ const goNext = () => cursor.value < queue.value.length - 1 && cursor.value++
 
       <!-- ① 源表里这样写的记录 -->
       <div class="sec-title">{{ ctx.tableTitle(c) }}里写「{{ probeValue }}」的记录</div>
-      <el-table :data="recordRows" size="small" border class="rec-table" max-height="260">
+      <el-table :data="recordRows" size="small" stripe class="rec-table" max-height="260">
         <el-table-column
           v-for="col in recordCols"
           :key="col.key"

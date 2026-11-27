@@ -47,6 +47,13 @@ export function describe(d) {
   m.rules = db.clone(d.rules) ?? null
   m.effect = db.clone(d.effect) ?? null
   m.params_from = db.clone(d.paramsFrom) ?? null
+  // 页面上用中文名展示：要改 / 新建的对象、字段，参数来源函数
+  const target = d.effect?.type === 'CREATE_OBJECT' ? db.findOne('objectTypeDef', (x) => x.apiName === d.effect.target_type) : t
+  m.target_display = target?.displayName ?? null
+  m.labels = Object.fromEntries(
+    [...db.find('propertyDef', (x) => x.objectTypeId === t?.id), ...(target && target !== t ? db.find('propertyDef', (x) => x.objectTypeId === target.id) : [])].map((p) => [p.apiName, p.displayName])
+  )
+  if (d.paramsFrom?.function) m.params_from_display = db.findOne('functionDef', (f) => f.apiName === d.paramsFrom.function)?.displayName ?? d.paramsFrom.function
   m.status = d.status
   // 场景包自带的不能在页面上删；用户自建的（AI 新建 / 页面新建）可以
   m.builtin = declaredByAnyPackage(d.apiName)
@@ -349,6 +356,7 @@ async function applyToOne(def, type, ontologyId, inputParams, performedBy, roleC
   r.ok = true
   r.before = before
   r.after = after
+  r.labels = labelsOf(type.id, before, after)
   r.writeback = writeback
   r.edit_id = edit.id
   return r
@@ -439,6 +447,7 @@ function createObjectEffect(def, type, obj, effect, params, performedBy, r) {
   r.ok = true
   r.before = {}
   r.after = props
+  r.labels = labelsOf(target.id, props)
   r.created = { object_type: target.apiName, object_type_display: target.displayName, ontology_id: ontologyId }
   r.writeback = writeback
   r.edit_id = edit.id
@@ -538,9 +547,9 @@ function writeBackUpdate(type, ontologyId, touched, after) {
       }
       return hit.map((r) => sv(r[rowKey] ?? ''))
     })
-    done.push({ system: t.source.name, collection: t.collection, rows, fields: pds.map((pd) => pd.sourceField) })
+    done.push({ system: t.source.name, collection: t.collection, rows, fields: pds.map((pd) => pd.sourceField), names: pds.map((pd) => pd.displayName) })
   }
-  return { attempted: true, ok: true, targets: done, detail: done.map((x) => `已写回 ${x.system} · ${x.collection}（${x.rows.join('、')}）的 ${x.fields.join('、')}`).join('；') }
+  return { attempted: true, ok: true, targets: done, detail: done.map((x) => `已回写 ${x.system}（${x.rows.join('、')}）：${x.names.join('、')}`).join('；') }
 }
 
 /** 新建对象：在目标对象的主表里插入一行（主键列 = 新编号，其余按字段对应的列填） */
@@ -569,7 +578,7 @@ function writeBackInsert(target, ontologyId, props) {
     if (stamp) row[changeField] = stamp
     records.push(row)
   })
-  return { attempted: true, ok: true, targets: [{ system: t.source.name, collection: t.collection, rows: [ontologyId], fields: Object.keys(row) }], detail: `已在 ${t.source.name} · ${t.collection} 新增一行（${ontologyId}）` }
+  return { attempted: true, ok: true, targets: [{ system: t.source.name, collection: t.collection, rows: [ontologyId], fields: Object.keys(row) }], detail: `已回写 ${t.source.name}：新增一行（${ontologyId}）` }
 }
 
 // ---------- 校验 ----------
@@ -654,8 +663,21 @@ function num(v) {
   return DECIMAL.test(s) ? Number(s) : null
 }
 
+/** 改前改后里的字段名 → 中文名（页面上显示「设备状态：运行 → 检修中」） */
+function labelsOf(typeId, ...maps) {
+  const out = {}
+  for (const k of new Set(maps.flatMap((m) => Object.keys(m || {})))) {
+    const p = db.findOne('propertyDef', (x) => x.objectTypeId === typeId && x.apiName === k)
+    if (p) out[k] = p.displayName
+  }
+  return out
+}
+
 function editView(e) {
+  const changedTypeId = e.createdObjectTypeId ?? e.objectTypeId
+  const createdType = e.createdObjectTypeId ? db.get('objectTypeDef', e.createdObjectTypeId) : null
   return {
+    labels: labelsOf(changedTypeId, e.before, e.after),
     id: e.id,
     action: e.actionApiName,
     ontology_id: e.ontologyId,
@@ -664,9 +686,10 @@ function editView(e) {
     after: db.clone(e.after) ?? null,
     writeback: db.clone(e.writeback) ?? null,
     created: e.createdOntologyId
-      ? { object_type: db.get('objectTypeDef', e.createdObjectTypeId)?.apiName ?? null, ontology_id: e.createdOntologyId }
+      ? { object_type: createdType?.apiName ?? null, object_type_display: createdType?.displayName ?? null, ontology_id: e.createdOntologyId }
       : null,
     object_type: db.get('objectTypeDef', e.objectTypeId)?.apiName ?? null,
+    object_type_display: db.get('objectTypeDef', e.objectTypeId)?.displayName ?? null,
     performed_by: e.performedBy ?? null,
     created_at: e.createdAt ?? null,
   }

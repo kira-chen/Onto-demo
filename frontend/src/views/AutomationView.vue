@@ -5,7 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import AiBuilderDialog from '../components/AiBuilderDialog.vue'
 import { useTodoStore } from '../stores/todo'
-import { relativeTime, fmtTime } from '../utils/format'
+import { relativeTime, fmtTime, OP_TEXT, PRIORITY } from '../utils/format'
 
 /**
  * 自动化规则（T4，2026-10-21）：数据变化时系统主动跑函数、生成待办或执行动作。
@@ -22,9 +22,7 @@ const loading = ref(false)
 const running = ref('')
 const focus = ref(route.query.rule ? String(route.query.rule) : '')
 
-const OP_TEXT = { eq: '等于', ne: '不等于', gt: '大于', gte: '不小于', lt: '小于', lte: '不大于', in: '是其中之一', not_in: '不是其中之一', empty: '为空', not_empty: '有值' }
 const REASON_TEXT = { sync: '同步后', manual: '手动运行' }
-const PRIORITY_TEXT = { HIGH: '高', MEDIUM: '中', LOW: '低' }
 
 async function load() {
   loading.value = true
@@ -136,7 +134,6 @@ function goTodos() {
     <section v-for="r in rules" :id="'rule-' + r.api_name" :key="r.api_name" class="rule" :class="{ off: !r.enabled, focus: focus === r.api_name }">
       <header class="rule-head">
         <div class="rule-name">{{ r.display_name }}</div>
-        <code class="rule-api">{{ r.api_name }}</code>
         <el-tag v-if="!r.builtin" size="small" type="info" effect="plain">自建</el-tag>
         <div class="rule-switch">
           <span class="dim">{{ r.enabled ? '启用中' : '已停用' }}</span>
@@ -160,7 +157,7 @@ function goTodos() {
         <li>
           <span class="step">处理谁</span>
           <div>
-            <template v-if="r.subject">沿关系「{{ r.subject.link }}」找到的{{ r.subject.display_name }}</template>
+            <template v-if="r.subject">关联的{{ r.subject.display_name }}</template>
             <template v-else>触发的{{ r.trigger.object_type_display }}本身</template>
           </div>
         </li>
@@ -170,10 +167,10 @@ function goTodos() {
             <li v-for="(e, i) in r.effects" :key="i">
               <template v-if="e.type === 'RUN_FUNCTION'">
                 跑函数「<router-link :to="{ path: '/functions', query: { fn: e.function } }">{{ e.function_display }}</router-link>」
-                <span class="dim">（结果记为 {{ e.as }}）</span>
+                
               </template>
               <template v-else-if="e.type === 'CREATE_TODO'">
-                生成待办「{{ e.title_display || e.title }}」<span class="dim">· 优先级{{ PRIORITY_TEXT[e.priority] }}<template v-if="e.assignee"> · 交给{{ e.assignee }}</template></span>
+                生成待办「{{ e.title_display || e.title }}」<span class="dim">· 优先级{{ PRIORITY[e.priority]?.text }}<template v-if="e.assignee"> · 交给{{ e.assignee }}</template></span>
                 <div v-if="e.suggestion" class="small">建议动作：<router-link to="/actions">{{ e.action_display }}</router-link>（参数预填，人确认后执行）</div>
               </template>
               <template v-else>

@@ -428,41 +428,41 @@ function cancelEdit() {
 
 <template>
   <div v-loading="loading" class="fn-page">
-    <div class="layout">
+    <div class="page-grid">
       <!-- 左：函数清单 -->
-      <aside class="side">
+      <aside class="side-list">
         <el-button type="primary" size="small" class="new-btn" @click="aiDialog = true">用一句话新建</el-button>
         <el-button size="small" text class="new-btn manual-btn" @click="startCreate">手写代码新建（进阶）</el-button>
         <el-empty v-if="!functions.length && !creating" :image-size="60" description="还没有函数。装入一个带函数声明的场景包，或者直接新建一个。" />
-        <div v-for="g in grouped" :key="g.title" class="group">
-          <div class="group-title">{{ g.title }}</div>
+        <div v-for="g in grouped" :key="g.title" class="side-section">
+          <div class="side-group">{{ g.title }}</div>
           <div
             v-for="f in g.items"
             :key="f.api_name"
-            class="fn-item"
+            class="side-item"
             :class="{ active: selected?.api_name === f.api_name }"
             @click="select(f)"
           >
-            <div class="fn-name">
+            <div class="side-name">
               {{ f.display_name }}
-              <el-tag v-if="f.modified" size="small" type="warning" effect="plain" class="mini-tag">已改</el-tag>
-              <el-tag v-else-if="!f.builtin" size="small" type="info" effect="plain" class="mini-tag">自定义</el-tag>
-              <el-tag v-if="f.status === 'DISABLED'" size="small" type="danger" effect="plain" class="mini-tag">停用</el-tag>
+              <el-tag v-if="f.modified" size="small" type="warning" effect="plain">已改</el-tag>
+              <el-tag v-else-if="!f.builtin" size="small" type="info" effect="plain">自建</el-tag>
+              <el-tag v-if="f.status === 'DISABLED'" size="small" type="danger" effect="plain">停用</el-tag>
             </div>
-            <div class="fn-api">ƒ {{ f.api_name }}</div>
+            <div class="side-meta">{{ f.object_type_display ? `作用于 ${f.object_type_display}` : '通用' }}</div>
           </div>
         </div>
-        <div v-if="creating" class="fn-item active">
-          <div class="fn-name">（新函数）</div>
-          <div class="fn-api">ƒ {{ draft?.api_name || '…' }}</div>
+        <div v-if="creating" class="side-item active">
+          <div class="side-name">（新函数）</div>
+          <div class="side-meta">还没保存</div>
         </div>
         <div class="side-note">
-          这些函数也会自动暴露给「查询体验」里的 AI（工具名 fn_函数名）。在这里改了声明或源码，AI 和对象详情页立即用新版本。
+          这些函数会自动交给「AI 问答」调用。在这里改了声明或源码，AI 问答和对象详情页立即用新版本。
         </div>
       </aside>
 
       <!-- 右：执行 / 编辑 -->
-      <main v-if="draft" class="main">
+      <main v-if="draft" class="page-main">
         <div class="panel">
           <div class="panel-head">
             <div>
@@ -665,87 +665,24 @@ function cancelEdit() {
 .fn-page {
   min-height: 300px;
 }
-.layout {
-  display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: var(--space-4);
-  align-items: start;
-}
-.side {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-lg);
-  padding: var(--space-3);
-  position: sticky;
-  top: var(--space-4);
-}
-.new-btn {
-  width: 100%;
-  margin-bottom: var(--space-3);
-}
+
+
+
 .manual-btn {
   margin: calc(-1 * var(--space-2)) 0 var(--space-3);
   font-size: var(--fs-xs);
 }
-.group + .group {
-  margin-top: var(--space-3);
-}
-.group-title {
-  font-size: var(--fs-xs);
-  color: var(--c-text-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 0 var(--space-2) var(--space-1);
-}
-.fn-item {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.fn-item:hover {
-  background: var(--bg-hover);
-}
-.fn-item.active {
-  background: var(--bg-selected);
-}
-.fn-name {
-  font-weight: var(--fw-medium);
-  color: var(--c-text-strong);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.mini-tag {
-  transform: scale(0.85);
-  transform-origin: left center;
-}
-.fn-api {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--c-text-faint);
-}
-.side-note {
-  margin-top: var(--space-4);
-  padding: var(--space-3);
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-  background: var(--bg-sunken);
-  border-radius: var(--radius-md);
-  line-height: 1.6;
-}
-.main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-lg);
-  padding: var(--space-5);
-}
+
+
+
+
+
+
+
+
+
+
+
 .test-panel {
   border-color: var(--c-warning);
 }
@@ -756,20 +693,8 @@ function cancelEdit() {
   align-items: flex-start;
   margin-bottom: var(--space-4);
 }
-.panel-title {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-  margin-bottom: var(--space-2);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.panel-sub {
-  font-size: var(--fs-sm);
-  color: var(--c-text-muted);
-  line-height: 1.6;
-}
+
+
 .panel-tags {
   flex-shrink: 0;
 }

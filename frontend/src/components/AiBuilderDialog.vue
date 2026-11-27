@@ -1,4 +1,5 @@
 <script setup>
+import { toneTag, diffText } from '../utils/format'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -135,17 +136,7 @@ function goCreated(c) {
   else router.push({ path: '/automations', query: { rule: c.api_name } })
 }
 
-const TONE_TYPE = { good: 'success', warn: 'warning', bad: 'danger', info: 'info' }
-function tagOf(h, trial) {
-  if (h.tone) return TONE_TYPE[h.tone] || 'info'
-  const t = trial.tones?.[String(h.value)]
-  return t ? TONE_TYPE[t] || 'info' : null
-}
 
-function diffText(t) {
-  const keys = Object.keys({ ...(t.before || {}), ...(t.after || {}) })
-  return keys.map((k) => `${k}：${t.before?.[k] ?? '—'} → ${t.after?.[k] ?? '—'}`).join('；')
-}
 
 const metaText = computed(() => {
   const m = result.value?.meta
@@ -209,7 +200,7 @@ const metaText = computed(() => {
             <div v-if="it.check.trial.headline?.length" class="chips">
               <span v-for="h in it.check.trial.headline" :key="h.label" class="chip">
                 <span class="dim">{{ h.label }}</span>
-                <el-tag v-if="tagOf(h, it.check.trial)" size="small" :type="tagOf(h, it.check.trial)" effect="plain">{{ h.value }}</el-tag>
+                <el-tag v-if="toneTag(h, it.check.trial)" size="small" :type="toneTag(h, it.check.trial)" effect="plain">{{ h.value }}</el-tag>
                 <b v-else>{{ h.value }}</b>
               </span>
             </div>

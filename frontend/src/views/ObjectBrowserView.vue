@@ -4,10 +4,8 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
-import { relativeTime, cellText } from '../utils/format'
-
-// 取数方式的通俗叫法（列头小字，仅展示用）
-const MODE_TEXT = { MATERIALIZED: '数据管道', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
+import { relativeTime, cellText, goObject, MODE_TEXT, pct } from '../utils/format'
+import TypeStatusTag from '../components/common/TypeStatusTag.vue'
 
 const router = useRouter()
 const meta = useMetaStore()
@@ -138,7 +136,7 @@ const searchPlaceholder = computed(() => {
 })
 
 function goDetail(type, ontologyId) {
-  router.push(`/objects/${type}/${encodeURIComponent(ontologyId)}`)
+  goObject(router, type, ontologyId)
 }
 
 function onRowClick(row) {
@@ -183,7 +181,7 @@ function onSortChange({ prop, order }) {
           <el-button :loading="searching" @click="doSearch">搜索</el-button>
         </template>
       </el-input>
-      <div class="search-hint">登记过的编号、简称、别名都能搜到</div>
+      <div class="search-hint">编号、简称、各系统里的叫法都能搜到</div>
 
       <div v-if="searchResult" class="search-result">
         <template v-if="searchResult.mode === 'CANDIDATES'">
@@ -198,7 +196,7 @@ function onSortChange({ prop, order }) {
             <span class="hit-display">{{ h.display }}</span>
             <span class="hit-meta">
               按叫法「{{ h.matched_alias }}」（来自 {{ h.matched_alias_system_name || h.matched_alias_system }}）对上的，相似度
-              {{ Math.round((h.match_score || 0) * 100) }}%
+              {{ pct(h.match_score || 0) }}%
             </span>
             <code class="hit-id">{{ h.ontology_id }}</code>
           </div>
@@ -212,7 +210,7 @@ function onSortChange({ prop, order }) {
           @close="searchResult = null"
         >
           <template #default>
-            {{ searchResult.hint || '登记过的编号、简称、别名才搜得到。' }}
+            {{ searchResult.hint || '编号、简称、各系统里的叫法才搜得到。' }}
             系统认不准的叫法会进<router-link :to="{ path: '/data-issues', query: { tab: 'resolve' } }">数据问题 · 待确认解析结果</router-link>，认过一次以后就能直接搜到。
           </template>
         </el-alert>
@@ -229,19 +227,20 @@ function onSortChange({ prop, order }) {
         >
           <template #label>
             {{ t.displayName }}
-            <el-tag v-if="t.status !== 'ACTIVE'" size="small" type="info" class="tab-tag">草稿</el-tag>
+            <TypeStatusTag v-if="t.status !== 'ACTIVE'" :status="t.status" class="tab-tag" />
           </template>
         </el-tab-pane>
       </el-tabs>
       <el-table
         v-loading="tableLoading"
         :data="rows"
+        size="small"
         stripe
         class="obj-table"
         @row-click="onRowClick"
         @sort-change="onSortChange"
       >
-        <el-table-column label="统一编号" width="150" fixed="left">
+        <el-table-column label="编号" width="150" fixed="left">
           <template #default="{ row }">
             <code>{{ row.ontology_id }}</code>
           </template>
@@ -256,7 +255,7 @@ function onSortChange({ prop, order }) {
         >
           <template #header>
             {{ c.display_name }}
-            <span class="col-mode">{{ MODE_TEXT[c.mode] || '' }}</span>
+            <span class="col-mode">{{ MODE_TEXT[c.stored ? 'MATERIALIZED' : c.mode] || '' }}</span>
           </template>
           <template #default="{ row }">{{ cellText(row.props?.[c.api_name]) }}</template>
         </el-table-column>
@@ -471,12 +470,7 @@ function onSortChange({ prop, order }) {
   font-size: 11px;
   color: var(--c-text-faint);
 }
-.empty-hint {
-  text-align: center;
-  color: var(--c-text-muted);
-  font-size: var(--fs-sm);
-  padding: var(--space-6) 0;
-}
+
 code {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);

@@ -13,6 +13,7 @@ import { dependencies, evaluate } from '../shared/derive'
 import { targetOf } from '../shared/linkResolver'
 import { resolveVirtual } from '../shared/virtual'
 import { evaluateFunctionProperty } from './functionLayer'
+import { isStoredProp } from './modeling'
 
 import { display as transformDisplay } from '../shared/propertyTransforms'
 import { similarity as nameSimilarity } from '../shared/nameSimilarity'
@@ -102,6 +103,7 @@ export async function list(typeApiName, roleCode) {
         api_name: p.apiName,
         display_name: p.displayName,
         mode: p.mode,
+        stored: p.mode === 'DERIVED' && isStoredProp(p),
         data_type: p.dataType,
         sensitivity: p.sensitivity,
         masked: !canSee(role, p.sensitivity),

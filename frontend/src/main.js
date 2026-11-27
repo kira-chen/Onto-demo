@@ -8,6 +8,7 @@ import router from './router'
 import './styles/tokens.css'
 import './styles/theme.css'
 import './styles/base.css'
+import './styles/shared.css'
 import { useThemeStore } from './stores/theme'
 
 const app = createApp(App)

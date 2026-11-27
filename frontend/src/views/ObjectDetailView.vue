@@ -5,12 +5,9 @@ import { ElMessage } from 'element-plus'
 import * as api from '../api'
 import FunctionResult from '../components/FunctionResult.vue'
 import ActionApplyDialog from '../components/ActionApplyDialog.vue'
-import { relativeTime, cellText, MODE_TAG } from '../utils/format'
-
-// 取数方式的通俗叫法（仅展示用）
-const MODE_TEXT = { MATERIALIZED: '数据管道', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
-/** 管道里按同一行算好存下的公式列，归「数据管道」 */
-const modeKind = (p) => ((p.badge?.mode || p.mode) === 'DERIVED' && p.badge?.stored ? 'MATERIALIZED' : p.badge?.mode || p.mode)
+import { relativeTime, cellText, diffText, whoText, goObject } from '../utils/format'
+import FieldKindTag from '../components/common/FieldKindTag.vue'
+import BackLink from '../components/common/BackLink.vue'
 
 
 const route = useRoute()
@@ -125,10 +122,6 @@ async function runAction(params) {
   return res.results?.[0] || null
 }
 
-function diffText(e) {
-  const keys = new Set([...Object.keys(e.before || {}), ...Object.keys(e.after || {})])
-  return [...keys].map((k) => `${k}: ${e.before?.[k] ?? '—'} → ${e.after?.[k] ?? '—'}`).join('；')
-}
 
 async function refreshProp(p) {
   p._refreshing = true
@@ -151,9 +144,7 @@ function badgeTime(p) {
   return ''
 }
 
-function goTarget(targetType, ontologyId) {
-  router.push(`/objects/${targetType}/${encodeURIComponent(ontologyId)}`)
-}
+const goTarget = (targetType, ontologyId) => goObject(router, targetType, ontologyId)
 
 async function openAgentView() {
   agentVisible.value = true
@@ -176,7 +167,7 @@ async function openAgentView() {
       <!-- 头部 -->
       <div class="head-card">
         <div>
-          <el-button link @click="router.push('/objects')">← 返回列表</el-button>
+          <BackLink to="/objects" label="返回列表" />
           <div class="head-main">
             <span class="head-display">{{ detail.display }}</span>
             <code class="head-id">{{ detail.ontology_id }}</code>
@@ -188,7 +179,7 @@ async function openAgentView() {
       </div>
 
       <!-- 属性卡片网格 -->
-      <div class="section-title">字段（每个值都标了从哪来、多新鲜）</div>
+      <div class="sec-head"><span class="sec-title">字段</span><span class="sec-sub">每个值都标了从哪来、多新鲜</span></div>
       <div class="prop-grid">
         <div v-for="p in detail.properties" :key="p.api_name" class="prop-card" :class="{ degraded: p.status === 'DEGRADED', unavailable: p.status === 'UNAVAILABLE', masked: p.masked }">
           <div class="prop-head">
@@ -229,9 +220,7 @@ async function openAgentView() {
 
           <div class="prop-badges">
             <span v-if="p.badge?.source_name" class="badge-src">{{ p.badge.source_name }}</span>
-            <el-tag size="small" :type="MODE_TAG[modeKind(p)] || 'info'">
-              {{ MODE_TEXT[modeKind(p)] || p.mode }}
-            </el-tag>
+            <FieldKindTag :mode="p.badge?.mode || p.mode" :stored="!!p.badge?.stored" />
             <span class="badge-time">{{ badgeTime(p) }}</span>
             <el-tag v-if="p.badge?.mode === 'VIRTUAL' && p.badge?.cache_hit" size="small" type="info" effect="plain">缓存</el-tag>
           </div>
@@ -248,7 +237,7 @@ async function openAgentView() {
 
       <!-- 函数区 -->
       <template v-if="objectFunctions.length">
-        <div class="section-title">可以对它算什么（函数层：封装好的业务判断，AI 问答也会调用）</div>
+        <div class="sec-head"><span class="sec-title">可以对它算什么</span><span class="sec-sub">封装好的业务判断，AI 问答也会调用</span></div>
         <div class="fn-area">
           <div v-for="f in objectFunctions" :key="f.api_name" class="fn-card">
             <div class="fn-head">
@@ -272,7 +261,7 @@ async function openAgentView() {
 
       <!-- 动作区 -->
       <template v-if="objectActions.length || edits.length">
-        <div class="section-title">可以对它做什么（动作层：前置校验 → 回写源系统 → 改数据或新建对象 → 留痕）</div>
+        <div class="sec-head"><span class="sec-title">可以对它做什么</span><span class="sec-sub">先校验，再回写源系统，然后改数据并留痕</span></div>
         <div class="fn-area">
           <div v-for="a in objectActions" :key="a.api_name" class="fn-card">
             <div class="fn-head">
@@ -304,23 +293,20 @@ async function openAgentView() {
       </template>
 
       <!-- 别名区 -->
-      <div class="section-title">
-        它的各种叫法（鼠标悬浮看来自哪里）
-        
-      </div>
+      <div class="sec-head"><span class="sec-title">各系统里的叫法</span><span class="sec-sub">鼠标移上去看来自哪个系统</span></div>
       <div class="alias-box">
         <el-tooltip
           v-for="a in detail.aliases || []"
           :key="a.id"
-          :content="`来自 ${a.alias_system_name || a.alias_system} · 可信度 ${a.confidence} · ${a.confirmed_by}`"
+          :content="`来自 ${a.alias_system_name || a.alias_system} · ${whoText(a.confirmed_by) === '系统自动' ? '系统自动认定' : whoText(a.confirmed_by) + ' 确认'}`"
         >
           <el-tag class="chip" effect="plain">{{ a.alias_value }}</el-tag>
         </el-tooltip>
-        <span v-if="!(detail.aliases || []).length" class="empty-text">还没登记过别的叫法</span>
+        <span v-if="!(detail.aliases || []).length" class="dim small">还没有别的叫法</span>
       </div>
 
       <!-- 关系区 -->
-      <div class="section-title">关联的对象（点一下跳过去看）</div>
+      <div class="sec-head"><span class="sec-title">关联的对象</span><span class="sec-sub">点一下跳过去看</span></div>
       <div class="links-area">
         <div v-for="l in detail.links || []" :key="l.api_name + l.direction" class="link-block">
           <div class="link-head">
@@ -339,10 +325,10 @@ async function openAgentView() {
               <span class="target-display">{{ t.display }}</span>
               <code class="target-id">{{ t.ontology_id }}</code>
             </div>
-            <span v-if="!(l.targets || []).length" class="empty-text">暂无关联的对象</span>
+            <span v-if="!(l.targets || []).length" class="dim small">没有关联的对象</span>
           </div>
         </div>
-        <span v-if="!(detail.links || []).length" class="empty-text">这类对象还没定义关联</span>
+        <span v-if="!(detail.links || []).length" class="dim small">这类对象还没定义关联</span>
       </div>
     </template>
 
@@ -452,22 +438,12 @@ async function openAgentView() {
   font-size: var(--fs-xs);
   color: var(--c-text-muted);
 }
-.section-title {
-  font-weight: var(--fw-semibold);
-  margin: 18px 0 10px;
-  color: var(--c-text-strong);
-}
+
 .fn-link {
   color: var(--c-accent);
   text-decoration: none;
 }
-.section-link {
-  margin-left: var(--space-3);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-regular);
-  color: var(--c-accent);
-  text-decoration: none;
-}
+
 .prop-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
@@ -613,15 +589,6 @@ async function openAgentView() {
   font-size: 11px;
   color: var(--c-text-muted);
 }
-.empty-text {
-  color: var(--c-text-faint);
-  font-size: var(--fs-xs);
-}
-code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  background: var(--bg-sunken);
-  padding: 1px 5px;
-  border-radius: var(--radius-xs);
-}
+
+
 </style>

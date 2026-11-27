@@ -4,12 +4,11 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
-import { MODE_TAG, isLinkAggregate, pascalSuggest } from '../utils/format'
+import { isLinkAggregate, pascalSuggest } from '../utils/format'
 import PropertyDialog from '../components/PropertyDialog.vue'
-
-// 取数方式 / 状态的通俗叫法（仅展示用）
-const MODE_TEXT = { MATERIALIZED: '数据管道', VIRTUAL: '实时获取', DERIVED: '自动计算', FUNCTION: '函数算出' }
-const STATUS_TEXT = { ACTIVE: '已启用', DRAFT: '草稿' }
+import FieldKindTag from '../components/common/FieldKindTag.vue'
+import TypeStatusTag from '../components/common/TypeStatusTag.vue'
+import PkTag from '../components/common/PkTag.vue'
 
 const route = useRoute()
 const meta = useMetaStore()
@@ -156,8 +155,7 @@ function isStored(p, seen = new Set()) {
     return q != null && isStored(q, seen)
   })
 }
-/** 页面上字段归哪一类：存下来的公式归「数据管道」 */
-const modeKind = (p) => (p.mode === 'DERIVED' && isStored(p) ? 'MATERIALIZED' : p.mode)
+
 
 function openPropDialog(p) {
   editingProperty.value = p || null
@@ -272,43 +270,25 @@ async function saveWizard() {
 </script>
 
 <template>
-  <div class="modeling-page">
-    <!-- 左侧对象类型列表 -->
-    <div class="type-panel">
-      <div class="panel-head">
-        <span>业务对象</span>
-        <el-button size="small" type="primary" @click="openWizard">新建</el-button>
+  <div class="page-grid">
+    <!-- 左侧业务对象列表 -->
+    <aside v-loading="typesLoading" class="side-list">
+      <el-button size="small" type="primary" class="new-btn" @click="openWizard">新建业务对象</el-button>
+      <div v-for="t in types" :key="t.id" class="side-item" :class="{ active: t.id === selectedId }" @click="selectType(t.id)">
+        <div class="side-name">{{ t.displayName }}<TypeStatusTag :status="t.status" /></div>
       </div>
-      <ul v-loading="typesLoading" class="type-list">
-        <li
-          v-for="t in types"
-          :key="t.id"
-          class="type-item"
-          :class="{ active: t.id === selectedId }"
-          @click="selectType(t.id)"
-        >
-          <div class="type-name">{{ t.displayName }}</div>
-          <el-tag size="small" :type="t.status === 'ACTIVE' ? 'success' : 'info'">{{ STATUS_TEXT[t.status] || t.status }}</el-tag>
-        </li>
-        <li v-if="!typesLoading && !types.length" class="type-empty">
-          这个场景还没有业务对象。到「场景信息」装入场景包，或用那里的「AI 建模」自动生成；也可以点「新建」手工建一个（手工建的不属于任何场景包，各场景都会显示）
-        </li>
-      </ul>
-    </div>
+      <div v-if="!typesLoading && !types.length" class="empty-hint">还没有业务对象。到「场景信息」装入场景包，或点「新建业务对象」</div>
+    </aside>
 
     <!-- 右侧详情 -->
-    <div class="type-detail" v-loading="detailLoading">
+    <div class="panel" v-loading="detailLoading">
       <template v-if="current">
         <div class="detail-head">
-          <div>
-            <div class="detail-title">
-              {{ current.displayName }}
-              <el-tag size="small" :type="current.status === 'ACTIVE' ? 'success' : 'info'">{{ STATUS_TEXT[current.status] || current.status }}</el-tag>
-            </div>
-            <div v-if="current.description" class="detail-desc">{{ current.description }}</div>
-          </div>
-          <el-button v-if="current.status !== 'ACTIVE'" type="primary" :loading="publishing" @click="publish">启用</el-button>
+          <span class="detail-title">{{ current.displayName }}</span>
+          <TypeStatusTag :status="current.status" />
+          <el-button v-if="current.status !== 'ACTIVE'" type="primary" size="small" class="head-action" :loading="publishing" @click="publish">启用</el-button>
         </div>
+        <div v-if="current.description" class="detail-desc">{{ current.description }}</div>
 
         <div v-if="publishProblems.length" class="problems">
           <div class="problems-title">还差这些没配好，补完才能启用：</div>
@@ -325,17 +305,17 @@ async function saveWizard() {
           <el-table-column label="字段" min-width="160">
             <template #default="{ row }">
               {{ row.displayName }}
-              <el-tag v-if="row.__pk" size="small" type="success" effect="dark" class="pk-tag">主键</el-tag>
+              <PkTag v-if="row.__pk" />
             </template>
           </el-table-column>
           <el-table-column label="数据从哪来" min-width="240" show-overflow-tooltip>
             <template #default="{ row }">
               <template v-if="row.__pk">
-                <el-tag size="small" :type="MODE_TAG.MATERIALIZED" class="mode-tag">数据管道</el-tag>
+                <FieldKindTag mode="MATERIALIZED" />
                 {{ row.pkText }}
               </template>
               <template v-else>
-                <el-tag size="small" :type="MODE_TAG[modeKind(row)] || 'info'" class="mode-tag">{{ MODE_TEXT[modeKind(row)] || row.mode }}</el-tag>
+                <FieldKindTag :mode="row.mode" :stored="isStored(row)" />
                 {{ sourceSummary(row) }}
               </template>
             </template>
@@ -423,86 +403,19 @@ async function saveWizard() {
 </template>
 
 <style scoped>
-.modeling-page {
-  display: flex;
-  gap: var(--space-4);
-  align-items: flex-start;
-}
-.type-panel {
-  width: 250px;
-  flex-shrink: 0;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-lg);
-}
-.panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border-soft);
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-}
-.type-list {
-  list-style: none;
-  margin: 0;
-  padding: var(--space-2);
-  min-height: 120px;
-}
-.type-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: 10px 10px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.type-item:hover {
-  background: var(--bg-hover);
-}
-.type-item.active {
-  background: var(--bg-selected);
-}
-.type-name {
-  font-size: var(--fs-base);
-  color: var(--c-text);
-}
-.type-empty {
-  color: var(--c-text-muted);
-  font-size: var(--fs-xs);
-  padding: var(--space-3) 10px;
-  line-height: var(--lh-base);
-}
-.type-detail {
-  flex: 1;
-  min-width: 0;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4) 18px;
-  min-height: 400px;
-}
-.detail-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: var(--space-2);
-}
-.detail-title {
-  font-size: 17px;
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.detail-desc {
-  color: var(--c-text-muted);
-  font-size: var(--fs-xs);
-  margin-top: 6px;
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
 .problems {
   margin: 10px 0;
 }
@@ -540,15 +453,11 @@ async function saveWizard() {
 .prop-table :deep(tr) {
   cursor: pointer;
 }
-.pk-tag {
-  margin-left: 6px;
-}
+
 .dim-text {
   color: var(--c-text-faint);
 }
-.mode-tag {
-  margin-right: 6px;
-}
+
 .link-to {
   color: var(--c-accent);
   font-weight: var(--fw-medium);
@@ -579,20 +488,11 @@ async function saveWizard() {
   color: var(--c-text-faint);
   margin-right: var(--space-2);
 }
-.dim {
-  font-size: var(--fs-sm);
-  color: var(--c-text-faint);
-}
+
 .via {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
 }
-code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  background: var(--bg-sunken);
-  padding: 1px 5px;
-  border-radius: var(--radius-xs);
-}
+
 </style>

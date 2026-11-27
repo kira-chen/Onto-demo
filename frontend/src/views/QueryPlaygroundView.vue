@@ -1,4 +1,5 @@
 <script setup>
+import { goObject } from '../utils/format'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { marked } from 'marked'
@@ -89,7 +90,7 @@ function onAnswerClick(e) {
   const a = e.target.closest('a.obj-ref')
   if (!a) return
   e.preventDefault()
-  router.push(`/objects/${a.dataset.type}/${encodeURIComponent(a.dataset.id)}`)
+  goObject(router, a.dataset.type, a.dataset.id)
 }
 
 function stepIcon(kind) {

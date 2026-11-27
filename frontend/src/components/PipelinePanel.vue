@@ -4,8 +4,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import { useMetaStore } from '../stores/meta'
 import { useScenarioStore } from '../stores/scenario'
-import { buildMeta } from '../views/sampleData'
-import { relativeTime } from '../utils/format'
+import { cellText, relativeTime, TYPE_TEXT } from '../utils/format'
+import { usePipelineLabels } from './usePipelineLabels'
+import TypeStatusTag from './common/TypeStatusTag.vue'
+import PkTag from './common/PkTag.vue'
 
 /**
  * 数据管道（2026-11-24，与本体映射拆开）：每类业务对象一条管道，讲清「多张源表怎么合成一行」——
@@ -30,11 +32,10 @@ const pl = ref(null)
 const loading = ref(false)
 const running = ref(false)
 const props = ref([])
-const tableMeta = ref({})
+/** 表名、列名的中文叫法：与数据问题页共用一份（usePipelineLabels） */
+const L = usePipelineLabels()
 
 const RUN_TEXT = { SUCCESS: '成功', FAILED: '失败', RUNNING: '进行中' }
-/** 类型的叫法（沿用源表结构，只读展示；码值字段按文本、金额按小数看） */
-const TYPE_TEXT = { STRING: '文本', ENUM: '文本', INT: '整数', DECIMAL: '小数', MONEY: '小数', DATE: '日期', BOOL: '是 / 否' }
 
 async function loadList() {
   list.value = (await api.listPipelines()) || []
@@ -71,11 +72,7 @@ async function refresh() {
 defineExpose({ refresh })
 
 onMounted(async () => {
-  try {
-    if (scenarios.current) tableMeta.value = buildMeta(await api.getScenario(scenarios.current)).tables
-  } catch {
-    tableMeta.value = {}
-  }
+  await L.load([])
   await loadList()
   if (props0.initialObject && list.value.some((x) => x.id === props0.initialObject)) selectedId.value = props0.initialObject
   await loadDetail()
@@ -85,15 +82,8 @@ onMounted(async () => {
   }
 })
 
-const tableOf = (sys, coll) => tableMeta.value[`${sys}_${coll}`]
-/** 表的叫法：场景包给了中文表名就用它，没有就带上系统名（不同系统常有同名表，如两个 customers） */
-const tableTitle = (sys, coll) => {
-  const t = tableOf(sys, coll)?.title
-  if (t && t !== coll) return t
-  const name = meta.sourceSystems.find((s) => s.code === sys)?.name
-  return name ? `${name} · ${coll}` : coll
-}
-const colLabel = (sys, coll, field) => tableOf(sys, coll)?.fields?.find((f) => f.name === field)?.label || ''
+const tableTitle = L.tableTitle
+const colLabel = L.colLabel
 const main = computed(() => pl.value?.inputs.find((i) => i.main) || null)
 const others = computed(() => pl.value?.inputs.filter((i) => !i.main) || [])
 
@@ -257,33 +247,28 @@ async function removeColumn(c) {
   }
 }
 
-function cell(v) {
-  if (v === null || v === undefined || v === '') return '—'
-  return typeof v === 'object' ? JSON.stringify(v) : v
-}
 </script>
 
 <template>
-  <div class="pl-page">
-    <aside class="pl-list">
-      <div class="pl-list-title">业务对象</div>
-      <div v-for="p in list" :key="p.id" class="pl-item" :class="{ active: p.id === selectedId }" @click="select(p.id)">
-        <div class="pl-name">{{ p.display_name }}</div>
-        <div class="pl-meta">{{ p.inputs }} 张表 · {{ p.objects }} 个对象<span v-if="p.pending" class="warn"> · {{ p.pending }} 条待确认</span></div>
+  <div class="page-grid">
+    <aside class="side-list">
+      <div v-for="p in list" :key="p.id" class="side-item" :class="{ active: p.id === selectedId }" @click="select(p.id)">
+        <div class="side-name">{{ p.display_name }}</div>
+        <div class="side-meta">{{ p.inputs }} 张表 · {{ p.objects }} 个对象<span v-if="p.pending" class="warn"> · {{ p.pending }} 条待确认</span></div>
       </div>
-      <el-empty v-if="!list.length" :image-size="60" description="还没有业务对象" />
+      <div v-if="!list.length" class="empty-hint">还没有业务对象</div>
     </aside>
 
-    <main v-if="pl" v-loading="loading" class="pl-main">
-      <div class="pl-head">
-        <div class="pl-title">{{ pl.object_type.display_name }}</div>
-        <el-tag size="small" :type="pl.object_type.status === 'ACTIVE' ? 'success' : 'info'" effect="plain">{{ pl.object_type.status === 'ACTIVE' ? '已启用' : '草稿' }}</el-tag>
+    <main v-if="pl" v-loading="loading" class="panel">
+      <div class="detail-head">
+        <span class="detail-title">{{ pl.object_type.display_name }}</span>
+        <TypeStatusTag :status="pl.object_type.status" />
         <span class="pl-counts">
           {{ pl.counts.objects }} 个对象
           <router-link v-if="pl.counts.issues" :to="{ path: '/data-issues', query: { tab: 'quality', only: pl.object_type.api_name } }"> · {{ pl.counts.issues }} 条数据质量问题</router-link>
           <router-link v-if="pl.counts.pending" :to="{ path: '/data-issues', query: { tab: 'resolve', only: pl.object_type.api_name } }"> · {{ pl.counts.pending }} 条待确认</router-link>
         </span>
-        <el-button type="primary" size="small" class="run-btn" :loading="running" :disabled="!pl.inputs.length" @click="runIt">运行这条管道</el-button>
+        <el-button type="primary" size="small" class="head-action" :loading="running" :disabled="!pl.inputs.length" @click="runIt">运行这条管道</el-button>
       </div>
 
       <!-- ① 输入表 -->
@@ -312,7 +297,7 @@ function cell(v) {
         <div v-for="i in pl.inputs" :key="i.task_id" class="cols-row">
           <div class="cols-table">{{ tableTitle(i.system.code, i.collection) }}</div>
           <div class="cols">
-            <span v-if="i.main" class="col-chip pk-chip" title="主表的这一列是对象编号"><code>{{ pl.key.field }}</code> → 编号 <span class="pk-tag">主键</span></span>
+            <span v-if="i.main" class="col-chip pk-chip" title="主表的这一列是对象编号"><code>{{ pl.key.field }}</code> → 编号 <PkTag /></span>
             <template v-for="c in i.columns" :key="c.prop_id">
               <!-- 外键列：由另一列按对方的叫法对照换成对方编号 -->
               <span v-if="c.lookup" class="col-chip">
@@ -403,7 +388,7 @@ function cell(v) {
             <thead>
               <tr>
                 <th>
-                  <div>编号 <span class="pk-tag">主键</span></div>
+                  <div>编号<PkTag /></div>
                   <div v-if="main" class="th-src">{{ tableTitle(main.system.code, main.collection) }} · {{ pl.key.field }}</div>
                 </th>
                 <th v-for="c in pl.preview.columns" :key="c.api_name">
@@ -417,7 +402,7 @@ function cell(v) {
             <tbody>
               <tr v-for="r in pl.preview.rows" :key="r.ontology_id">
                 <td class="mono">{{ r.ontology_id }}</td>
-                <td v-for="c in pl.preview.columns" :key="c.api_name">{{ cell(r.values[c.api_name]) }}</td>
+                <td v-for="c in pl.preview.columns" :key="c.api_name">{{ cellText(r.values[c.api_name]) }}</td>
               </tr>
             </tbody>
           </table>
@@ -489,62 +474,21 @@ function cell(v) {
 </template>
 
 <style scoped>
-.pl-page {
-  display: grid;
-  grid-template-columns: 220px 1fr;
-  gap: var(--space-4);
-  align-items: start;
-}
-.pl-list,
-.pl-main {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-lg);
-}
-.pl-list {
-  padding: var(--space-3);
-}
-.pl-list-title {
-  font-size: var(--fs-xs);
-  color: var(--c-text-faint);
-  padding: 0 var(--space-2) var(--space-2);
-}
-.pl-item {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.pl-item:hover {
-  background: var(--bg-hover);
-}
-.pl-item.active {
-  background: var(--bg-selected);
-}
-.pl-name {
-  font-weight: var(--fw-medium);
-  color: var(--c-text-strong);
-}
-.pl-meta {
-  font-size: var(--fs-xs);
-  color: var(--c-text-faint);
-}
+
+
+
+
+
+
+
+
+
 .warn {
   color: var(--c-warning);
 }
-.pl-main {
-  padding: var(--space-4) var(--space-5);
-  min-width: 0;
-}
-.pl-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.pl-title {
-  font-size: 17px;
-  font-weight: var(--fw-semibold);
-  color: var(--c-text-strong);
-}
+
+
+
 .pl-counts {
   font-size: var(--fs-sm);
   color: var(--c-text-muted);
@@ -553,9 +497,7 @@ function cell(v) {
   color: var(--c-warning);
   text-decoration: none;
 }
-.run-btn {
-  margin-left: auto;
-}
+
 .step {
   margin-top: var(--space-5);
 }
@@ -690,17 +632,7 @@ function cell(v) {
 .pk-chip {
   background: var(--c-accent-fill);
 }
-.pk-tag {
-  display: inline-block;
-  margin-left: 4px;
-  padding: 0 5px;
-  border-radius: 3px;
-  background: var(--c-accent);
-  color: var(--c-text-on-accent);
-  font-size: 11px;
-  line-height: 16px;
-  font-weight: var(--fw-medium);
-}
+
 .col-chip.clickable {
   cursor: pointer;
 }
@@ -718,26 +650,10 @@ function cell(v) {
 .col-chip .x {
   margin-left: 4px;
 }
-.grid-wrap {
-  overflow-x: auto;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-}
-.grid {
-  border-collapse: collapse;
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-}
-.grid th,
-.grid td {
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border-soft);
-  text-align: left;
-}
-.grid th {
-  background: var(--bg-sunken);
-  font-weight: var(--fw-medium);
-}
+
+
+
+
 .th-src {
   font-size: 11px;
   font-weight: normal;
@@ -748,21 +664,11 @@ code {
   font-family: var(--font-mono);
   font-size: 12px;
 }
-.link {
-  color: var(--c-accent);
-  text-decoration: none;
-}
-.small {
-  font-size: var(--fs-xs);
-}
-.dim {
-  color: var(--c-text-faint);
-  font-size: var(--fs-sm);
-}
+
+
+
 .nowrap {
   white-space: nowrap;
 }
-.err {
-  color: var(--c-danger);
-}
+
 </style>

@@ -65,7 +65,7 @@ const objectOptions = computed(() => [...new Map(allRows.value.map((r) => [r.typ
         <el-option v-for="o in objectOptions" :key="o.value" :label="o.label" :value="o.value" />
       </el-select>
     </div>
-    <el-table v-loading="loading" :data="rows" :row-key="(r) => r.key">
+    <el-table v-loading="loading" :data="rows" size="small" stripe :row-key="(r) => r.key">
       <el-table-column label="业务对象" width="90">
         <template #default="{ row }">{{ row.objName }}</template>
       </el-table-column>

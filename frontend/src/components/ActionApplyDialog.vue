@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { diffText, goObject } from '../utils/format'
 
 /**
  * 动作执行对话框：按动作声明出参数表单（可预填）、提示前置规则、执行后就地显示结果。
@@ -76,14 +77,9 @@ async function submit() {
   }
 }
 
-function diffText(e) {
-  const keys = new Set([...Object.keys(e.before || {}), ...Object.keys(e.after || {})])
-  return [...keys].map((k) => `${k}: ${e.before?.[k] ?? '—'} → ${e.after?.[k] ?? '—'}`).join('；')
-}
-
-function goObject(type, id) {
+function goObj(type, id) {
   visible.value = false
-  router.push(`/objects/${type}/${encodeURIComponent(id)}`)
+  goObject(router, type, id)
 }
 </script>
 
@@ -117,14 +113,14 @@ function goObject(type, id) {
             <b>已执行。</b>
             <template v-if="result.created">
               新建了 {{ result.created.object_type_display }}
-              <a href="#" class="obj-link" @click.prevent="goObject(result.created.object_type, result.created.ontology_id)">{{ result.created.ontology_id }}</a>
+              <a href="#" class="obj-link" @click.prevent="goObj(result.created.object_type, result.created.ontology_id)">{{ result.created.ontology_id }}</a>
             </template>
             <template v-else>{{ diffText(result) }}</template>
           </div>
           <div v-if="result.params_from_function" class="dim-hint">
             参数由函数「{{ result.params_from_function.function }}」补齐：{{ Object.entries(result.params_from_function.picked || {}).map(([k, v]) => `${k}=${v}`).join('，') }}
           </div>
-          <div class="dim-hint">回写：{{ result.writeback?.detail }}</div>
+          <div class="dim-hint">{{ result.writeback?.detail }}</div>
         </template>
         <template v-else><b>没有执行：</b>{{ result.error }}</template>
       </div>

@@ -172,7 +172,7 @@ const reviewList = computed(() => pendingRows.value.map((r) => r.cand))
         </el-select>
       </div>
 
-      <el-table v-if="view === 'pending'" v-loading="loading" :data="pendingRows" :row-key="(r) => r.key">
+      <el-table v-if="view === 'pending'" v-loading="loading" :data="pendingRows" size="small" stripe :row-key="(r) => r.key">
         <el-table-column label="业务对象" width="90">
           <template #default="{ row }">{{ row.objName }}</template>
         </el-table-column>
@@ -198,7 +198,7 @@ const reviewList = computed(() => pendingRows.value.map((r) => r.cand))
         </template>
       </el-table>
 
-      <el-table v-else v-loading="confirmedLoading" :data="confirmedRows" :row-key="(r) => r.key">
+      <el-table v-else v-loading="confirmedLoading" :data="confirmedRows" size="small" stripe :row-key="(r) => r.key">
         <el-table-column label="业务对象" width="90">
           <template #default="{ row }">{{ row.objName }}</template>
         </el-table-column>

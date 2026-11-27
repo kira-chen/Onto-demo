@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '../api'
 import FunctionResult from '../components/FunctionResult.vue'
-import { relativeTime } from '../utils/format'
+import { relativeTime, goObject } from '../utils/format'
 
 /**
  * 情景模拟（T5，2026-10-21）：回答「如果……会怎样」。
@@ -258,20 +258,18 @@ function asRun(x) {
   return { output: x.output, meta: {} }
 }
 
-function goObject(type, id) {
-  router.push(`/objects/${type}/${encodeURIComponent(id)}`)
-}
+const goObj = (type, id) => goObject(router, type, id)
 </script>
 
 <template>
   <div v-loading="loading" class="sim-page">
-    <div class="layout">
-      <aside class="side">
+    <div class="page-grid">
+      <aside class="side-list">
         <el-button type="primary" size="small" class="new-btn" @click="createSim">新建情景</el-button>
         <el-empty v-if="!sims.length" :image-size="60" description="还没有情景" />
-        <div v-for="s in sims" :key="s.id" class="sim-item" :class="{ active: current?.id === s.id }" @click="select(s.id)">
-          <div class="sim-name">{{ s.name }}</div>
-          <div class="sim-meta">
+        <div v-for="s in sims" :key="s.id" class="side-item" :class="{ active: current?.id === s.id }" @click="select(s.id)">
+          <div class="side-name">{{ s.name }}</div>
+          <div class="side-meta">
             <el-tag size="small" :type="STATUS[s.status].type" effect="plain">{{ STATUS[s.status].text }}</el-tag>
             <span>{{ s.steps }} 步 · {{ relativeTime(s.updated_at) }}</span>
           </div>
@@ -281,7 +279,7 @@ function goObject(type, id) {
         </div>
       </aside>
 
-      <main v-if="current" class="main">
+      <main v-if="current" class="page-main">
         <section class="panel">
           <div class="head">
             <div class="title">{{ current.name }}</div>
@@ -363,7 +361,7 @@ function goObject(type, id) {
             <div class="block-title">对象变化（正式 → 情景）</div>
             <el-table :data="result.changes" size="small" stripe>
               <el-table-column label="对象" min-width="180">
-                <template #default="{ row }"><a href="#" class="link" @click.prevent="goObject(row.object_type, row.ontology_id)">{{ row.object_type_display }} · {{ row.display }}</a></template>
+                <template #default="{ row }"><a href="#" class="link" @click.prevent="goObj(row.object_type, row.ontology_id)">{{ row.object_type_display }} · {{ row.display }}</a></template>
               </el-table-column>
               <el-table-column label="字段" prop="prop_display" width="160" />
               <el-table-column label="正式" width="140"><template #default="{ row }">{{ row.official ?? '—' }}</template></el-table-column>
@@ -395,7 +393,7 @@ function goObject(type, id) {
           </section>
         </template>
       </main>
-      <main v-else class="main">
+      <main v-else class="page-main">
         <el-empty description="新建一个情景，试试「如果……会怎样」" />
       </main>
     </div>
@@ -458,68 +456,18 @@ function goObject(type, id) {
 .sim-page {
   min-height: 300px;
 }
-.layout {
-  display: grid;
-  grid-template-columns: 240px 1fr;
-  gap: var(--space-4);
-  align-items: start;
-}
-.side,
-.panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-lg);
-}
-.side {
-  padding: var(--space-3);
-  position: sticky;
-  top: var(--space-4);
-}
-.new-btn {
-  width: 100%;
-  margin-bottom: var(--space-3);
-}
-.sim-item {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.sim-item:hover {
-  background: var(--bg-hover);
-}
-.sim-item.active {
-  background: var(--bg-selected);
-}
-.sim-name {
-  font-weight: var(--fw-medium);
-  color: var(--c-text-strong);
-}
-.sim-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-  font-size: var(--fs-xs);
-  color: var(--c-text-faint);
-}
-.side-note {
-  margin-top: var(--space-4);
-  padding: var(--space-3);
-  font-size: var(--fs-xs);
-  color: var(--c-text-muted);
-  background: var(--bg-sunken);
-  border-radius: var(--radius-md);
-  line-height: 1.6;
-}
-.main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.panel {
-  padding: var(--space-4) var(--space-5);
-}
+
+
+
+
+
+
+
+
+
+
+
+
 .head {
   display: flex;
   align-items: center;
@@ -660,17 +608,8 @@ function goObject(type, id) {
 .created {
   margin-top: var(--space-2);
 }
-.link {
-  color: var(--c-accent);
-  text-decoration: none;
-}
-.small {
-  font-size: var(--fs-xs);
-}
-.dim {
-  color: var(--c-text-faint);
-}
-.err {
-  color: var(--c-danger);
-}
+
+
+
+
 </style>

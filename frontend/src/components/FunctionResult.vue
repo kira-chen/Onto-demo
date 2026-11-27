@@ -7,7 +7,7 @@
  */
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { cellText } from '../utils/format'
+import { cellText, toneTag, goObject } from '../utils/format'
 
 const props = defineProps({
   /** POST /api/functions/:apiName/execute 的返回 */
@@ -24,16 +24,13 @@ const out = computed(() => props.run?.output || {})
 const meta = computed(() => props.run?.meta || {})
 
 /** 函数声明的语气 → Element 标签类型；函数不给语气时不上色 */
-const TONE_TYPE = { good: 'success', warn: 'warning', bad: 'danger', info: 'info' }
 const tones = computed(() => out.value.tones || {})
-function toneOf(value) {
-  const t = tones.value[String(value)]
-  return t ? TONE_TYPE[t] || 'info' : null
-}
+/** 值 → 标签颜色（按函数声明的「值 → 语气」表） */
+const toneOf = (value) => toneTag({ value }, out.value)
 
 /** 头部：由函数的 headline 声明 */
 const headline = computed(() =>
-  (out.value.headline || []).map((h) => ({ label: h.label, value: h.value, big: !!h.big, tag: h.tone ? TONE_TYPE[h.tone] || 'info' : null }))
+  (out.value.headline || []).map((h) => ({ label: h.label, value: h.value, big: !!h.big, tag: toneTag({ tone: h.tone }, null) }))
 )
 
 /** 可喂给动作的参数草稿（函数输出 draft） */
@@ -50,9 +47,7 @@ function rowTagType(col, v) {
   return typeof v === 'string' ? toneOf(v) : null
 }
 
-function goObject(type, id) {
-  if (type && id) router.push(`/objects/${type}/${encodeURIComponent(id)}`)
-}
+const goObj = (type, id) => goObject(router, type, id)
 
 /** 表格行里带 ontology_id 时可点击跳详情：按函数绑定的对象类型推断 */
 const rowType = computed(() => {
@@ -93,7 +88,7 @@ const rowType = computed(() => {
     <!-- 表格 -->
     <div v-if="out.rows?.length" class="block">
       <div class="block-title">明细（{{ out.rows.length }} 行）</div>
-      <el-table :data="out.rows" size="small" stripe :max-height="compact ? 320 : 520" @row-click="(r) => goObject(rowType, r.ontology_id)">
+      <el-table :data="out.rows" size="small" stripe :max-height="compact ? 320 : 520" @row-click="(r) => goObj(rowType, r.ontology_id)">
         <el-table-column
           v-for="col in out.columns || Object.keys(out.rows[0]).map((k) => ({ key: k, label: k }))"
           :key="col.key"
