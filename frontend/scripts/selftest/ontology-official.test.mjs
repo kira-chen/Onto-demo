@@ -68,6 +68,14 @@ assert((await k201()).every((x) => x.props.equipment_id == null), '撤销确认�
 const tag = (await call('GET', '/api/objects/Tag')).rows.find((x) => x.props.equip_desc === '常底泵A')
 assert(tag && tag.props.equipment_id === '10004301', '位号的所属设备编号由 DCS 设备简称按叫法对照换来')
 
+console.log('== ② 备件经「机型」连到设备（备件系统没有设备号，2026-11-27）')
+const parts = await call('POST', '/api/object-sets/resolve', { definition: { type: 'Equipment', filter: [{ prop: 'model', op: 'eq', value: 'ZE100-400' }], path: ['model_type', 'SparePart.model_type'] }, size: 50 })
+const eqModel = (await call('GET', '/api/objects/EquipModel/ZE100-400')).links
+assert(
+  parts.count === 6 && eqModel.find((l) => l.target_type === 'Equipment').targets.length === 2,
+  `型号 ZE100-400：设备 → 机型 → 备件 走两跳找到 ${parts.count} 种适配备件；机型详情里连着 2 台设备`
+)
+
 console.log('== ② 认对了人，业务判断跟着变（点检记录 → 健康评分）')
 const health = async (id) => (await call('POST', '/api/functions/equipmentHealthScore/execute', { input: { equipment_id: id } })).output
 const h0 = await health('10004301')

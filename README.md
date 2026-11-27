@@ -65,7 +65,7 @@ cd frontend && npm install && npm run dev
 系统引擎不含任何业务场景知识。一个业务场景 = 一份**场景包 JSON**（源系统 + 集合数据 + 本体模型 + 同步任务），见 `docs/design/场景包规范.md`：
 
 - 「客户催货」是内置场景包（`backend/src/main/resources/scenarios/customer-chasing/`）；
-- 「炼化设备智能运维」是第二个内置场景包（仅前端本地形态：`frontend/src/local/assets/scenarios/equipment-ops/`，五个源系统、九张表、746 条样例数据，可与客户催货同时装入）。数据由 `node frontend/scripts/gen-equipment-ops-data.mjs` 生成，说明见 `docs/design/设备智能运维-数据样例说明.md`；侧边栏「场景包」列表里点「查看 / 编辑」可直接查看并修改它的源表；
+- 「炼化设备智能运维」是第二个内置场景包（仅前端本地形态：`frontend/src/local/assets/scenarios/equipment-ops/`，五个源系统、十张表、756 条样例数据，可与客户催货同时装入）。数据由 `node frontend/scripts/gen-equipment-ops-data.mjs` 生成，说明见 `docs/design/设备智能运维-数据样例说明.md`；侧边栏「场景包」列表里点「查看 / 编辑」可直接查看并修改它的源表；
 - 场景包入口页（`/`）用卡片列出全部场景包（来源系统 / 数据表 / 业务对象数与状态），点卡片进入；「场景信息」（`/scenarios/<编号>`，直接打开该地址也会把它设为当前场景）是进入后的默认页，简介可在本机修改（清空保存即恢复自带简介），带装入 / AI 建模 / 恢复出厂模型；源数据在「数据接入 · 源数据」页签（`/sync?tab=source`）：每个场景包可「查看 / 编辑」源数据（按系统看表；字段旁标出它被本体哪个属性取用；改动只存本机浏览器，可一键恢复出厂）；运行时注入新场景的接口 `POST /api/scenarios/import-json` 保留，页面无入口（demo 阶段场景包由项目方准备）；
 - 目标形态：把原始场景数据交给 AI → AI 按规范产出场景包 → 一次 API 调用配入系统，发布校验与建模工作台兜底复核；
 - 给 AI 准备材料用 `docs/templates/AI场景材料模板.md`（**受控文档：修改须先经项目负责人确认**）。

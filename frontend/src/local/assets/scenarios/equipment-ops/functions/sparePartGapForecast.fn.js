@@ -1,5 +1,5 @@
 // 备件缺口预测 —— 实现源码（可在页面上编辑）
-// 按适配机型把备件对到设备，用近一年纠正性 / 抢修工单频次估算消耗率。
+// 沿关联把备件对到设备（备件 → 机型 ← 设备），用近一年纠正性 / 抢修工单频次估算消耗率。
 // 返回约定：{ summary, result, columns, rows, evidence, recommendations, notes }
 
 const RULES = {
@@ -32,12 +32,14 @@ function num(v) {
     scope = new Set(groups.flatMap((g) => g.ontologyIds))
   }
   const since = ctx.addDays(asOf, -RULES.repairHistoryDays)
-  const equipments = ctx.objects('Equipment').filter((e) => (scope ? scope.has(e.ontologyId) : true))
   const rows = []
   for (const part of ctx.objects('SparePart')) {
     const pp = part.props || {}
     const fit = pp.fit_model == null ? null : String(pp.fit_model)
-    const eqs = equipments.filter((e) => String(e.props?.model) === fit && String(e.props?.status) !== STATUS.SCRAPPED)
+    const model = ctx.related('SparePart', part, 'model_type')[0]
+    const eqs = (model ? ctx.related('EquipModel', model, 'Equipment.model_type') : []).filter(
+      (e) => (scope ? scope.has(e.ontologyId) : true) && String(e.props?.status) !== STATUS.SCRAPPED
+    )
     if (scope && !eqs.length) continue
     let repairs = 0
     const repairEq = []

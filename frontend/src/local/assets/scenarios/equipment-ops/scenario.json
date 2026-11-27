@@ -1,7 +1,7 @@
 {
   "code": "equipment-ops",
   "name": "炼化设备智能运维",
-  "description": "EAM / DCS / 点检 App / 作业票 / 备件 MRO 五个源系统、九张表，各用各的字段命名与设备编码。业务对象：装置单元、设备、维修工单、缺陷、位号、点检记录、作业票、备件。预设情节：写成位号的自动认上、口语设备名进待确认解析结果、名字相近的不同设备、带单位与货币符号的数值统一、实时数据连不上时显示最后取到的值。",
+  "description": "EAM / DCS / 点检 App / 作业票 / 备件 MRO 五个源系统、十张表，各用各的字段命名与设备编码。业务对象：装置单元、设备、维修工单、缺陷、位号、点检记录、作业票、备件、机型。预设情节：写成位号的自动认上、口语设备名进待确认解析结果、名字相近的不同设备、带单位与货币符号的数值统一、实时数据连不上时显示最后取到的值。",
   "data_as_of": "2026-09-20",
   "auto_publish": true,
   "value_types": [
@@ -88,6 +88,15 @@
             "AEDAT"
           ],
           "data_file": "data/eam_func_locs.json"
+        },
+        {
+          "name": "models",
+          "key_field": "TYPBZ",
+          "change_field": "AEDAT",
+          "date_fields": [
+            "AEDAT"
+          ],
+          "data_file": "data/eam_models.json"
         },
         {
           "name": "equipments",
@@ -510,6 +519,16 @@
           "cardinality": "N:1",
           "join_rule": {
             "from_prop": "func_loc",
+            "via": "direct"
+          }
+        },
+        {
+          "api_name": "model_type",
+          "display_name": "机型",
+          "to": "EquipModel",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "model",
             "via": "direct"
           }
         }
@@ -1124,13 +1143,49 @@
       ]
     },
     {
+      "api_name": "EquipModel",
+      "display_name": "机型",
+      "pk_strategy": "BORROW",
+      "pk_source_system": "eam",
+      "pk_source_field": "TYPBZ",
+      "display_prop": "model_desc",
+      "description": "EAM 的设备型号主数据。设备的「型号」和备件的「适配机型」都指向它，备件经它对到在用设备。",
+      "properties": [
+        {
+          "api_name": "model_desc",
+          "display_name": "型号描述",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "TYPTX",
+          "is_required": true
+        },
+        {
+          "api_name": "category",
+          "display_name": "设备类别",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "EQART"
+        },
+        {
+          "api_name": "manufacturer",
+          "display_name": "制造厂",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "HERST"
+        }
+      ]
+    },
+    {
       "api_name": "SparePart",
       "display_name": "备件",
       "pk_strategy": "BORROW",
       "pk_source_system": "mro",
       "pk_source_field": "mat_code",
       "display_prop": "mat_desc",
-      "description": "备件库存。备件系统不认设备号，只认适配机型；与设备的关系靠「适配机型 = 设备型号」这个属性值，用对象集按 fit_model 过滤即可找到。",
+      "description": "备件库存。备件系统不认设备号，只认适配机型；经「机型」和设备连起来：备件 → 机型 ← 设备。",
       "properties": [
         {
           "api_name": "mat_desc",
@@ -1195,6 +1250,18 @@
           "source_system": "mro",
           "source_field": "last_in_date"
         }
+      ],
+      "links": [
+        {
+          "api_name": "model_type",
+          "display_name": "机型",
+          "to": "EquipModel",
+          "cardinality": "N:1",
+          "join_rule": {
+            "from_prop": "fit_model",
+            "via": "direct"
+          }
+        }
       ]
     }
   ],
@@ -1212,6 +1279,14 @@
             "alias_system_name": "装置名称"
           }
         ]
+      }
+    },
+    {
+      "object_type": "EquipModel",
+      "source_system": "eam",
+      "config": {
+        "collection": "models",
+        "record_key_field": "TYPBZ"
       }
     },
     {
@@ -1595,7 +1670,7 @@
       "api_name": "sparePartGapForecast",
       "display_name": "备件缺口预测",
       "object_type": "SparePart",
-      "description": "按适配机型把备件对到在用设备，用近一年纠正性 / 抢修工单频次估算消耗率，推算未来 N 天的需求与缺口、可支撑天数和风险等级。",
+      "description": "经机型把备件对到在用设备，用近一年纠正性 / 抢修工单频次估算消耗率，推算未来 N 天的需求与缺口、可支撑天数和风险等级。",
       "inputs": [
         {
           "name": "horizon_days",

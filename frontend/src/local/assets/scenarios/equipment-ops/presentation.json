@@ -8,6 +8,7 @@
       "timeHint": "yyyymmdd 字符串",
       "tables": [
         "eam_func_locs",
+        "eam_models",
         "eam_equipments",
         "eam_work_orders",
         "eam_notifications"
@@ -87,6 +88,30 @@
             "U": "装置",
             "S": "单元"
           }
+        }
+      ]
+    },
+    "eam_models": {
+      "title": "设备型号",
+      "desc": "型号主数据。设备台账的「型号」和备件库存的「适配机型」写的都是这里的型号。",
+      "key": "TYPBZ",
+      "fields": [
+        {
+          "name": "TYPBZ",
+          "label": "型号",
+          "mono": true
+        },
+        {
+          "name": "TYPTX",
+          "label": "型号描述"
+        },
+        {
+          "name": "EQART",
+          "label": "设备类别"
+        },
+        {
+          "name": "HERST",
+          "label": "制造厂"
         }
       ]
     },

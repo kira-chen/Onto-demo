@@ -158,6 +158,7 @@ const dateFor = (e) => between(Math.max(HIST_FROM, 0), PROFILE[e.EQUNR].until ||
 /* =================== EAM =================== */
 // 结构类主数据：变更时间取一个较早的固定基准（它们很少改）
 write('eam_func_locs', funcLocs.map((r) => ({ ...r, AEDAT: eamStamp(D(2024, 1, 3) + 9 * 3600000) })))
+write('eam_models', seed('eam_models').map((r) => ({ ...r, AEDAT: eamStamp(D(2024, 1, 3) + 9 * 3600000) })))
 write(
   'eam_equipments',
   equipments.map((e) => {
