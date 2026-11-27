@@ -9,6 +9,7 @@ import PropertyDialog from '../components/PropertyDialog.vue'
 import FieldKindTag from '../components/common/FieldKindTag.vue'
 import TypeStatusTag from '../components/common/TypeStatusTag.vue'
 import PkTag from '../components/common/PkTag.vue'
+import ObjectGraph from '../components/ObjectGraph.vue'
 
 const route = useRoute()
 const meta = useMetaStore()
@@ -18,6 +19,7 @@ const meta = useMetaStore()
  *   ① 字段：管道提供的字段只标「数据管道提供」，来源表、列、编号、认人规则都在「数据管道」里配；
  *     本页可新增的是实时获取 / 自动计算 / 函数算出这类不经管道的字段；指向别的对象的字段标「→ 对方」；
  *   ② 被哪些对象指向（入边关联，一行列出）。
+ * 左栏最上面是「关系图」（2026-11-27）：所有业务对象和关联画成一张图，点节点打开那个对象；没指定对象时默认显示关系图。
  */
 
 const typesLoading = ref(false)
@@ -71,11 +73,30 @@ onMounted(async () => {
   if (qid && types.value.some((t) => t.id === qid)) {
     selectType(qid)
   } else if (types.value.length) {
-    selectType(types.value[0].id)
+    showGraph()
   }
 })
 
+/* 关系图：所有业务对象的关联 */
+const graphOn = ref(false)
+const allLinks = ref([])
+const graphLoading = ref(false)
+async function showGraph() {
+  graphOn.value = true
+  selectedId.value = null
+  graphLoading.value = true
+  try {
+    const lists = await Promise.all(types.value.map((t) => api.listLinks(t.id)))
+    allLinks.value = [...new Map(lists.flat().map((l) => [l.id, l])).values()]
+  } catch (e) {
+    /* 拦截器已提示 */
+  } finally {
+    graphLoading.value = false
+  }
+}
+
 async function selectType(id) {
+  graphOn.value = false
   selectedId.value = id
   publishProblems.value = []
   await loadDetail()
@@ -274,14 +295,22 @@ async function saveWizard() {
     <!-- 左侧业务对象列表 -->
     <aside v-loading="typesLoading" class="side-list">
       <el-button size="small" type="primary" class="new-btn" @click="openWizard">新建业务对象</el-button>
+      <div v-if="types.length" class="side-item" :class="{ active: graphOn }" @click="showGraph">
+        <div class="side-name">关系图</div>
+      </div>
       <div v-for="t in types" :key="t.id" class="side-item" :class="{ active: t.id === selectedId }" @click="selectType(t.id)">
         <div class="side-name">{{ t.displayName }}<TypeStatusTag :status="t.status" /></div>
       </div>
       <div v-if="!typesLoading && !types.length" class="empty-hint">还没有业务对象。到「场景信息」装入场景包，或点「新建业务对象」</div>
     </aside>
 
+    <!-- 右侧：关系图 -->
+    <div v-if="graphOn" v-loading="graphLoading" class="panel">
+      <ObjectGraph :types="types" :links="allLinks" @select="selectType" />
+    </div>
+
     <!-- 右侧详情 -->
-    <div class="panel" v-loading="detailLoading">
+    <div v-else class="panel" v-loading="detailLoading">
       <template v-if="current">
         <div class="detail-head">
           <span class="detail-title">{{ current.displayName }}</span>
