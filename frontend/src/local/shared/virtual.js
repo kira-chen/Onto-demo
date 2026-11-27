@@ -57,7 +57,9 @@ export async function resolveVirtual(prop, ontologyId, objectProps, forceRefresh
   const begin = Date.now()
   try {
     const raw = await callMockSource(source.baseUrl + path)
-    const value = cfg.extract == null || cfg.extract === '' ? raw : jsonPath(raw, String(cfg.extract))
+    // 源系统正常返回但没有这项数据（如这台设备没有电流测点，返回空列表）：值为空，不算取数失败
+    const empty = raw == null || (Array.isArray(raw) && raw.length === 0)
+    const value = cfg.extract == null || cfg.extract === '' ? raw : empty ? null : jsonPath(raw, String(cfg.extract))
     const entry = { value, raw, fetchedAt: now(), ttlSeconds: ttl, expireAt: Date.now() + ttl * 1000 }
     cache.set(key, entry)
     lastKnown.set(key, entry)

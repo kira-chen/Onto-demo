@@ -24,6 +24,41 @@ function viewerOf(role) {
 
 /* ---------------- 公共方法 ---------------- */
 
+/** 算出来的数保留两位小数（平均值、比率这类，避免 10.038461538461538） */
+const tidy = (n) => (typeof n === 'number' && Number.isFinite(n) && !Number.isInteger(n) ? Math.round(n * 100) / 100 : n)
+
+/**
+ * 自动计算字段的值（详情、列表同一口径）：管道里已算好存下的直接用；
+ * 沿关联汇总的、用到实时 / 函数字段的，读取时按公式现算，不存。
+ * @returns {{ value, status, stored, error? }}
+ */
+async function derivedValue(p, obj, role, forceRefresh = false) {
+  const objProps = obj.props || {}
+  const stored = objProps[p.apiName]
+  if (stored != null) return { value: db.clone(stored), status: 'OK', stored: true }
+  try {
+    const vars = { ...objProps }
+    for (const dep of dependencies(p.deriveFormula)) {
+      if (!(dep in vars)) {
+        const d = propByApiName(p.objectTypeId, dep)
+        if (d && d.mode === 'VIRTUAL') {
+          vars[dep] = (await resolveVirtual(d, obj.ontologyId, objProps, forceRefresh)).value
+        } else if (d && d.mode === 'FUNCTION') {
+          const t = db.get('objectTypeDef', p.objectTypeId)
+          vars[dep] = (await evaluateFunctionProperty(d, obj, t?.apiName, role.code, forceRefresh)).value
+        }
+      }
+    }
+    const computed = evaluate(p.deriveFormula, vars, makeAggregateResolver(db.get('objectTypeDef', p.objectTypeId), obj))
+    if (!Number.isFinite(computed)) {
+      throw new Error('公式算出的不是有效数值（检查是否除以 0，或聚合范围内没有数据）')
+    }
+    return { value: tidy(computed), status: 'OK', stored: false }
+  } catch (e) {
+    return { value: null, status: 'UNAVAILABLE', stored: false, error: e.message }
+  }
+}
+
 /**
  * 实例列表：物化 / 落库派生属性 + 行级新鲜度（按角色许可级脱敏）。
  * 函数支撑属性（FUNCTION）读时现算（带缓存），逐行并行；实时属性不进列表（要穿透源系统，详情页看）。
@@ -43,7 +78,8 @@ export async function list(typeApiName, roleCode) {
           display[p.apiName] = MASK
           continue
         }
-        const raw = (o.props || {})[p.apiName]
+        // 自动计算：存下的直接用，沿关联汇总等读时现算（与详情同口径，列表里不再是空列）
+        const raw = p.mode === 'DERIVED' ? (await derivedValue(p, o, role)).value : (o.props || {})[p.apiName]
         display[p.apiName] = db.clone(transformDisplay(p, raw).display) ?? null
       }
       for (const p of fnProps) {
@@ -171,44 +207,16 @@ async function propertyView(p, obj, forceRefresh, role) {
     }
     case 'DERIVED': {
       badge.formula = p.deriveFormula
-      const stored = objProps[p.apiName]
-      if (stored != null) {
-        v.value = db.clone(stored)
-        v.status = 'OK'
+      const r = await derivedValue(p, obj, role, forceRefresh)
+      v.value = r.value
+      v.status = r.status
+      if (r.error != null) v.error = r.error
+      if (r.stored) {
         badge.synced_at = obj.syncedAt ?? null
         // 管道里按同一行算好存下的列（页面上归「数据管道」）
         badge.stored = true
       } else {
-        // 依赖含虚拟 / 函数属性的派生：读取时现算
-        try {
-          const vars = { ...objProps }
-          for (const dep of dependencies(p.deriveFormula)) {
-            if (!(dep in vars)) {
-              const d = propByApiName(p.objectTypeId, dep)
-              if (d && d.mode === 'VIRTUAL') {
-                vars[dep] = (await resolveVirtual(d, obj.ontologyId, objProps, forceRefresh)).value
-              } else if (d && d.mode === 'FUNCTION') {
-                const t = db.get('objectTypeDef', p.objectTypeId)
-                vars[dep] = (await evaluateFunctionProperty(d, obj, t?.apiName, role.code, forceRefresh)).value
-              }
-            }
-          }
-          const computed = evaluate(
-            p.deriveFormula,
-            vars,
-            makeAggregateResolver(db.get('objectTypeDef', p.objectTypeId), obj)
-          )
-          if (!Number.isFinite(computed)) {
-            throw new Error('公式算出的不是有效数值（检查是否除以 0，或聚合范围内没有数据）')
-          }
-          v.value = computed
-          v.status = 'OK'
-          badge.computed_at_read = true
-        } catch (e) {
-          v.value = null
-          v.status = 'UNAVAILABLE'
-          v.error = e.message
-        }
+        badge.computed_at_read = true
       }
       break
     }
