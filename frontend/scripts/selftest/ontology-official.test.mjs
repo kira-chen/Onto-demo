@@ -90,6 +90,19 @@ assert(eqP.formulas.length === 0, '设备的累计工单数等沿关联汇总的
 const inspP = await call('GET', `/api/pipelines/${pls.find((x) => x.display_name === '点检记录').id}`)
 assert(inspP.inputs[0].columns.some((c) => c.lookup && c.lookup.from_field === 'deviceName' && c.lookup.to_name === '设备'), '点检记录管道里，所属设备编号标明「deviceName 按叫法对照换成设备编号」')
 
+console.log('== AI 取数口径（2026-11-27 AI 问答测试发现的问题）')
+r = (await call('POST', '/api/actions/changeEquipmentStatus/apply', { targets: ['10004322'], params: { new_status: '检修中', reason: '测试' } })).results[0]
+assert(r.ok && r.after.status === '30', '动作参数传中文含义「检修中」，自动换成代码 30')
+await expectErr('传了不在可选值里的状态', 'POST', '/api/actions/changeEquipmentStatus/apply', { targets: ['10004322'], params: { new_status: '20x', reason: '测试' } })
+const agg = await call('POST', '/api/object-sets/aggregate', { definition: { type: 'Defect', filter: [{ prop: 'defect_status', op: 'eq', value: 'OSNO' }] }, group_by: ['equipment.unit.name'], metrics: [{ func: 'count' }] })
+assert(agg.rows.length > 1 && agg.rows.every((x) => x.group && x.group !== '（无关联）'), `未处理缺陷按「设备 → 所在单元」两跳分组：${agg.rows.map((x) => x.group + ' ' + x.count).join('、')}`)
+const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
+const recent = await call('POST', '/api/object-sets/aggregate', { definition: { type: 'Inspection', filter: [{ prop: 'check_time', op: 'gte', value: since }, { prop: 'check_result', op: 'eq', value: '异常' }] }, metrics: [{ func: 'count' }] })
+const allAbn = await call('POST', '/api/object-sets/aggregate', { definition: { type: 'Inspection', filter: [{ prop: 'check_result', op: 'eq', value: '异常' }] }, metrics: [{ func: 'count' }] })
+assert(recent.rows[0].count > 0 && recent.rows[0].count < allAbn.rows[0].count, `点检时间可以按日期范围筛：近 30 天异常 ${recent.rows[0].count} 条（全部 ${allAbn.rows[0].count} 条）`)
+const sr = await call('GET', `/api/search?q=${encodeURIComponent('K201风机')}`)
+assert(sr.mode !== 'DIRECT' && sr.pending?.length && sr.hint.includes('还没确认'), `搜还没确认的写法：不算直接命中，提示「${sr.hint.slice(0, 40)}…」`)
+
 console.log('== 卸载场景包，回写过的源数据回到出厂')
 await call('POST', `/api/scenarios/${EQ}/uninstall`)
 await call('POST', `/api/scenarios/${EQ}/import`)

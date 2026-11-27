@@ -4,7 +4,7 @@
  *   POST /api/object-sets/aggregate
  *   { definition: <对象集定义>, group_by: "criticality" | "unit.name" | null, metrics: [ {func:"count"} , {func:"avg", prop:"hours"} ] }
  *
- * - group_by：本类型属性名，或「出边关系.对方属性」一跳（如设备按所在单元的名称分组）；不填 = 全部一组
+ * - group_by：本类型属性名，或沿出边关系走到对方的属性，最多三跳（如设备按所在单元的名称分组 unit.name，缺陷按设备所在单元 equipment.unit.name）；不填 = 全部一组
  * - metrics：count，或 sum / avg / max / min 作用在数值属性上
  * - 可用字段口径与对象集 filter 一致：VIRTUAL 与含聚合的 DERIVED 不可用（不落库），拼错报错；
  *   FUNCTION（函数支撑属性）**可用**：读时现算、走缓存，于是「按健康等级统计设备数」「各关键等级平均健康分」成立
@@ -98,14 +98,22 @@ export async function aggregate(body, roleCode) {
       const p = usableProp(type, groupBy, role, '分组')
       return { key: groupBy, kind: 'prop', prop: p, label: p.displayName }
     }
-    const linkName = groupBy.slice(0, dot)
-    const propName = groupBy.slice(dot + 1)
-    const link = db.findOne('linkDef', (l) => l.fromObjectTypeId === type.id && l.apiName === linkName)
-    if (!link) throw new BizError(`业务对象「${type.displayName || type.apiName}」没有名为 ${linkName} 的出边关系（分组只支持沿出边一跳）`)
-    const toType = db.get('objectTypeDef', link.toObjectTypeId)
-    if (!toType) throw new BizError('关系指向的业务对象不存在')
-    const p = usableProp(toType, propName, role, '分组')
-    return { key: groupBy, kind: 'link', link, toType, prop: p, label: `${link.displayName} · ${p.displayName}` }
+    // 沿出边关系走，最多三跳（如 缺陷 → 设备 → 装置单元：equipment.unit.name），最后一段是对方字段
+    const parts = groupBy.split('.')
+    const propName = parts.pop()
+    if (parts.length > 3) throw new BizError('分组最多沿关系走三跳')
+    const chain = []
+    let cur = type
+    for (const linkName of parts) {
+      const link = db.findOne('linkDef', (l) => l.fromObjectTypeId === cur.id && l.apiName === linkName)
+      if (!link) throw new BizError(`业务对象「${cur.displayName || cur.apiName}」没有名为 ${linkName} 的出边关系`)
+      const toType = db.get('objectTypeDef', link.toObjectTypeId)
+      if (!toType) throw new BizError('关系指向的业务对象不存在')
+      chain.push({ link, toType })
+      cur = toType
+    }
+    const p = usableProp(cur, propName, role, '分组')
+    return { key: groupBy, kind: 'link', chain, toType: cur, prop: p, label: `${chain.map((c) => c.link.displayName).join(' · ')} · ${p.displayName}` }
   })
 
   // ---- 指标
@@ -128,9 +136,12 @@ export async function aggregate(body, roleCode) {
       const v = await valueOf(type, obj, spec.prop, role)
       return { raw: v.raw, display: v.display == null ? '（空）' : String(v.display) }
     }
-    const targetId = targetOf(spec.link, spec.toType, obj.props || {})
-    const target = targetId == null ? null : objectOf(spec.toType.id, targetId)
-    if (!target) return { raw: null, display: '（无关联）' }
+    let target = obj
+    for (const c of spec.chain) {
+      const targetId = targetOf(c.link, c.toType, target.props || {})
+      target = targetId == null ? null : objectOf(c.toType.id, targetId)
+      if (!target) return { raw: null, display: '（无关联）' }
+    }
     const v = await valueOf(spec.toType, target, spec.prop, role)
     return { raw: v.raw, display: v.display == null ? '（空）' : String(v.display) }
   }

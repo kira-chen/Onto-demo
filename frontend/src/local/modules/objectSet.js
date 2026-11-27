@@ -355,6 +355,9 @@ function compare(actual, expected) {
   if (actual == null || expected == null) return null
   const a = sv(actual)
   const b = sv(expected)
+  // 日期 / 时间（YYYY-MM-DD[ HH:mm:ss]）按字面先后比较：「近 30 天」这类时间范围靠它筛
+  const DATE = /^\d{4}-\d{2}-\d{2}/
+  if (DATE.test(a) && DATE.test(b)) return a < b ? -1 : a > b ? 1 : 0
   if (!DECIMAL.test(a) || !DECIMAL.test(b)) return null
   const na = Number(a)
   const nb = Number(b)

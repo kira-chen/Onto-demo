@@ -89,11 +89,19 @@ await expectErr('已处理的待办不能再采纳', 'POST', `/api/todos/${t1.id
 assert((await call('GET', '/api/todos?status=DONE')).length === 1, '已完成列表里有它')
 
 console.log('== 采纳失败不改待办状态')
-const scrapRun = await call('POST', '/api/actions/changeEquipmentStatus/apply', { targets: ['10004301'], params: { new_status: '90', reason: '测试' } })
-assert(scrapRun.results[0].ok, '先把 P-301A 设成报废')
+// 报废不是「变更设备状态」的可选值：在源系统（EAM）里把 P-301A 改成报废，同步进来
+const eqs = await collection('eam', 'equipments')
+const setStat = async (stat) => {
+  const now = new Date()
+  const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}235959`
+  await call('PUT', `/api/scenarios/${EQ}/collections/eam/equipments`, { records: eqs.map((r) => (r.EQUNR === '10004301' ? { ...r, STAT: stat, AEDAT: stamp } : r)) })
+  await call('POST', '/api/sync-tasks/run-all')
+}
+await setStat('90')
+assert((await call('GET', '/api/objects/Equipment/10004301')).properties.find((p) => p.api_name === 'status').raw_value === '90', '先在 EAM 把 P-301A 设成报废并同步')
 const fail = await call('POST', `/api/todos/${t0.id}/adopt`, { params: t0.suggestion.params })
 assert(fail.result.ok === false && fail.result.error.includes('报废') && fail.todo.status === 'OPEN', '动作规则拦下，待办仍未处理')
-await call('POST', '/api/actions/changeEquipmentStatus/apply', { targets: ['10004301'], params: { new_status: '10', reason: '测试' } })
+await setStat('10')
 
 console.log('== 忽略 / 已线下处理')
 const ig = await call('POST', `/api/todos/${t0.id}/close`, { status: 'DISMISSED', note: '已现场复核，传感器松动' })

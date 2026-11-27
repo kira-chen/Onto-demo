@@ -210,7 +210,11 @@ function actionTools(scope = null) {
       const required = ['targets']
       for (const p of a.params || []) {
         const prop = { type: 'string', description: p.label || p.name }
-        if (Array.isArray(p.options) && p.options.length) prop.enum = p.options.map((o) => String(o.value))
+        // 可选值带上中文含义，否则模型只看到 10 / 20 / 30 这类代码只能靠猜
+        if (Array.isArray(p.options) && p.options.length) {
+          prop.enum = p.options.map((o) => String(o.value))
+          prop.description = `${p.label || p.name}，传代码：${p.options.map((o) => `${o.value}=${o.label}`).join('，')}`
+        }
         properties[p.name] = prop
         if (p.required && !a.params_from?.map?.[p.name]) required.push(p.name)
       }
@@ -232,7 +236,11 @@ function actionTools(scope = null) {
 function actionSummary(scope = null) {
   const defs = listActions(null, scope).filter((a) => a.status === 'ACTIVE')
   if (!defs.length) return ''
-  return defs.map((a) => `- ${ACTION_PREFIX}${a.api_name}（${a.display_name}，作用于 ${a.object_type}）${a.description ? '：' + a.description : ''}`).join('\n') + '\n'
+  const paramText = (a) =>
+    (a.params || []).length
+      ? `。参数：${a.params.map((p) => (p.options?.length ? `${p.label || p.name}（${p.name}，传代码：${p.options.map((o) => `${o.value}=${o.label}`).join('，')}）` : `${p.label || p.name}（${p.name}）`)).join('；')}`
+      : ''
+  return defs.map((a) => `- ${ACTION_PREFIX}${a.api_name}（${a.display_name}，作用于 ${a.object_type}）${a.description ? '：' + a.description : ''}${paramText(a)}`).join('\n') + '\n'
 }
 
 function baseTools() {
@@ -282,7 +290,8 @@ function baseTools() {
         description:
           '对一批对象做分组统计（数量 / 合计 / 平均 / 最大 / 最小），回答「各……有多少」「按……分布」「各……的平均」这类问题。' +
           '不能用实时字段分组或统计；函数算出的字段可以。' +
-          'filter 只能用本类型字段；要按关联对象筛选，用 path 从对方类型穿越：{"type":"<对方类型>","filter":[…],"path":["<本类型>.<关系名>"]}，或者干脆用 group_by 沿关系分组一次看全（"关系名.对方字段"）。',
+          'filter 只能用本类型字段；日期 / 时间字段可以用 gte / lte 按时间范围筛（值写 YYYY-MM-DD，如近 30 天：{"prop":"<日期字段>","op":"gte","value":"<今天往前 30 天>"}）。' +
+          '要按关联对象筛选，用 path 从对方类型穿越：{"type":"<对方类型>","filter":[…],"path":["<本类型>.<关系名>"]}，或者干脆用 group_by 沿关系分组一次看全（"关系名.对方字段"，可连走多跳，如 "equipment.unit.name"）。',
         parameters: {
           type: 'object',
           properties: {
@@ -294,7 +303,7 @@ function baseTools() {
               type: 'array',
               items: { type: 'string' },
               description:
-                '分组字段，1 个或 2 个（两级分组一次算完，如 ["<关系名>.<对方字段>","<本类型字段>"]）。每个是本类型属性名，或「出边关系.对方属性」一跳；不传 = 不分组',
+                '分组字段，1 个或 2 个（两级分组一次算完，如 ["<关系名>.<对方字段>","<本类型字段>"]）。每个是本类型字段名，或沿出边关系走到对方的字段，最多三跳（如 "equipment.unit.name"）；不传 = 不分组',
             },
             metrics: {
               type: 'array',

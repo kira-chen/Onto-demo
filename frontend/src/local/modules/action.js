@@ -210,6 +210,7 @@ export async function apply(actionApiName, targets, objectSet, params, performed
   const def = db.findOne('actionTypeDef', (d) => d.apiName === actionApiName)
   if (!def) throw new BizError('动作不存在: ' + actionApiName)
   if (def.status !== 'ACTIVE') throw new BizError('动作已停用: ' + actionApiName)
+  params = normalizeOptionParams(def, params)
   const type = db.get('objectTypeDef', def.objectTypeId)
   if (!type) throw new BizError('动作绑定的业务对象不存在')
 
@@ -579,6 +580,26 @@ function writeBackInsert(target, ontologyId, props) {
     records.push(row)
   })
   return { attempted: true, ok: true, targets: [{ system: t.source.name, collection: t.collection, rows: [ontologyId], fields: Object.keys(row) }], detail: `已回写 ${t.source.name}：新增一行（${ontologyId}）` }
+}
+
+/**
+ * 有可选值的参数：传的是中文含义（如「检修中」）就换成对应代码（30）；
+ * 传的既不是代码也不是含义，直接报错列出可选值，不让一个猜错的值落到数据上。
+ */
+function normalizeOptionParams(def, params) {
+  const out = { ...(params || {}) }
+  for (const pObj of asList(def.params)) {
+    const p = asMap(pObj)
+    const opts = asList(p.options)
+    const name = sv(p.name)
+    if (!opts.length || out[name] == null || isBlank(sv(out[name]))) continue
+    const v = sv(out[name])
+    if (opts.some((o) => sv(o.value) === v)) continue
+    const hit = opts.find((o) => sv(o.label) === v)
+    if (!hit) throw new BizError(`参数「${p.label || name}」只能是：${opts.map((o) => `${o.value}（${o.label}）`).join('、')}`)
+    out[name] = sv(hit.value)
+  }
+  return out
 }
 
 // ---------- 校验 ----------

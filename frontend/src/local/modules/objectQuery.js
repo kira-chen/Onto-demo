@@ -449,9 +449,17 @@ export function search(q, roleCode, scope = null) {
     }
   }
   hits.sort((x, y) => y.match_score - x.match_score)
-  r.mode = !hits.length ? 'MISS' : hits.length === 1 ? 'DIRECT' : 'CANDIDATES'
+  // 只有叫法完全相同才算直接命中；包含、相似的都只是候选，不能当成已确认是同一个对象
+  r.mode = !hits.length ? 'MISS' : 'CANDIDATES'
   r.hits = hits
-  if (!hits.length) {
+  // 这个写法在某个系统里还等着人确认属于谁：明说出来，别让人（或 AI）把相似的对象当成它
+  const pending = db.find('aliasCandidate', (c) => c.status === 'PENDING' && c.aliasValue === trimmed && inS(c))
+  if (pending.length) {
+    r.pending = pending.map((c) => ({ object_type_display: db.get('objectTypeDef', c.objectTypeId)?.displayName ?? null, system_name: aliasSystemName(c.aliasSystem) }))
+    r.hint =
+      `「${trimmed}」是${r.pending.map((x) => x.system_name).join('、')}里的写法，还没确认是哪个${r.pending[0].object_type_display ?? '对象'}，` +
+      '在「数据问题 · 待确认解析结果」里等人确认；下面的结果只是名字相似的候选，不能当成它本身。'
+  } else if (!hits.length) {
     r.hint = '没找到叫「' + q + '」的对象。如果它确实存在，可能是这个叫法还没被认过，可以到「数据问题 · 待确认解析结果」里看看有没有它。'
   }
   return r
