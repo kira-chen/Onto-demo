@@ -4,6 +4,7 @@
  * 验收：改一条 DCS 测点值使其超限 → 下一轮同步后出现一条带健康分的待办 → 采纳后生成工单。
  */
 import { call, expectErr, assert } from './lib.mjs'
+import { shiftDaysOf, shiftValue } from '../../src/local/shared/dateShift.js'
 
 const { dispatch } = await import('./.out/bundle.mjs')
 const at = async (scenario, method, url, data) => {
@@ -102,7 +103,9 @@ await expectErr('状态只能是完成或忽略', 'POST', `/api/todos/${defTodos
 console.log('== 新增紧急缺陷 → 跑开单建议 → 生成待办')
 const notes = await collection('eam', 'notifications')
 const sample = notes.find((n) => n.EQUNR === eqId) || notes[0]
-const newDefect = { ...sample, QMNUM: '209999001', PRIOK: '1', QMST: 'OSNO', QMTXT: '机封泄漏量突然增大', ERDAT: '20261021', AEDAT: '20261021080000' }
+// 演示数据按数据截止日挪到今天附近，新缺陷的日期也同样挪（截止日后第 31 天）
+const SHIFT = shiftDaysOf({ data_as_of: '2026-09-20' })
+const newDefect = { ...sample, QMNUM: '209999001', PRIOK: '1', QMST: 'OSNO', QMTXT: '机封泄漏量突然增大', ERDAT: shiftValue('20261021', SHIFT), AEDAT: shiftValue('20261021080000', SHIFT) }
 await call('PUT', `/api/scenarios/${EQ}/collections/eam/notifications`, { records: [...notes, newDefect] })
 await call('POST', '/api/sync-tasks/run-all')
 const r4 = await runRules()

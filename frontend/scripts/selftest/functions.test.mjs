@@ -1,6 +1,11 @@
-/** 函数层回归：四个内置函数的基线 + 编辑链路。基线按 as_of=2026-10-13 固定（窗口类分项随日期漂移） */
-const AS_OF = '2026-10-13'
+/**
+ * 函数层回归：四个内置函数的基线 + 编辑链路。
+ * 演示数据按场景包的数据截止日（2026-09-20）整体挪到今天附近（2026-11-27 起），所以基线的评估日期也跟着挪：
+ * 相当于数据截止后第 23 天（原 2026-10-13），各条记录与评估日期的相对位置不变，基线不随运行日期漂移。
+ */
 import { call, expectErr, assert, setup } from './lib.mjs'
+import { shiftDaysOf, shiftValue } from '../../src/local/shared/dateShift.js'
+const AS_OF = shiftValue('2026-10-13', shiftDaysOf({ data_as_of: '2026-09-20' }))
 console.log('== functions')
 await setup()
 const h = await call('POST', '/api/functions/equipmentHealthScore/execute', { input: { equipment_id: '10004301', as_of: AS_OF } })

@@ -2,6 +2,7 @@
   "code": "equipment-ops",
   "name": "炼化设备智能运维",
   "description": "EAM / DCS / 点检 App / 作业票 / 备件 MRO 五个源、九张表，各用各的字段命名与设备编码。对象：装置单元、设备、工单、缺陷、位号、点检记录、作业票、备件。预埋剧情：位号强证据自动归户、口语设备名进待确认队列、近名不同机、码表外枚举告警、带单位与货币符号的数值归一、实时位号穿透与降级。",
+  "data_as_of": "2026-09-20",
   "auto_publish": true,
   "value_types": [
     {
@@ -83,24 +84,39 @@
           "name": "func_locs",
           "key_field": "TPLNR",
           "change_field": "AEDAT",
+          "date_fields": [
+            "AEDAT"
+          ],
           "data_file": "data/eam_func_locs.json"
         },
         {
           "name": "equipments",
           "key_field": "EQUNR",
           "change_field": "AEDAT",
+          "date_fields": [
+            "AEDAT"
+          ],
           "data_file": "data/eam_equipments.json"
         },
         {
           "name": "work_orders",
           "key_field": "AUFNR",
           "change_field": "AEDAT",
+          "date_fields": [
+            "GSTRP",
+            "GLTRP",
+            "AEDAT"
+          ],
           "data_file": "data/eam_work_orders.json"
         },
         {
           "name": "notifications",
           "key_field": "QMNUM",
           "change_field": "AEDAT",
+          "date_fields": [
+            "ERDAT",
+            "AEDAT"
+          ],
           "data_file": "data/eam_notifications.json"
         }
       ]
@@ -113,12 +129,18 @@
           "name": "tags",
           "key_field": "TagName",
           "change_field": "LastUpdate",
+          "date_fields": [
+            "LastUpdate"
+          ],
           "data_file": "data/dcs_tags.json"
         },
         {
           "name": "tag_values",
           "key_field": "TagName",
           "change_field": "TimeStamp",
+          "date_fields": [
+            "TimeStamp"
+          ],
           "data_file": "data/dcs_tag_values.json"
         }
       ]
@@ -131,6 +153,10 @@
           "name": "records",
           "key_field": "recordId",
           "change_field": "updatedAt",
+          "date_fields": [
+            "checkTime",
+            "updatedAt"
+          ],
           "data_file": "data/insp_records.json"
         }
       ]
@@ -143,6 +169,11 @@
           "name": "tickets",
           "key_field": "ticket_no",
           "change_field": "update_time",
+          "date_fields": [
+            "plan_begin",
+            "plan_finish",
+            "update_time"
+          ],
           "data_file": "data/ptw_tickets.json"
         }
       ]
@@ -155,6 +186,10 @@
           "name": "spare_stock",
           "key_field": "mat_code",
           "change_field": "chg_date",
+          "date_fields": [
+            "last_in_date",
+            "chg_date"
+          ],
           "data_file": "data/mro_spare_stock.json"
         }
       ]

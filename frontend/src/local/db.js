@@ -14,6 +14,7 @@
  *   等价于后端的 MockDataService，重启（刷新）时由 scenarios 重建。
  */
 import { attachPersist } from './persist'
+import { shiftDaysOf, shiftRecords } from './shared/dateShift'
 
 export const TABLES = [
   'sourceSystem',
@@ -228,7 +229,9 @@ export const db = {
           if (!name || !keyField) throw new BizError(`场景包集合缺少 name 或 key_field（源 ${sysCode}）`)
           if (coll.records == null) throw new BizError(`场景包集合缺少 records（源 ${sysCode} 集合 ${name}）`)
           const edited = state.overrides[code]?.[`${sysCode}/${name}`]
-          db.mock.register(sysCode, name, keyField, asList(edited ?? coll.records), str(coll.change_field))
+          // 没被改过的表按「数据截止日」把业务日期挪到今天附近；改过的表（动作回写）存的已是挪过的值
+          const records = edited ?? shiftRecords(asList(coll.records), asList(coll.date_fields), shiftDaysOf(def))
+          db.mock.register(sysCode, name, keyField, asList(records), str(coll.change_field))
         }
       }
       state.scenarios[code] = { def, origin }
@@ -323,7 +326,7 @@ export const db = {
       const coll = asList(def?.source_systems)
         .find((s) => s.code === sys)
         ?.collections?.find((c) => c.name === collection)
-      return asList(coll?.records)
+      return shiftRecords(asList(coll?.records), asList(coll?.date_fields), shiftDaysOf(def))
     },
     editedCollections(code) {
       return Object.keys(state.overrides[code] || {})

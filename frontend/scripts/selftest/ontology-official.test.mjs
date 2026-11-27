@@ -68,6 +68,19 @@ assert((await k201()).every((x) => x.props.equipment_id == null), '撤销确认�
 const tag = (await call('GET', '/api/objects/Tag')).rows.find((x) => x.props.equip_desc === '常底泵A')
 assert(tag && tag.props.equipment_id === '10004301', '位号的所属设备编号由 DCS 设备简称按叫法对照换来')
 
+console.log('== ② 认对了人，业务判断跟着变（点检记录 → 健康评分）')
+const health = async (id) => (await call('POST', '/api/functions/equipmentHealthScore/execute', { input: { equipment_id: id } })).output
+const h0 = await health('10004301')
+const insp0 = h0.components.find((c) => c.key === 'inspections').evidence
+const cdA = (await call('GET', '/api/identity/candidates')).find((c) => c.alias_value === '常底泵A')
+await call('POST', `/api/identity/candidates/${cdA.id}/decide`, { accept: true, target_ontology_id: '10004301', decided_by: '测试' })
+const h1 = await health('10004301')
+const insp1 = h1.components.find((c) => c.key === 'inspections').evidence
+assert(
+  h1.result.score < h0.result.score && insp1.includes('异常') && h1.recommendations.some((x) => x.includes('点检')),
+  `确认「常底泵A」是常压塔底泵A 后：近 30 天点检「${insp0}」→「${insp1}」，健康分 ${h0.result.score}（${h0.result.grade}）→ ${h1.result.score}（${h1.result.grade}）`
+)
+
 console.log('== ③ 字段归类')
 const pls = await call('GET', '/api/pipelines')
 const woP = await call('GET', `/api/pipelines/${pls.find((x) => x.display_name === '维修工单').id}`)
