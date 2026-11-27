@@ -436,6 +436,14 @@ export function search(q, roleCode, scope = null) {
   if (hits.length) {
     r.mode = hits.length === 1 ? 'DIRECT' : 'CANDIDATES'
     r.hits = hits
+    // 同一个写法：在别的系统里已确认，在这个系统里还等着确认（如 DCS 里的「常底泵A」已确认，点检记录里的还没有）
+    const pend = pendingOf(trimmed, inS)
+    if (pend.length) {
+      r.pending = pend
+      r.hint =
+        `「${trimmed}」在${[...new Set(hits.map((h) => h.matched_alias_system_name))].join('、')}里已确认是上面的对象；` +
+        `但${pend.map((x) => x.system_name).join('、')}里写作「${trimmed}」的记录还没确认归属，没有连到这个对象上，在「数据问题 · 待确认解析结果」里等人确认。`
+    }
     return r
   }
   // 模糊：包含 或 归一化相似度
@@ -453,16 +461,23 @@ export function search(q, roleCode, scope = null) {
   r.mode = !hits.length ? 'MISS' : 'CANDIDATES'
   r.hits = hits
   // 这个写法在某个系统里还等着人确认属于谁：明说出来，别让人（或 AI）把相似的对象当成它
-  const pending = db.find('aliasCandidate', (c) => c.status === 'PENDING' && c.aliasValue === trimmed && inS(c))
+  const pending = pendingOf(trimmed, inS)
   if (pending.length) {
-    r.pending = pending.map((c) => ({ object_type_display: db.get('objectTypeDef', c.objectTypeId)?.displayName ?? null, system_name: aliasSystemName(c.aliasSystem) }))
+    r.pending = pending
     r.hint =
-      `「${trimmed}」是${r.pending.map((x) => x.system_name).join('、')}里的写法，还没确认是哪个${r.pending[0].object_type_display ?? '对象'}，` +
-      '在「数据问题 · 待确认解析结果」里等人确认；下面的结果只是名字相似的候选，不能当成它本身。'
+      `「${trimmed}」是${pending.map((x) => x.system_name).join('、')}里的写法，还没确认是哪个${pending[0].object_type_display ?? '对象'}，` +
+      '在「数据问题 · 待确认解析结果」里等人确认；这些记录本身在系统里，但没有连到任何对象上。下面的结果只是名字相似的候选，不能当成它本身。'
   } else if (!hits.length) {
     r.hint = '没找到叫「' + q + '」的对象。如果它确实存在，可能是这个叫法还没被认过，可以到「数据问题 · 待确认解析结果」里看看有没有它。'
   }
   return r
+}
+
+/** 某个写法在哪些系统里还等着人确认属于谁 */
+function pendingOf(value, inS) {
+  return db
+    .find('aliasCandidate', (c) => c.status === 'PENDING' && c.aliasValue === value && inS(c))
+    .map((c) => ({ object_type_display: db.get('objectTypeDef', c.objectTypeId)?.displayName ?? null, system_name: aliasSystemName(c.aliasSystem) }))
 }
 
 function addHit(hits, seen, a, score, role) {
