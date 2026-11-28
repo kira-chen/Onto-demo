@@ -357,6 +357,14 @@
           "source_field": "TPLNR"
         },
         {
+          "api_name": "standby_eq",
+          "display_name": "备用设备号",
+          "data_type": "STRING",
+          "mode": "MATERIALIZED",
+          "source_system": "eam",
+          "source_field": "BKUP_EQUNR"
+        },
+        {
           "api_name": "criticality",
           "display_name": "关键等级",
           "data_type": "ENUM",
@@ -529,6 +537,16 @@
           "cardinality": "N:1",
           "join_rule": {
             "from_prop": "model",
+            "via": "direct"
+          }
+        },
+        {
+          "api_name": "standby",
+          "display_name": "备用设备",
+          "to": "Equipment",
+          "cardinality": "1:1",
+          "join_rule": {
+            "from_prop": "standby_eq",
             "via": "direct"
           }
         }
@@ -1600,6 +1618,86 @@
           {
             "prop": "responsible",
             "from_param": "responsible"
+          }
+        ],
+        "writeback": true
+      }
+    },
+    {
+      "api_name": "reportDefect",
+      "display_name": "提缺陷",
+      "object_type": "Equipment",
+      "description": "发现设备异常时提一条缺陷：先在 EAM 缺陷通知单里新增一行，成功后挂到这台设备上。紧急缺陷会由「新增紧急缺陷」规则接着评估要不要开单。",
+      "params": [
+        {
+          "name": "level",
+          "label": "缺陷等级",
+          "data_type": "STRING",
+          "required": true,
+          "options": [
+            {
+              "value": "1",
+              "label": "紧急"
+            },
+            {
+              "value": "2",
+              "label": "重要"
+            },
+            {
+              "value": "3",
+              "label": "一般"
+            }
+          ]
+        },
+        {
+          "name": "defect_desc",
+          "label": "缺陷描述",
+          "data_type": "STRING",
+          "required": true
+        },
+        {
+          "name": "found_by",
+          "label": "发现人",
+          "data_type": "STRING",
+          "required": false
+        }
+      ],
+      "rules": [
+        {
+          "left": "prop:status",
+          "op": "ne",
+          "right": "90",
+          "message": "设备已报废，不能再提缺陷"
+        }
+      ],
+      "effect": {
+        "type": "CREATE_OBJECT",
+        "target_type": "Defect",
+        "id_prefix": "QM-",
+        "assignments": [
+          {
+            "prop": "eq_no",
+            "from_prop": "$id"
+          },
+          {
+            "prop": "level",
+            "from_param": "level"
+          },
+          {
+            "prop": "defect_desc",
+            "from_param": "defect_desc"
+          },
+          {
+            "prop": "found_by",
+            "from_param": "found_by"
+          },
+          {
+            "prop": "found_date",
+            "value": "$today"
+          },
+          {
+            "prop": "defect_status",
+            "value": "OSNO"
           }
         ],
         "writeback": true

@@ -156,6 +156,11 @@
           "mono": true
         },
         {
+          "name": "BKUP_EQUNR",
+          "label": "备用设备号",
+          "mono": true
+        },
+        {
           "name": "ABCKZ",
           "label": "关键等级",
           "enum": {

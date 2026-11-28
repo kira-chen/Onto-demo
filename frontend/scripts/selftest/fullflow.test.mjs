@@ -15,7 +15,7 @@ assert(scen.length === 2 && scen.every((s) => s.imported === false), '两个内�
 const det = await call('GET', '/api/scenarios/equipment-ops')
 assert(det.source_systems.length === 5 && det.source_systems.every((s) => s.collections.every((c) => Array.isArray(c.records))), '场景包详情带 5 个源与各表记录')
 const imp = await call('POST', '/api/scenarios/equipment-ops/import')
-assert(imp.object_types.length === 9 && imp.sync_tasks === 11 && imp.action_types === 3 && imp.functions === 4 && imp.automations === 2, `装入：9 类对象 / 11 任务 / 3 动作 / 4 函数 / 2 条自动化规则`)
+assert(imp.object_types.length === 9 && imp.sync_tasks === 11 && imp.action_types === 4 && imp.functions === 4 && imp.automations === 2, `装入：9 类对象 / 11 任务 / 4 动作 / 4 函数 / 2 条自动化规则`)
 await expectErr('重复装入', 'POST', '/api/scenarios/equipment-ops/import')
 await expectErr('不存在的场景包', 'POST', '/api/scenarios/nope/import')
 // 源数据本机修改 + 恢复
@@ -227,7 +227,7 @@ await expectErr('分页越界', 'POST', '/api/object-sets/resolve', { definition
 
 console.log('== 7 函数 / 动作 / 聚合 / AI 问答状态（详细断言在各自测试里）')
 assert((await call('GET', '/api/functions')).length === 4, '4 个函数')
-assert((await call('GET', '/api/action-types')).length === 3, '3 个动作')
+assert((await call('GET', '/api/action-types')).length === 4, '4 个动作')
 const agg = await call('POST', '/api/object-sets/aggregate', { definition: { type: 'Defect', filter: [{ prop: 'defect_status', op: 'eq', value: 'OSNO' }] }, group_by: 'level' })
 assert(agg.rows.some((r) => r.group === '紧急'), '聚合分组用码表翻译（紧急）')
 const pst = await call('GET', '/api/playground/status')

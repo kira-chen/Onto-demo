@@ -76,6 +76,18 @@ assert(
   `型号 ZE100-400：设备 → 机型 → 备件 走两跳找到 ${parts.count} 种适配备件；机型详情里连着 2 台设备`
 )
 
+console.log('== ② 内操场景：A/B 泵互为备用、提缺陷（2026-11-27）')
+const eqA = await call('GET', '/api/objects/Equipment/10004301')
+const standby = eqA.links.filter((l) => l.api_name === 'standby')
+assert(standby.length === 1 && standby[0].targets[0]?.ontology_id === '10004302', '常压塔底泵A 的备用设备是常压塔底泵B（互指的自关联只列一次）')
+await call('POST', '/api/automations/run', {})
+const qm = (await call('POST', '/api/actions/reportDefect/apply', { targets: ['10004302'], params: { level: '紧急', defect_desc: '测试：备用泵振动待复查', found_by: '内操' } })).results[0]
+const qmId = qm.created?.ontology_id
+assert(qm.ok && !!(await eamRow('notifications', qmId, 'QMNUM')), `提缺陷 ${qmId}：先在 EAM 缺陷通知单里插入一行`)
+await call('POST', '/api/sync-tasks/run-all')
+await call('POST', '/api/automations/run', {})
+assert((await call('GET', '/api/todos')).some((t) => JSON.stringify(t).includes('测试：备用泵振动待复查')), '紧急缺陷由「新增紧急缺陷」规则接着评估，给设备员生成待办')
+
 console.log('== ② 认对了人，业务判断跟着变（点检记录 → 健康评分）')
 const health = async (id) => (await call('POST', '/api/functions/equipmentHealthScore/execute', { input: { equipment_id: id } })).output
 const h0 = await health('10004301')

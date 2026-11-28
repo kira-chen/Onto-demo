@@ -403,12 +403,20 @@ function resolveLinks(type, obj, role) {
     const fromType = db.get('objectTypeDef', l.fromObjectTypeId)
     if (!fromType) continue
     const targets = []
+    // 自关联两边互指（如 A、B 泵互为备用）：出边已列出的对象，入边不再重复列
+    const outIds = l.fromObjectTypeId === type.id ? new Set((links.find((x) => x.direction === 'OUT' && x.api_name === l.apiName)?.targets || []).map((t) => t.ontology_id)) : new Set()
+    let dup = 0
     for (const candidate of objectsOfType(fromType.id)) {
       if (obj.ontologyId === targetOf(l, type, candidate.props || {})) {
+        if (outIds.has(candidate.ontologyId)) {
+          dup++
+          continue
+        }
         targets.push(objectBrief(fromType, candidate, role))
         if (targets.length >= 50) break
       }
     }
+    if (dup && !targets.length) continue
     links.push({
       api_name: l.apiName,
       display_name: l.displayName,
