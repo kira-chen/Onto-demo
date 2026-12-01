@@ -106,6 +106,12 @@ export const listVirtualFetchLogs = () => http.get('/api/virtual-fetch-logs')
 export const playgroundStatus = () => http.get('/api/playground/status')
 export const playgroundQuery = (query) =>
   http.post('/api/playground/query', { query }, { timeout: 300000 })
+// 会话：新建 / 列表 / 读取 / 删除 / 在会话里提问（提问立即返回，回答在后台跑，页面轮询会话取结果）
+export const chatSessions = () => http.get('/api/chat/sessions')
+export const createChatSession = () => http.post('/api/chat/sessions')
+export const chatSession = (id) => http.get(`/api/chat/sessions/${id}`)
+export const deleteChatSession = (id) => http.delete(`/api/chat/sessions/${id}`)
+export const askInChat = (id, query) => http.post(`/api/chat/sessions/${id}/ask`, { query })
 
 // ---------- 函数层（仅本地数据模式提供，后端冻结无对应接口） ----------
 export const listFunctions = (objectType) => http.get('/api/functions', { params: objectType ? { objectType } : {} })

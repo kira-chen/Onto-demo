@@ -37,7 +37,7 @@ const vitePlugin = {
 }
 
 const entry = path.join(OUT, 'entry.js')
-fs.writeFileSync(entry, `import '${ROOT}/index.js'\nexport { dispatch } from '${ROOT}/router.js'\nexport { db } from '${ROOT}/db.js'\n`)
+fs.writeFileSync(entry, `import '${ROOT}/index.js'\nexport { dispatch } from '${ROOT}/router.js'\nexport { db } from '${ROOT}/db.js'\nexport { buildHistory } from '${ROOT}/modules/chatSession.js'\n`)
 await esbuild.build({
   entryPoints: [entry],
   bundle: true,

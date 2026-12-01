@@ -43,28 +43,36 @@ export function status(scope = null) {
   return s
 }
 
-/** 跑完整执行链路，返回最终答案 + 每个环节的输入/输出 */
-/** @param scope 可选：AI 只看到、只调用当前场景包的对象 / 函数 / 动作 */
-export async function run(query, roleCode, scope = null) {
-  if (query == null || String(query).trim() === '') {
-    throw new BizError('请输入要体验的业务问题')
-  }
+/** AI 没配置时直接报错（提问前先挡住，不留半截记录） */
+export function ensureReady() {
   if (!ready()) {
     throw new BizError(
       'AI 服务未配置：请在 frontend/.env.local 配置 LLM_PROVIDER / LLM_API_KEY' +
         '（参考同目录 .env.local.example），配置后重启 npm run dev 即可体验真实执行链路'
     )
   }
+}
+
+/**
+ * 跑完整执行链路，返回最终答案 + 每个环节的输入/输出
+ * @param scope 可选：AI 只看到、只调用当前场景包的对象 / 函数 / 动作
+ * @param history 可选：这次提问之前的对话 [{role:'user'|'assistant', content}]，追问时带上
+ */
+export async function run(query, roleCode, scope = null, history = []) {
+  if (query == null || String(query).trim() === '') {
+    throw new BizError('请输入要体验的业务问题')
+  }
+  ensureReady()
   const systemPrompt = buildSystemPrompt(scope)
-  return runLoop(query, systemPrompt, roleCode, scope)
+  return runLoop(query, systemPrompt, roleCode, scope, history)
 }
 
 /**
  * tool-use 循环（OpenAI 格式，llm.js 内部按 provider 转换 wire 格式）。
  * 链路步骤的 input 形态按 provider 与后端保持一致：
- * iflytek → 完整 prompt 快照 {request, messages, tools}；anthropic → {messages_appended}。
+ * 每轮只记本轮新增给模型的内容 {request, history_messages, tools, messages_appended}。
  */
-async function runLoop(query, systemPrompt, roleCode, scope = null) {
+async function runLoop(query, systemPrompt, roleCode, scope = null, history = []) {
   const provider = llmProvider()
   const model = llmModel()
   const maxRounds = aiConfig.queryMaxRounds
@@ -79,20 +87,19 @@ async function runLoop(query, systemPrompt, roleCode, scope = null) {
 
   const messages = []
   messages.push({ role: 'system', content: systemPrompt })
+  for (const h of history) messages.push({ role: h.role, content: h.content })
   messages.push({ role: 'user', content: query })
   const tools = openAiTools(scope)
   let nextLlmInput = [{ role: 'user', content: query }]
 
   for (let round = 1; round <= maxRounds; round++) {
-    let llmInput
-    if (anthropic) {
-      llmInput = { messages_appended: nextLlmInput }
-    } else {
-      // 完整 prompt 快照：本轮实际发送给模型的整个请求（消息全量 + 工具定义），供链路展示
-      llmInput = {}
-      llmInput.request = { model, max_tokens: aiConfig.maxTokens, tool_choice: 'auto' }
-      llmInput.messages = db.clone(messages)
-      llmInput.tools = tools
+    // 链路里只记本轮新增给模型的内容（之前的消息、工具定义每轮重复，存下来太大）：
+    // 系统提示词在结果里单独给；history_messages = 追问时带上的之前对话条数
+    const llmInput = {
+      request: { model, max_tokens: aiConfig.maxTokens, tool_choice: 'auto' },
+      history_messages: history.length,
+      tools: tools.length,
+      messages_appended: nextLlmInput,
     }
 
     const t0 = Date.now()

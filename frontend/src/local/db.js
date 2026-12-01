@@ -42,6 +42,7 @@ export const TABLES = [
   'automationRun',
   'todo',
   'simulation',
+  'chatSession',
 ]
 
 /** 没有 updatedAt 列的表（与后端 schema 一致，避免多出字段） */

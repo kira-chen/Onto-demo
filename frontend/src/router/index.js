@@ -84,7 +84,7 @@ const routes = [
   {
     path: '/playground',
     component: () => import('../views/QueryPlaygroundView.vue'),
-    meta: { title: 'AI 问答', subtitle: '用业务语言提问，AI 查业务对象、调函数后作答；可以展开看它每一步做了什么' },
+    meta: { title: 'AI 问答', subtitle: '用业务语言提问，可以在同一个会话里连续追问；每次回答都能展开看 AI 查了什么' },
   },
   { path: '/scenarios', redirect: '/' },
   {
